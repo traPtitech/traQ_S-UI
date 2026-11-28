@@ -43,7 +43,7 @@
         />
       </template>
       <AIcon
-        v-if="!showThreadButton"
+        v-if="showThreadButton"
         mdi
         name="reply-all"
         :size="28"

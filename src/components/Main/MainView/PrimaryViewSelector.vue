@@ -17,7 +17,6 @@
     :channel-id="primaryView.channelId"
     :entry-message-id="primaryView.entryMessageId"
     :user-name="primaryView.userName"
-    :show-thread-button="showThreadButton"
   />
   <ClipsView
     v-else-if="primaryView.type === 'clips'"
@@ -28,8 +27,6 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, watch } from 'vue'
-
 import { useMainViewStore } from '/@/store/ui/mainView'
 
 import ChannelView from './ChannelView/ChannelView.vue'
@@ -39,19 +36,6 @@ import NullView from './NullView/NullView.vue'
 import ThreadView from './ThreadView/ThreadView.vue'
 
 const { primaryView } = useMainViewStore()
-
-const showThreadButton = ref(false)
-watch(
-  () => primaryView.value.type,
-  value => {
-    if (value === 'dm') {
-      showThreadButton.value = true
-    } else {
-      showThreadButton.value = false
-    }
-  },
-  { immediate: true }
-)
 
 defineProps<{
   isReady: boolean

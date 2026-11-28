@@ -11,6 +11,7 @@
         :entry-message-id="entryMessageId"
         :pinned-messages="pinnedMessages"
         :typing-users="typingUsers"
+        show-thread-button
       />
     </template>
     <template #sidebar>
