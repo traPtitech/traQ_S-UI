@@ -22,8 +22,11 @@ import type { ChannelId } from '/@/types/entity-ids'
  * share-target: Web Share Target APIで使う画面で利用
  */
 const VIRTUAL_IDS = ['share-target'] as const
-export type VirtualChannelId = (typeof VIRTUAL_IDS)[number]
+export type VirtualChannelId =
+  (typeof VIRTUAL_IDS)[number] | `thread-draft:${string}`
 const virtualIds: ReadonlySet<string> = new Set(VIRTUAL_IDS)
+const isVirtualChannel = (id: string): id is VirtualChannelId =>
+  virtualIds.has(id) || id.startsWith('thread-draft:')
 
 export interface MessageInputState {
   text: string
@@ -82,13 +85,13 @@ const useMessageInputStateStorePinia = defineStore(
 
     const getStore = (cId: MessageInputStateKey) => {
       const cId_ = unref(cId)
-      const st = virtualIds.has(cId_) ? virtualChannelStates : states
+      const st = isVirtualChannel(cId_) ? virtualChannelStates : states
       return st.value.get(cId_)
     }
 
     const setStore = (cId: MessageInputStateKey, v: MessageInputState) => {
       const cId_ = unref(cId)
-      const st = virtualIds.has(cId_) ? virtualChannelStates : states
+      const st = isVirtualChannel(cId_) ? virtualChannelStates : states
       // 空のときは削除、空でないときはセット
       if (v && (v.text !== '' || v.attachments.length > 0)) {
         // コピーしないと参照が変わらないから上書きされる

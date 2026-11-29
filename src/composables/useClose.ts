@@ -19,7 +19,8 @@ const useClose = () => {
   const close = () => {
     switch (primaryView.value.type) {
       case 'channel':
-      case 'thread': {
+      case 'thread':
+      case 'thread-draft': {
         const channelId = primaryView.value.channelId
 
         const link = channelIdToLink(channelId)

@@ -18,12 +18,14 @@
         >/</span
       >
     </span>
-    <span :class="$style.current">{{ currentChannelLastPath }}</span>
+    <span :class="$style.current">
+      <slot name="current">{{ currentChannelLastPath }}</slot>
+    </span>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, useSlots } from 'vue'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import useResponsive from '/@/composables/useResponsive'
@@ -54,7 +56,10 @@ const pathInfoList = computed(
     }) ?? []
 )
 
-const ancestorsPath = computed(() => pathInfoList.value.slice(0, -1))
+const slots = useSlots()
+const ancestorsPath = computed(() =>
+  slots['current'] ? pathInfoList.value : pathInfoList.value.slice(0, -1)
+)
 const currentChannelLastPath = computed(
   () => pathInfoList.value.at(-1)?.name ?? ''
 )

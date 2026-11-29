@@ -175,10 +175,25 @@ const useRouteWatcher = () => {
       return router.replace(constructChannelPath(startupPath))
     }
 
-    changePrimaryViewToChannel({
-      channelId: id,
-      entryMessageId: context.snapshot.entryMessageId
-    })
+    const parentMessageId = getFirstQuery(
+      context.snapshot.query['parent-message-id']
+    )
+    if (
+      parentMessageId &&
+      isUUID(parentMessageId) &&
+      !channelsMap.value.get(id)?.archived
+    ) {
+      primaryView.value = {
+        type: 'thread-draft',
+        channelId: id,
+        parentMessageId
+      }
+    } else {
+      changePrimaryViewToChannel({
+        channelId: id,
+        entryMessageId: context.snapshot.entryMessageId
+      })
+    }
 
     state.view = 'main'
   }

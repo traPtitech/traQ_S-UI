@@ -11,6 +11,13 @@
     :channel-id="primaryView.channelId"
     :entry-message-id="primaryView.entryMessageId"
   />
+  <ThreadDraftView
+    v-else-if="primaryView.type === 'thread-draft'"
+    :key="primaryView.parentMessageId"
+    :is-ready="isReady"
+    :parent-channel-id="primaryView.channelId"
+    :parent-message-id="primaryView.parentMessageId"
+  />
   <DMView
     v-else-if="primaryView.type === 'dm'"
     :is-ready="isReady"
@@ -33,6 +40,7 @@ import ChannelView from './ChannelView/ChannelView.vue'
 import ClipsView from './ClipsView/ClipsView.vue'
 import DMView from './DMView/DMView.vue'
 import NullView from './NullView/NullView.vue'
+import ThreadDraftView from './ThreadView/ThreadDraftView.vue'
 import ThreadView from './ThreadView/ThreadView.vue'
 
 const { primaryView } = useMainViewStore()

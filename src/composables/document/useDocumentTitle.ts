@@ -16,6 +16,13 @@ const useDocumentTitle = () => {
 
   const primaryViewTitle = computed(() => {
     switch (primaryView.value.type) {
+      case 'thread-draft': {
+        const { channelId, title } = primaryView.value
+        const parentPath =
+          channelIdToShortPathString(channelId, true) ?? fallbackChannelPath
+        return [parentPath, title].filter(Boolean).join('/')
+      }
+
       case 'channel':
       case 'thread': {
         const channelId = primaryView.value.channelId

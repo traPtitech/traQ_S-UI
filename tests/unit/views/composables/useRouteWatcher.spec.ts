@@ -136,6 +136,34 @@ describe('useRouteWatcher channel routes', () => {
     expect(mocks.getChannel).not.toHaveBeenCalled()
   })
 
+  test('opens a thread draft from the URL and restores the channel when its query is removed', async () => {
+    const parentMessageId = '10000000-0000-4000-8000-000000000002'
+    mocks.channelPathStringToId.mockReturnValue('channel-id')
+    mocks.route['params'] = { channel: 'general' }
+    mocks.route['query'] = {
+      message: 'entry-message',
+      'parent-message-id': parentMessageId
+    }
+
+    open()
+    await flushPromises()
+
+    expect(mocks.primaryView.value).toEqual({
+      type: 'thread-draft',
+      channelId: 'channel-id',
+      parentMessageId
+    })
+    expect(mocks.getChannel).not.toHaveBeenCalled()
+
+    mocks.route['query'] = { message: 'entry-message' }
+    await flushPromises()
+
+    expect(mocks.changePrimaryViewToChannel).toHaveBeenCalledWith({
+      channelId: 'channel-id',
+      entryMessageId: 'entry-message'
+    })
+  })
+
   test.each([`missing/parent/${threadId}`, threadId])(
     'replaces %s with the actual parent path and preserves query and hash',
     async channelParam => {

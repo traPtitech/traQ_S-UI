@@ -48,6 +48,7 @@
         name="reply-all"
         :size="28"
         :class="$style.icon"
+        @click="openThreadDraft"
       />
       <AIcon
         v-if="!isMinimum"
@@ -94,10 +95,12 @@
 import type { Stamp } from '@traptitech/traq'
 
 import { computed, ref, toRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import AStamp from '/@/components/UI/AStamp.vue'
 import useCopyLink from '/@/composables/contextMenu/useCopyLink'
+import useChannelPath from '/@/composables/useChannelPath'
 import useContextMenu from '/@/composables/useContextMenu'
 import useResponsive from '/@/composables/useResponsive'
 import useToggle from '/@/composables/utils/useToggle'
@@ -165,6 +168,23 @@ const { isThisOpen: isStampPickerOpen, toggleStampPicker } =
   )
 
 const { messagesMap } = useMessagesStore()
+
+const router = useRouter()
+const { channelIdToLink } = useChannelPath()
+const openThreadDraft = () => {
+  const message = messagesMap.value.get(props.messageId)
+  if (!message || message.threadId) return
+  const path = channelIdToLink(message.channelId)
+  if (!path) return
+
+  const { query, hash } = router.currentRoute.value
+  void router.push({
+    path,
+    query: { ...query, 'parent-message-id': props.messageId },
+    hash
+  })
+}
+
 const { myId } = useMeStore()
 const isMine = computed(
   () => messagesMap.value.get(props.messageId)?.userId === myId.value

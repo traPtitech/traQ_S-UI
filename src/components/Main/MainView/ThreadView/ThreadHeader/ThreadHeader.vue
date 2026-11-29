@@ -2,10 +2,14 @@
   <PrimaryViewHeader>
     <template #header>
       <div :class="$style.header">
-        <ChannelHeaderChannelName :channel-id="channelId" />
+        <ChannelHeaderChannelName :channel-id="channelId">
+          <template v-if="$slots['current']" #current>
+            <slot name="current" />
+          </template>
+        </ChannelHeaderChannelName>
       </div>
     </template>
-    <template #tools>
+    <template v-if="!hideTools" #tools>
       <ThreadHeaderTools @click-more="emit('clickMore')" />
     </template>
   </PrimaryViewHeader>
@@ -20,6 +24,7 @@ import ThreadHeaderTools from './ThreadHeaderTools.vue'
 
 defineProps<{
   channelId: ChannelId
+  hideTools?: boolean
 }>()
 
 const emit = defineEmits<{

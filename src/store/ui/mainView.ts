@@ -19,7 +19,7 @@ interface ViewInformationBase {
   type: string
 }
 export type PrimaryViewInformation =
-  ChannelView | ClipsView | DMView | ThreadView
+  ChannelView | ClipsView | DMView | ThreadView | ThreadDraftView
 export type SecondaryViewInformation = QallView
 export type ViewInformation = ChannelView | QallView | ClipsView | DMView
 
@@ -48,6 +48,13 @@ export interface ThreadView extends ViewInformationBase {
   type: 'thread'
   channelId: ThreadChannelId
   entryMessageId?: MessageId
+}
+
+interface ThreadDraftView extends ViewInformationBase {
+  type: 'thread-draft'
+  channelId: ChannelId
+  parentMessageId: MessageId
+  title?: string
 }
 
 /**

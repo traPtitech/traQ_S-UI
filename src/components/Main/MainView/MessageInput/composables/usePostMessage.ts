@@ -75,7 +75,8 @@ export const createContent = async (
 
 const usePostMessage = (
   channelId: MessageInputStateKey,
-  inputStateKey = channelId
+  inputStateKey = channelId,
+  resolvePostChannelId?: (text: string) => Promise<ChannelId>
 ) => {
   const { getMessageInputState } = useMessageInputStateStatic()
   const { channelPathStringToId, channelIdToShortPathString } = useChannelPath()
@@ -110,58 +111,63 @@ const usePostMessage = (
       return false
     }
 
-    await Promise.all([
-      usersMapInitialFetchPromise,
-      userGroupsMapInitialFetchPromise,
-      bothChannelsMapInitialFetchPromise
-    ])
-
-    const embeddedText = embedInternalLink(state.text, {
-      getUser: findUserByName,
-      getGroup: getUserGroupByName,
-      getChannel: path => {
-        try {
-          const id = channelPathStringToId(path)
-          return { id }
-        } catch {
-          return undefined
-        }
-      }
-    })
-
-    const dummyFileUrls = state.attachments.map(() =>
-      buildFilePathForPost(nilUuid)
-    )
-    const dummyText = await createContent(embeddedText, dummyFileUrls)
-    if (countLength(dummyText) > MESSAGE_MAX_LENGTH) {
-      addErrorToast('メッセージが長すぎます')
-      return
-    }
-
-    let posted = false
+    const { text } = state
+    const attachments = [...state.attachments]
+    isPosting.value = true
     try {
-      isPosting.value = true
+      await Promise.all([
+        usersMapInitialFetchPromise,
+        userGroupsMapInitialFetchPromise,
+        bothChannelsMapInitialFetchPromise
+      ])
 
-      const fileUrls = await uploadAttachments(state.attachments, cId, p => {
-        progress.value = p
+      const embeddedText = embedInternalLink(text, {
+        getUser: findUserByName,
+        getGroup: getUserGroupByName,
+        getChannel: path => {
+          try {
+            const id = channelPathStringToId(path)
+            return { id }
+          } catch {
+            return undefined
+          }
+        }
       })
 
-      await apis.postMessage(cId, {
+      const dummyFileUrls = attachments.map(() => buildFilePathForPost(nilUuid))
+      const dummyText = await createContent(embeddedText, dummyFileUrls)
+      if (countLength(dummyText) > MESSAGE_MAX_LENGTH) {
+        addErrorToast('メッセージが長すぎます')
+        return false
+      }
+
+      const postChannelId = resolvePostChannelId
+        ? await resolvePostChannelId(text)
+        : cId
+      const fileUrls = await uploadAttachments(
+        attachments,
+        postChannelId,
+        p => {
+          progress.value = p
+        }
+      )
+
+      await apis.postMessage(postChannelId, {
         content: await createContent(embeddedText, fileUrls)
       })
 
       clearState()
-      posted = true
+      return true
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error('メッセージ送信に失敗しました', e)
 
       addErrorToast(formatResizeError(e, 'メッセージ送信に失敗しました'))
+      return false
     } finally {
       isPosting.value = false
       progress.value = 0
     }
-    return posted
   }
   return { postMessage, isPosting, progress }
 }
