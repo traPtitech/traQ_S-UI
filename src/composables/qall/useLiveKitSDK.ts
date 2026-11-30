@@ -36,7 +36,7 @@ import mitt from 'mitt'
 
 import apis from '/@/lib/apis'
 import { setAudioContextSinkId } from '/@/lib/qall/audio'
-import { userIdFromIdentity } from '/@/lib/qall/identity'
+import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
@@ -176,11 +176,13 @@ function handleParticipantAttributesChanged(
   )
 }
 
-function handleParticipantConnected(_participant: Participant) {
+function handleParticipantConnected(participant: Participant) {
+  if (isSoundboardIdentity(participant.identity)) return
   mixer.value?.playFileSource('qall_joined')
 }
 
-function handleParticipantDisconnected(_participant: Participant) {
+function handleParticipantDisconnected(participant: Participant) {
+  if (isSoundboardIdentity(participant.identity)) return
   mixer.value?.playFileSource('qall_left')
 }
 
