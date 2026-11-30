@@ -33,6 +33,7 @@ import {
 import mitt from 'mitt'
 
 import apis from '/@/lib/apis'
+import { userIdFromIdentity } from '/@/lib/qall/identity'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -75,6 +76,7 @@ export type TrackInfo = (
     }
 ) & {
   userName: string
+  identity: string
 }
 
 type CameraProcessor = {
@@ -102,7 +104,8 @@ function handleTrackSubscribed(
     tracksMap.value.set(publication.trackSid, {
       isRemote: true,
       trackPublication: publication,
-      userName: participant.identity.slice(0, -37)
+      userName: userIdFromIdentity(participant.identity),
+      identity: participant.identity
     })
   }
 }
@@ -135,7 +138,8 @@ function handleLocalTrackPublished(
   tracksMap.value.set(publication.trackSid, {
     isRemote: false,
     trackPublication: publication,
-    userName: participant.identity.slice(0, -37)
+    userName: userIdFromIdentity(participant.identity),
+    identity: participant.identity
   })
 }
 

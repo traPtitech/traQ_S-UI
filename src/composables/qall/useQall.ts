@@ -6,6 +6,7 @@ import {
   type TrackInfo,
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
+import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useMeStore } from '/@/store/domain/me'
@@ -105,6 +106,7 @@ export const useQall = () => {
     isMicOn.value = true
     isCameraOn.value = false
     isScreenSharing.value = false
+    clearParticipantVolumes()
   }
 
   return {
