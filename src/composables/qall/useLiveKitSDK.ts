@@ -1,11 +1,13 @@
-import { type Ref, computed, ref } from 'vue'
+import { type Ref, computed, ref, watch } from 'vue'
 
 import {
+  NoiseGateWorkletNode,
   RnnoiseWorkletNode,
   SpeexWorkletNode,
   loadRnnoise as loadRnnoiseLib,
   loadSpeex as loadSpeexLib
 } from '@sapphi-red/web-noise-suppressor'
+import noiseGateWorkletPath from '@sapphi-red/web-noise-suppressor/noiseGateWorklet.js?url'
 import rnnoiseWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
 import rnnoiseWorkletPath from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
 import rnnoiseSimdWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
@@ -33,6 +35,7 @@ import {
 import mitt from 'mitt'
 
 import apis from '/@/lib/apis'
+import { setAudioContextSinkId } from '/@/lib/qall/audio'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -60,7 +63,7 @@ const virtualBackgroundAssetsPath =
 type QallEventMap = {
   pushStamp: string
 }
-const { addErrorToast } = useToastStore()
+const { addErrorToast, addInfoToast } = useToastStore()
 const qallMitt = mitt<QallEventMap>()
 const rtcSettings = useRtcSettings()
 
@@ -90,6 +93,7 @@ const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
 const cameraProcessorMap: Ref<Map<string, CameraProcessor>> = ref(new Map())
 const screenShareTrackSidMap = ref<Map<string, string>>(new Map())
 const mixer = ref<AudioStreamMixer>()
+const mixerAudioContext = ref<ExtendedAudioContext>()
 const audioTrackId = ref<string>()
 
 function handleTrackSubscribed(
@@ -213,9 +217,14 @@ const joinRoom = async (roomName: string, isWebinar: boolean = false) => {
       })
     })
 
-    const audioContext = new ExtendedAudioContext()
+    const mixerContext = new ExtendedAudioContext()
+    mixerAudioContext.value = mixerContext
+    void setAudioContextSinkId(
+      mixerContext,
+      rtcSettings.audioOutputDeviceId.value
+    )
     mixer.value = new AudioStreamMixer(
-      audioContext,
+      mixerContext,
       rtcSettings.masterVolume.value
     )
     await mixer.value.initializePromise
@@ -227,6 +236,15 @@ const joinRoom = async (roomName: string, isWebinar: boolean = false) => {
 
   window.addEventListener('beforeunload', leaveRoom)
 }
+
+watch(rtcSettings.masterVolume, v => {
+  mixer.value?.setMasterVolume(v)
+})
+watch(rtcSettings.audioOutputDeviceId, deviceId => {
+  if (mixerAudioContext.value) {
+    void setAudioContextSinkId(mixerAudioContext.value, deviceId)
+  }
+})
 const screenShareTracks = computed(() =>
   Array.from(screenShareTrackSidMap.value.entries())
 )
@@ -238,6 +256,16 @@ async function leaveRoom() {
 
   await audioContext?.value?.close()
   audioContext.value = undefined
+  const closingMixerContext = mixerAudioContext.value
+  mixerAudioContext.value = undefined
+  if (closingMixerContext) {
+    setTimeout(() => {
+      closingMixerContext.close().catch(e => {
+        // eslint-disable-next-line no-console
+        console.warn('[Qall] failed to close the audio context', e)
+      })
+    }, 2000)
+  }
 
   // Empty all variables
   room.value = undefined
@@ -247,10 +275,38 @@ async function leaveRoom() {
   window.removeEventListener('beforeunload', leaveRoom)
 }
 
+const getMicrophoneStream = async () => {
+  const { audioInputDeviceId, noiseSuppression } = rtcSettings
+  const constraints = (deviceId: string): MediaTrackConstraints => ({
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    autoGainControl: true,
+    echoCancellation: true,
+    noiseSuppression: noiseSuppression.value === 'browser'
+  })
+
+  const deviceId = audioInputDeviceId.value
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: constraints(deviceId)
+    })
+  } catch (e) {
+    const name = (e as { name?: unknown } | null)?.name
+    const isDeviceMissing =
+      name === 'OverconstrainedError' || name === 'NotFoundError'
+    if (!deviceId || !isDeviceMissing) throw e
+  }
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: constraints('')
+  })
+  addInfoToast('設定されたマイクが見つからないため、既定のマイクを使用します')
+  return stream
+}
+
 const addMicTrack = async () => {
   let stream: MediaStream | undefined
 
-  const { noiseSuppression, audioInputDeviceId } = useRtcSettings()
+  const { noiseSuppression, noiseGateThreshold } = rtcSettings
   try {
     if (!room.value?.localParticipant?.permissions?.canPublish) {
       throw new Error('権限がありません')
@@ -260,16 +316,7 @@ const addMicTrack = async () => {
       audioContext.value = new AudioContext()
     }
 
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        deviceId: {
-          ideal: audioInputDeviceId.value
-        },
-        autoGainControl: true,
-        noiseSuppression: true,
-        echoCancellation: true
-      }
-    })
+    stream = await getMicrophoneStream()
     const source = audioContext.value.createMediaStreamSource(stream)
 
     let lastNode: AudioNode = source
@@ -296,6 +343,17 @@ const addMicTrack = async () => {
       })
       source.connect(speexNode)
       lastNode = speexNode
+    }
+
+    if (noiseGateThreshold.value > -100) {
+      await audioContext.value.audioWorklet.addModule(noiseGateWorkletPath)
+      const noiseGateNode = new NoiseGateWorkletNode(audioContext.value, {
+        openThreshold: noiseGateThreshold.value,
+        holdMs: 90,
+        maxChannels: 2
+      })
+      lastNode.connect(noiseGateNode)
+      lastNode = noiseGateNode
     }
 
     const destination = audioContext.value.createMediaStreamDestination()
