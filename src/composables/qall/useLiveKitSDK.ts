@@ -1,4 +1,4 @@
-import { type Ref, computed, ref } from 'vue'
+import { type Ref, computed, ref, shallowRef } from 'vue'
 
 import {
   RnnoiseWorkletNode,
@@ -61,7 +61,7 @@ const virtualBackgroundAssetsPath =
 type QallEventMap = {
   pushStamp: string
 }
-const { addErrorToast } = useToastStore()
+const { addErrorToast, addInfoToast } = useToastStore()
 const qallMitt = mitt<QallEventMap>()
 const rtcSettings = useRtcSettings()
 
@@ -92,6 +92,9 @@ const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
 const cameraProcessorMap: Ref<Map<string, CameraProcessor>> = ref(new Map())
 const screenShareTrackSidMap = ref<Map<string, string>>(new Map())
 const mixer = ref<AudioStreamMixer>()
+const microphoneStream = shallowRef<MediaStream>()
+const canPublish = ref(false)
+const isWebinar = ref(false)
 const audioTrackId = ref<string>()
 
 function handleTrackSubscribed(
@@ -127,6 +130,61 @@ function handleLocalTrackUnpublished(
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
   screenShareTrackSidMap.value.delete(publication.trackSid)
+  stopCameraProcessor(publication.trackSid)
+}
+
+const stopCameraProcessor = (trackSid: string) => {
+  const cameraProcessor = cameraProcessorMap.value.get(trackSid)
+  if (!cameraProcessor) return
+  cameraProcessor.processor.stopProcessing()
+  cameraProcessor.track.stop()
+  cameraProcessor.backgroundImageSrc?.getTracks().forEach(track => track.stop())
+  cameraProcessorMap.value.delete(trackSid)
+}
+
+const parseIsWebinar = (metadata: string | undefined) => {
+  if (!metadata) return false
+  try {
+    const parsed: unknown = JSON.parse(metadata)
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'isWebinar' in parsed &&
+      parsed.isWebinar === true
+    )
+  } catch {
+    return false
+  }
+}
+
+function handleRoomMetadataChanged(metadata: string) {
+  isWebinar.value = parseIsWebinar(metadata)
+}
+
+async function handleParticipantPermissionsChanged(
+  _prevPermissions: unknown,
+  participant: Participant
+) {
+  if (!room.value || participant !== room.value.localParticipant) return
+  const newCanPublish = participant.permissions?.canPublish ?? false
+  if (newCanPublish === canPublish.value) return
+  canPublish.value = newCanPublish
+
+  if (newCanPublish) {
+    await addMicTrack()
+    for (const trackInfo of tracksMap.value.values()) {
+      if (trackInfo.isRemote) continue
+      if (trackInfo.trackPublication?.track?.id === audioTrackId.value) {
+        await trackInfo.trackPublication?.track?.mute()
+      }
+    }
+    isMicOn.value = false
+    addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
+  } else {
+    stopMicrophone()
+    isMicOn.value = false
+    addInfoToast('発言権限がなくなりました')
+  }
 }
 
 function handleLocalTrackPublished(
@@ -177,10 +235,10 @@ function handleParticipantDisconnected(_participant: Participant) {
   mixer.value?.playFileSource('qall_left')
 }
 
-const joinRoom = async (roomName: string, isWebinar: boolean = false) => {
+const joinRoom = async (roomName: string, asWebinar: boolean = false) => {
   try {
     const endpoint = (await apis.getQallEndpoints()).data.endpoint
-    const token = (await apis.getLiveKitToken(roomName, isWebinar)).data.token
+    const token = (await apis.getLiveKitToken(roomName, asWebinar)).data.token
 
     // pre-warm connection, this can be called as early as your page is loaded
     //room.prepareConnection("https://livekit-test.trap.show:39357", token);
@@ -202,9 +260,17 @@ const joinRoom = async (roomName: string, isWebinar: boolean = false) => {
       )
       .on(RoomEvent.ParticipantConnected, handleParticipantConnected)
       .on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
+      .on(
+        RoomEvent.ParticipantPermissionsChanged,
+        handleParticipantPermissionsChanged
+      )
+      .on(RoomEvent.RoomMetadataChanged, handleRoomMetadataChanged)
 
     // connect to room
     await room.value.connect(endpoint, token)
+    canPublish.value =
+      room.value.localParticipant?.permissions?.canPublish ?? false
+    isWebinar.value = parseIsWebinar(room.value.metadata)
 
     if (room.value.localParticipant?.permissions?.canPublish) {
       await addMicTrack()
@@ -240,8 +306,9 @@ async function leaveRoom() {
   await room.value?.disconnect()
   await mixer.value?.playFileSource('qall_end')
 
-  await audioContext?.value?.close()
-  audioContext.value = undefined
+  stopMicrophone()
+  canPublish.value = false
+  isWebinar.value = false
 
   // Empty all variables
   room.value = undefined
@@ -249,6 +316,13 @@ async function leaveRoom() {
   screenShareTrackSidMap.value.clear()
   mixer.value = undefined
   window.removeEventListener('beforeunload', leaveRoom)
+}
+
+const stopMicrophone = () => {
+  microphoneStream.value?.getTracks().forEach(track => track.stop())
+  microphoneStream.value = undefined
+  void audioContext.value?.close()
+  audioContext.value = undefined
 }
 
 const addMicTrack = async () => {
@@ -274,6 +348,7 @@ const addMicTrack = async () => {
         echoCancellation: true
       }
     })
+    microphoneStream.value = stream
     const source = audioContext.value.createMediaStreamSource(stream)
 
     let lastNode: AudioNode = source
@@ -327,6 +402,7 @@ const addMicTrack = async () => {
     console.error(e)
     // Cleanup
     stream?.getTracks().forEach(track => track.stop())
+    microphoneStream.value = undefined
     if (audioContext.value) {
       await audioContext.value.close()
       audioContext.value = undefined
@@ -552,17 +628,7 @@ const removeVideoTrack = async (localpublication: LocalTrackPublication) => {
       addErrorToast('ルームが存在しません')
       return
     }
-    const cameraProcessor = cameraProcessorMap.value.get(
-      localpublication.trackSid
-    )
-    if (cameraProcessor) {
-      cameraProcessor.processor.stopProcessing()
-      cameraProcessor.track.stop()
-      cameraProcessor.backgroundImageSrc
-        ?.getTracks()
-        .forEach(track => track.stop())
-      cameraProcessorMap.value.delete(localpublication.trackSid)
-    }
+    stopCameraProcessor(localpublication.trackSid)
 
     const { [localpublication.trackSid]: audioSid, ...newAttributes } =
       room.value.localParticipant.attributes
@@ -634,6 +700,8 @@ export const useLiveKitSDK = () => {
     screenShareTracks,
     speakerIdentities,
     isMicOn,
+    canPublish,
+    isWebinar,
     qallMitt
   }
 }
