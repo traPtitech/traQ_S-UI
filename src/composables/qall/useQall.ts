@@ -88,7 +88,9 @@ export const useQall = () => {
         }
         await joinRoom(channelName, isWebinar)
         callingChannel.value = channelName
-      } catch {
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.error('[Qall] failed to join', e)
         addErrorToast('Qallへの参加に失敗しました')
       } finally {
         joiningPromise = null
@@ -102,7 +104,7 @@ export const useQall = () => {
     await leaveRoom()
     isSubView.value = false
     selectedTrack.value = undefined
-    isMicOn.value = true
+    isMicOn.value = false
     isCameraOn.value = false
     isScreenSharing.value = false
   }
