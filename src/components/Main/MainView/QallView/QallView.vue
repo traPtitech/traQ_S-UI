@@ -82,8 +82,7 @@ const toggleVideo = async () => {
 const toggleScreen = async () => {
   try {
     if (!isScreenSharing.value) {
-      await addScreenShareTrack()
-      isScreenSharing.value = true
+      isScreenSharing.value = await addScreenShareTrack()
     } else {
       for (const trackInfo of tracksMap.value.values()) {
         if (

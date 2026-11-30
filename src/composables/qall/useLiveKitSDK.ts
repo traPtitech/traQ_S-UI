@@ -37,6 +37,7 @@ import mitt from 'mitt'
 import apis from '/@/lib/apis'
 import { setAudioContextSinkId } from '/@/lib/qall/audio'
 import { userIdFromIdentity } from '/@/lib/qall/identity'
+import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -67,6 +68,8 @@ type QallEventMap = {
 const { addErrorToast, addInfoToast } = useToastStore()
 const qallMitt = mitt<QallEventMap>()
 const rtcSettings = useRtcSettings()
+
+configureLiveKitLogger()
 
 export type TrackInfo = (
   | {
@@ -233,12 +236,16 @@ const joinRoom = async (roomName: string, isWebinar: boolean = false) => {
     )
     await mixer.value.initializePromise
     await mixer.value.playFileSource('qall_start')
-  } catch {
-    addErrorToast('Qallの接続に失敗しました')
-    await leaveRoom()
+  } catch (e) {
+    await leaveRoom({ silent: true })
+    throw e
   }
 
-  window.addEventListener('beforeunload', leaveRoom)
+  window.addEventListener('beforeunload', handleBeforeUnload)
+}
+
+const handleBeforeUnload = () => {
+  void leaveRoom()
 }
 
 watch(rtcSettings.masterVolume, v => {
@@ -253,10 +260,12 @@ const screenShareTracks = computed(() =>
   Array.from(screenShareTrackSidMap.value.entries())
 )
 
-async function leaveRoom() {
+async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
   // Leave the room by calling 'disconnect' method over the Room object
   await room.value?.disconnect()
-  await mixer.value?.playFileSource('qall_end')
+  if (!silent) {
+    await mixer.value?.playFileSource('qall_end')
+  }
 
   await audioContext?.value?.close()
   audioContext.value = undefined
@@ -276,7 +285,7 @@ async function leaveRoom() {
   tracksMap.value.clear()
   screenShareTrackSidMap.value.clear()
   mixer.value = undefined
-  window.removeEventListener('beforeunload', leaveRoom)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
 }
 
 const getMicrophoneStream = async () => {
@@ -389,7 +398,13 @@ const addMicTrack = async () => {
       await audioContext.value.close()
       audioContext.value = undefined
     }
-    addErrorToast('マイクの共有に失敗しました')
+    if (e instanceof DOMException && e.name === 'NotAllowedError') {
+      addErrorToast(
+        'マイクの使用が許可されていません。ブラウザの設定を確認してください'
+      )
+    } else {
+      addErrorToast('マイクの共有に失敗しました')
+    }
   }
 }
 const removeMicTrack = async () => {
@@ -553,15 +568,15 @@ const drawVideoToCanvas = (video: HTMLVideoElement) => {
   return canvas
 }
 
-const addScreenShareTrack = async () => {
+const addScreenShareTrack = async (): Promise<boolean> => {
   try {
     if (!room.value) {
       addErrorToast('ルームが存在しません')
-      return
+      return false
     }
     if (!room.value?.localParticipant?.permissions?.canPublish) {
       addErrorToast('権限がありません')
-      return
+      return false
     }
     const localTracks = await createLocalScreenTracks({
       audio: {
@@ -597,10 +612,18 @@ const addScreenShareTrack = async () => {
         [videoSid]: audioSid
       })
     }
-  } catch {
-    // TODO:シェアをキャンセルした時も失敗しましたメッセージがでるのはちょっと違和感があるかも
+    return true
+  } catch (e) {
+    if (
+      e instanceof DOMException &&
+      (e.name === 'NotAllowedError' || e.name === 'AbortError')
+    ) {
+      return false
+    }
+    // eslint-disable-next-line no-console
+    console.error(e)
     addErrorToast('スクリーン共有に失敗しました')
-    throw new Error('スクリーン共有に失敗しました')
+    return false
   }
 }
 
