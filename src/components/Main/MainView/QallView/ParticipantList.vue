@@ -14,6 +14,7 @@ const { participant, trackInfo, deviceLabel, webinar } = defineProps<{
   webinar?: {
     canPublish: boolean
     canManage: boolean
+    pending?: boolean
   }
 }>()
 
@@ -90,6 +91,7 @@ const volumeSliderClass = computed(() => ({
       <button
         v-if="webinar?.canManage"
         :class="$style.permissionButton"
+        :disabled="webinar.pending"
         @click="emit('changeSpeakingPermission', !webinar.canPublish)"
       >
         {{ webinar.canPublish ? '発言権限を外す' : '発言権限を付与' }}

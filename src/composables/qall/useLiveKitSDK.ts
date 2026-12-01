@@ -168,6 +168,8 @@ function handleRoomMetadataChanged(metadata: string) {
   isWebinar.value = parseIsWebinar(metadata)
 }
 
+let permissionGeneration = 0
+
 async function handleParticipantPermissionsChanged(
   _prevPermissions: unknown,
   participant: Participant
@@ -176,17 +178,15 @@ async function handleParticipantPermissionsChanged(
   const newCanPublish = participant.permissions?.canPublish ?? false
   if (newCanPublish === canPublish.value) return
   canPublish.value = newCanPublish
+  const generation = ++permissionGeneration
+  const isCurrent = () =>
+    generation === permissionGeneration && canPublish.value
 
   if (newCanPublish) {
-    await addMicTrack()
-    for (const trackInfo of tracksMap.value.values()) {
-      if (trackInfo.isRemote) continue
-      if (trackInfo.trackPublication?.track?.id === audioTrackId.value) {
-        await trackInfo.trackPublication?.track?.mute()
-      }
+    const published = await addMicTrack({ startMuted: true, isCurrent })
+    if (published && isCurrent()) {
+      addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
     }
-    isMicOn.value = false
-    addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
   } else {
     stopMicrophone()
     isMicOn.value = false
@@ -392,7 +392,13 @@ const stopMicrophone = () => {
   audioContext.value = undefined
 }
 
-const addMicTrack = async () => {
+const addMicTrack = async ({
+  startMuted = false,
+  isCurrent = () => true
+}: {
+  startMuted?: boolean
+  isCurrent?: () => boolean
+} = {}): Promise<boolean> => {
   let stream: MediaStream | undefined
 
   const { noiseSuppression, noiseGateThreshold } = rtcSettings
@@ -406,6 +412,10 @@ const addMicTrack = async () => {
     }
 
     stream = await getMicrophoneStream()
+    if (!isCurrent()) {
+      stream.getTracks().forEach(track => track.stop())
+      return false
+    }
     microphoneStream.value = stream
     const source = audioContext.value.createMediaStreamSource(stream)
 
@@ -458,6 +468,9 @@ const addMicTrack = async () => {
     const livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, false)
     livekitAudioTrack.source = Track.Source.Microphone
 
+    if (startMuted) {
+      await livekitAudioTrack.mute()
+    }
     // Publish the processed stream
     await room.value.localParticipant.publishTrack(livekitAudioTrack, {
       audioPreset: AudioPresets.speech,
@@ -465,7 +478,8 @@ const addMicTrack = async () => {
       red: false,
       dtx: false
     })
-    isMicOn.value = true
+    isMicOn.value = !startMuted
+    return true
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
@@ -476,6 +490,7 @@ const addMicTrack = async () => {
       await audioContext.value.close()
       audioContext.value = undefined
     }
+    if (!isCurrent()) return false
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       addErrorToast(
         'マイクの使用が許可されていません。ブラウザの設定を確認してください'
@@ -483,6 +498,7 @@ const addMicTrack = async () => {
     } else {
       addErrorToast('マイクの共有に失敗しました')
     }
+    return false
   }
 }
 const removeMicTrack = async () => {

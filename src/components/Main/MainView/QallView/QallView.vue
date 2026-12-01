@@ -37,6 +37,7 @@ const {
   canPublish,
   isWebinar,
   changeSpeakingPermission,
+  pendingSpeakingPermissionUserIds,
   isMicOn,
   isCameraOn,
   isScreenSharing,
@@ -318,7 +319,10 @@ const toggleDanmaku = () => {
                           isWebinar
                             ? {
                                 canPublish: participant.canPublish,
-                                canManage: canPublish
+                                canManage: canPublish,
+                                pending: pendingSpeakingPermissionUserIds.has(
+                                  participant.user.id
+                                )
                               }
                             : undefined
                         "

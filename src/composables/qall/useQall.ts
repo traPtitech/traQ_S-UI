@@ -79,11 +79,15 @@ watch(canPublish, value => {
   isScreenSharing.value = false
 })
 
+const pendingSpeakingPermissionUserIds = ref(new Set<string>())
+
 const changeSpeakingPermission = async (
   userId: string,
   newCanPublish: boolean
 ) => {
   if (!callingChannel.value) return
+  if (pendingSpeakingPermissionUserIds.value.has(userId)) return
+  pendingSpeakingPermissionUserIds.value.add(userId)
   try {
     await apis.changeParticipantRole(callingChannel.value, [
       { users: [{ userId, canPublish: newCanPublish }] }
@@ -91,12 +95,16 @@ const changeSpeakingPermission = async (
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[Qall] failed to change the speaking permission', e)
-    const status = isAxiosError(e) ? e.response?.status : undefined
-    if (status === 400 && !newCanPublish) {
+    const message: unknown = isAxiosError(e)
+      ? e.response?.data?.message
+      : undefined
+    if (typeof message === 'string' && message.includes('at least one')) {
       addErrorToast('発言権限を持つ人が1人もいなくなるため、外せません')
     } else {
       addErrorToast('発言権限の変更に失敗しました')
     }
+  } finally {
+    pendingSpeakingPermissionUserIds.value.delete(userId)
   }
 }
 
@@ -163,6 +171,7 @@ export const useQall = () => {
     canPublish,
     isWebinar,
     changeSpeakingPermission,
+    pendingSpeakingPermissionUserIds,
     isCameraOn,
     isScreenSharing,
     speakerIdentities,
