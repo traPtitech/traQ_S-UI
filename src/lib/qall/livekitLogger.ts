@@ -12,11 +12,11 @@ type MethodFactory = (
 ) => LogMethod
 type LoglevelLogger = { methodFactory: MethodFactory }
 
-let configured = false
+let filterInstalled = false
 
-export const configureLiveKitLogger = () => {
-  if (configured) return
-  configured = true
+const installFilter = () => {
+  if (filterInstalled) return
+  filterInstalled = true
 
   const engineLogger = getLogger(
     LoggerNames.Engine
@@ -35,6 +35,11 @@ export const configureLiveKitLogger = () => {
       rawMethod(...args)
     }
   }
+}
 
-  setLogLevel(import.meta.env.DEV ? LogLevel.info : LogLevel.warn)
+export const configureLiveKitLogger = ({
+  development = import.meta.env.DEV
+}: { development?: boolean } = {}) => {
+  installFilter()
+  setLogLevel(development ? LogLevel.info : LogLevel.warn)
 }

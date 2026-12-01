@@ -178,17 +178,19 @@ const filteredParticipants = computed(() => {
     entries.push({ user, identity, trackInfo, canPublish: true })
   }
 
-  const deviceCounts = new Map<string, number>()
-  for (const { user } of entries) {
-    deviceCounts.set(user.id, (deviceCounts.get(user.id) ?? 0) + 1)
+  const identitiesByUser = new Map<string, string[]>()
+  for (const { user, identity } of entries) {
+    identitiesByUser.set(user.id, [
+      ...(identitiesByUser.get(user.id) ?? []),
+      identity
+    ])
   }
-  const deviceIndexes = new Map<string, number>()
   return entries.map(entry => {
-    if ((deviceCounts.get(entry.user.id) ?? 0) <= 1) {
+    const identities = identitiesByUser.get(entry.user.id) ?? []
+    if (identities.length <= 1) {
       return { ...entry, deviceLabel: undefined }
     }
-    const index = (deviceIndexes.get(entry.user.id) ?? 0) + 1
-    deviceIndexes.set(entry.user.id, index)
+    const index = identities.toSorted().indexOf(entry.identity) + 1
     return { ...entry, deviceLabel: `端末${index}` }
   })
 })

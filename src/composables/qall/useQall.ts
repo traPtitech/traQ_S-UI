@@ -118,12 +118,6 @@ export const useQall = () => {
           addErrorToast('接続に失敗しました')
           return
         }
-        if (!rtcSettings.isEnabled.value) {
-          addErrorToast(
-            'RTC機能が無効になっています。設定 > 通話 (Qall) から有効にしてください'
-          )
-          return
-        }
         await joinRoom(channelName, isWebinar)
         callingChannel.value = channelName
       } catch (e) {
