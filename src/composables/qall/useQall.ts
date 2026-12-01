@@ -9,6 +9,7 @@ import {
 } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import apis from '/@/lib/apis'
+import { speakingPermissionErrors } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useMeStore } from '/@/store/domain/me'
@@ -89,9 +90,15 @@ const changeSpeakingPermission = async (
   if (pendingSpeakingPermissionUserIds.value.has(userId)) return
   pendingSpeakingPermissionUserIds.value.add(userId)
   try {
-    await apis.changeParticipantRole(callingChannel.value, [
+    const res = await apis.changeParticipantRole(callingChannel.value, [
       { users: [{ userId, canPublish: newCanPublish }] }
     ])
+    const errors = speakingPermissionErrors(res.data)
+    if (errors.length > 0) {
+      // eslint-disable-next-line no-console
+      console.error('[Qall] failed to change the speaking permission', errors)
+      addErrorToast('発言権限の変更に失敗しました')
+    }
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[Qall] failed to change the speaking permission', e)

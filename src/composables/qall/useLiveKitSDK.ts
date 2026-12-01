@@ -282,7 +282,10 @@ const joinRoom = async (roomName: string, asWebinar: boolean = false) => {
     isWebinar.value = parseIsWebinar(room.value.metadata)
 
     if (room.value.localParticipant?.permissions?.canPublish) {
-      await addMicTrack()
+      const generation = permissionGeneration
+      await addMicTrack({
+        isCurrent: () => generation === permissionGeneration
+      })
     }
 
     await room.value.localParticipant.setAttributes({})
@@ -405,33 +408,36 @@ const addMicTrack = async ({
   isCurrent?: () => boolean
 } = {}): Promise<boolean> => {
   let stream: MediaStream | undefined
+  let context: AudioContext | undefined
+  const cleanUp = () => {
+    stream?.getTracks().forEach(track => track.stop())
+    void context?.close()
+  }
+  const canStillPublish = () =>
+    isCurrent() &&
+    !!room.value?.localParticipant?.permissions?.canPublish &&
+    !room.value.localParticipant.getTrackPublication(Track.Source.Microphone)
 
   const { noiseSuppression, noiseGateThreshold } = rtcSettings
   try {
-    if (!room.value?.localParticipant?.permissions?.canPublish) {
-      throw new Error('権限がありません')
-    }
+    if (!canStillPublish()) return false
 
-    if (!audioContext.value) {
-      audioContext.value = new AudioContext()
-    }
-
+    context = new AudioContext()
     stream = await getMicrophoneStream()
-    if (!isCurrent()) {
-      stream.getTracks().forEach(track => track.stop())
+    if (!canStillPublish()) {
+      cleanUp()
       return false
     }
-    microphoneStream.value = stream
-    const source = audioContext.value.createMediaStreamSource(stream)
+    const source = context.createMediaStreamSource(stream)
 
     let lastNode: AudioNode = source
 
     if (noiseSuppression.value === 'rnnoise') {
       const [rnnoiseBinary] = await Promise.all([
         loadRnnoiseWasmBinary(),
-        audioContext.value?.audioWorklet.addModule(rnnoiseWorkletPath)
+        context.audioWorklet.addModule(rnnoiseWorkletPath)
       ])
-      const rnnoiseNode = new RnnoiseWorkletNode(audioContext.value, {
+      const rnnoiseNode = new RnnoiseWorkletNode(context, {
         wasmBinary: rnnoiseBinary,
         maxChannels: 2
       })
@@ -440,9 +446,9 @@ const addMicTrack = async ({
     } else if (noiseSuppression.value === 'speex') {
       const [speexBinary] = await Promise.all([
         loadSpeexWasmBinary(),
-        audioContext.value?.audioWorklet.addModule(speexWorkletPath)
+        context.audioWorklet.addModule(speexWorkletPath)
       ])
-      const speexNode = new SpeexWorkletNode(audioContext.value, {
+      const speexNode = new SpeexWorkletNode(context, {
         wasmBinary: speexBinary,
         maxChannels: 2
       })
@@ -451,8 +457,8 @@ const addMicTrack = async ({
     }
 
     if (noiseGateThreshold.value > -100) {
-      await audioContext.value.audioWorklet.addModule(noiseGateWorkletPath)
-      const noiseGateNode = new NoiseGateWorkletNode(audioContext.value, {
+      await context.audioWorklet.addModule(noiseGateWorkletPath)
+      const noiseGateNode = new NoiseGateWorkletNode(context, {
         openThreshold: noiseGateThreshold.value,
         holdMs: 90,
         maxChannels: 2
@@ -461,7 +467,7 @@ const addMicTrack = async ({
       lastNode = noiseGateNode
     }
 
-    const destination = audioContext.value.createMediaStreamDestination()
+    const destination = context.createMediaStreamDestination()
     lastNode.connect(destination)
 
     const audioTrack = destination.stream.getAudioTracks()[0]
@@ -469,12 +475,15 @@ const addMicTrack = async ({
       throw new Error('Failed to get audio track')
     }
 
-    audioTrackId.value = audioTrack.id
     const livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, false)
     livekitAudioTrack.source = Track.Source.Microphone
 
     if (startMuted) {
       await livekitAudioTrack.mute()
+    }
+    if (!canStillPublish() || !room.value) {
+      cleanUp()
+      return false
     }
     // Publish the processed stream
     await room.value.localParticipant.publishTrack(livekitAudioTrack, {
@@ -483,18 +492,17 @@ const addMicTrack = async ({
       red: false,
       dtx: false
     })
+
+    stopMicrophone()
+    audioContext.value = context
+    microphoneStream.value = stream
+    audioTrackId.value = audioTrack.id
     isMicOn.value = !startMuted
     return true
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
-    // Cleanup
-    stream?.getTracks().forEach(track => track.stop())
-    microphoneStream.value = undefined
-    if (audioContext.value) {
-      await audioContext.value.close()
-      audioContext.value = undefined
-    }
+    cleanUp()
     if (!isCurrent()) return false
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       addErrorToast(
