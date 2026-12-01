@@ -166,7 +166,9 @@ const onPostMessage = async () => {
   if (await postMessage()) emit('posted')
 }
 
-const canPostMessage = computed(() => !isPosting.value && !isEmpty.value)
+const canPostMessage = computed(
+  () => !isPosting.value && (!isEmpty.value || !!props.resolvePostChannelId)
+)
 const showKeyGuide = computed(
   () =>
     isModifierKeyPressed.value &&
