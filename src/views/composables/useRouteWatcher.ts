@@ -178,23 +178,49 @@ const useRouteWatcher = () => {
     const parentMessageId = getFirstQuery(
       context.snapshot.query['parent-message-id']
     )
-    if (
-      parentMessageId &&
-      isUUID(parentMessageId) &&
-      !channelsMap.value.get(id)?.archived
-    ) {
-      primaryView.value = {
-        type: 'thread-draft',
-        channelId: id,
-        parentMessageId
+    if (parentMessageId && isUUID(parentMessageId)) {
+      const parentMessage = await context.wait(
+        fetchMessage({ messageId: parentMessageId, ignoreCache: true })
+      )
+      context.signal.throwIfAborted()
+      if (parentMessage.channelId !== id) {
+        state.view = 'not-found'
+        return
       }
-    } else {
-      changePrimaryViewToChannel({
-        channelId: id,
-        entryMessageId: context.snapshot.entryMessageId
-      })
+
+      if (parentMessage.threadId) {
+        const parentPath = channelIdToPathString(id)
+        const threadPath = parentPath
+          ? `${parentPath}/${parentMessage.threadId}`
+          : parentMessage.threadId
+        const query = { ...context.snapshot.query }
+        delete query['parent-message-id']
+        delete query['message']
+        await context.wait(
+          router.replace({
+            path: constructChannelPath(threadPath),
+            query,
+            hash: context.snapshot.hash
+          })
+        )
+        return
+      }
+
+      if (!channelsMap.value.get(id)?.archived) {
+        primaryView.value = {
+          type: 'thread-draft',
+          channelId: id,
+          parentMessageId
+        }
+        state.view = 'main'
+        return
+      }
     }
 
+    changePrimaryViewToChannel({
+      channelId: id,
+      entryMessageId: context.snapshot.entryMessageId
+    })
     state.view = 'main'
   }
 

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   route: {} as Record<string, unknown>,
   channels: {} as Record<string, unknown>,
   getChannel: vi.fn(),
+  fetchMessage: vi.fn(),
   fetchFileMetaData: vi.fn(),
   resolveChannelView: vi.fn(),
   replaceModal: vi.fn(),
@@ -59,7 +60,10 @@ vi.mock('/@/store/entities/clipFolders', () => ({
   useClipFoldersStore: () => ({})
 }))
 vi.mock('/@/store/entities/messages', () => ({
-  useMessagesStore: () => ({ fetchFileMetaData: mocks.fetchFileMetaData })
+  useMessagesStore: () => ({
+    fetchMessage: mocks.fetchMessage,
+    fetchFileMetaData: mocks.fetchFileMetaData
+  })
 }))
 vi.mock('/@/store/entities/users', () => ({ useUsersStore: () => ({}) }))
 vi.mock('/@/store/ui/mainView', () => ({
@@ -80,6 +84,7 @@ vi.mock('/@/store/ui/modal', () => ({
 
 describe('useRouteWatcher channel routes', () => {
   const threadId = '10000000-0000-4000-8000-000000000001'
+  const parentMessageId = '10000000-0000-4000-8000-000000000002'
   let scope: ReturnType<typeof effectScope>
 
   beforeEach(() => {
@@ -137,8 +142,8 @@ describe('useRouteWatcher channel routes', () => {
   })
 
   test('opens a thread draft from the URL and restores the channel when its query is removed', async () => {
-    const parentMessageId = '10000000-0000-4000-8000-000000000002'
     mocks.channelPathStringToId.mockReturnValue('channel-id')
+    mocks.fetchMessage.mockResolvedValue({ channelId: 'channel-id' })
     mocks.route['params'] = { channel: 'general' }
     mocks.route['query'] = {
       message: 'entry-message',
@@ -162,6 +167,49 @@ describe('useRouteWatcher channel routes', () => {
       channelId: 'channel-id',
       entryMessageId: 'entry-message'
     })
+  })
+
+  test('replaces the draft URL when the parent message already has a thread', async () => {
+    mocks.channelPathStringToId.mockReturnValue('channel-id')
+    mocks.channelIdToPathString.mockReturnValue('actual/parent')
+    mocks.route['params'] = { channel: 'general' }
+    mocks.route['query'] = {
+      'parent-message-id': parentMessageId,
+      message: 'entry-message',
+      extra: 'value'
+    }
+    mocks.route['hash'] = '#anchor'
+    mocks.fetchMessage.mockResolvedValue({ channelId: 'channel-id', threadId })
+
+    open()
+    await flushPromises()
+
+    expect(mocks.fetchMessage).toHaveBeenCalledExactlyOnceWith({
+      messageId: parentMessageId,
+      ignoreCache: true
+    })
+    expect(mocks.primaryView.value['type']).not.toBe('thread-draft')
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+      path: `/channels/actual/parent/${threadId}`,
+      query: { extra: 'value' },
+      hash: '#anchor'
+    })
+  })
+
+  test('rejects a draft URL for a message in another channel', async () => {
+    mocks.channelPathStringToId.mockReturnValue('channel-id')
+    mocks.route['params'] = { channel: 'general' }
+    mocks.route['query'] = { 'parent-message-id': parentMessageId }
+    mocks.fetchMessage.mockResolvedValue({
+      channelId: 'other-channel',
+      threadId
+    })
+
+    const state = open()
+    await flushPromises()
+
+    expect(state.view).toBe('not-found')
+    expect(mocks.replace).not.toHaveBeenCalled()
   })
 
   test.each([`missing/parent/${threadId}`, threadId])(
