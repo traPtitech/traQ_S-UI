@@ -357,6 +357,8 @@ async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
   window.removeEventListener('beforeunload', handleBeforeUnload)
 }
 
+let notifiedMissingMicrophone = false
+
 const getMicrophoneStream = async () => {
   const { audioInputDeviceId, noiseSuppression } = rtcSettings
   const constraints = (deviceId: string): MediaTrackConstraints => ({
@@ -381,7 +383,10 @@ const getMicrophoneStream = async () => {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: constraints('')
   })
-  addInfoToast('設定されたマイクが見つからないため、既定のマイクを使用します')
+  if (!notifiedMissingMicrophone) {
+    notifiedMissingMicrophone = true
+    addInfoToast('設定されたマイクが見つからないため、既定のマイクを使用します')
+  }
   return stream
 }
 
