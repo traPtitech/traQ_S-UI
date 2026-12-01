@@ -147,7 +147,7 @@ describe('useRouteWatcher channel routes', () => {
     mocks.route['params'] = { channel: 'general' }
     mocks.route['query'] = {
       message: 'entry-message',
-      'parent-message-id': parentMessageId
+      'parent-message': parentMessageId
     }
 
     open()
@@ -174,7 +174,7 @@ describe('useRouteWatcher channel routes', () => {
     mocks.channelIdToPathString.mockReturnValue('actual/parent')
     mocks.route['params'] = { channel: 'general' }
     mocks.route['query'] = {
-      'parent-message-id': parentMessageId,
+      'parent-message': parentMessageId,
       message: 'entry-message',
       extra: 'value'
     }
@@ -199,7 +199,7 @@ describe('useRouteWatcher channel routes', () => {
   test('rejects a draft URL for a message in another channel', async () => {
     mocks.channelPathStringToId.mockReturnValue('channel-id')
     mocks.route['params'] = { channel: 'general' }
-    mocks.route['query'] = { 'parent-message-id': parentMessageId }
+    mocks.route['query'] = { 'parent-message': parentMessageId }
     mocks.fetchMessage.mockResolvedValue({
       channelId: 'other-channel',
       threadId

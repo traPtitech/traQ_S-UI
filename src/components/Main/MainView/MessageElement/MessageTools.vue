@@ -180,7 +180,7 @@ const openThreadDraft = () => {
   const { query, hash } = router.currentRoute.value
   void router.push({
     path,
-    query: { ...query, 'parent-message-id': props.messageId },
+    query: { ...query, 'parent-message': props.messageId },
     hash
   })
 }

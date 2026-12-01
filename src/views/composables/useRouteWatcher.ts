@@ -176,7 +176,7 @@ const useRouteWatcher = () => {
     }
 
     const parentMessageId = getFirstQuery(
-      context.snapshot.query['parent-message-id']
+      context.snapshot.query['parent-message']
     )
     if (parentMessageId && isUUID(parentMessageId)) {
       const parentMessage = await context.wait(
@@ -194,7 +194,7 @@ const useRouteWatcher = () => {
           ? `${parentPath}/${parentMessage.threadId}`
           : parentMessage.threadId
         const query = { ...context.snapshot.query }
-        delete query['parent-message-id']
+        delete query['parent-message']
         delete query['message']
         await context.wait(
           router.replace({
