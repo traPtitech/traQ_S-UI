@@ -10,7 +10,7 @@ import { createSingleflight } from '/@/lib/basic/async'
 import { isUUID } from '/@/lib/basic/uuid'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import type { ThreadChannelId } from '/@/types/entity-ids'
+import type { ChannelId, MessageId, ThreadChannelId } from '/@/types/entity-ids'
 
 export type ThreadChannel = Channel & {
   parentId: string
@@ -27,6 +27,9 @@ export const isThreadChannel = (channel: Channel): channel is ThreadChannel =>
 const getChannel = createSingleflight((id: ThreadChannelId) =>
   apis.getChannel(id)
 )
+
+const isChannelUnavailable = (error: unknown) =>
+  isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)
 
 const useThreadsStorePinia = defineStore('entities/threads', () => {
   const threadsMap = ref(new Map<ThreadChannelId, ThreadChannel>())
@@ -48,26 +51,16 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
     }
 
     try {
-      const [{ data: channel }, shared] = await getChannel(threadId)
+      const [{ data: channel }] = await getChannel(threadId)
       if (!isThreadChannel(channel)) {
         deleteThread(threadId)
         return undefined
       }
 
-      const thread: ThreadChannel = {
-        ...channel,
-        parentId: channel.parentId,
-        parentMessageId: channel.parentMessageId
-      }
-      if (!shared) {
-        setThread(thread)
-      }
-      return thread
+      setThread(channel)
+      return channel
     } catch (error) {
-      if (
-        isAxiosError(error) &&
-        [403, 404].includes(error.response?.status ?? 0)
-      ) {
+      if (isChannelUnavailable(error)) {
         deleteThread(threadId)
         return undefined
       }
@@ -87,6 +80,40 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
     await fetchThread(threadId, { force: true })
   }
 
+  let threadDraft:
+    { parentId: ChannelId; parentMessageId: MessageId } | undefined
+  const trackThreadDraft = (
+    parentId: ChannelId,
+    parentMessageId: MessageId
+  ) => {
+    const draft = { parentId, parentMessageId }
+    threadDraft = draft
+    return () => {
+      if (threadDraft === draft) threadDraft = undefined
+    }
+  }
+
+  const createThread = async (id: ThreadChannelId) => {
+    if (!threadDraft || threadsMap.value.has(id) || !isUUID(id)) return
+
+    try {
+      const [{ data: channel }] = await getChannel(id)
+      if (
+        isThreadChannel(channel) &&
+        threadDraft?.parentId === channel.parentId &&
+        threadDraft.parentMessageId === channel.parentMessageId
+      ) {
+        setThread(channel)
+      }
+    } catch (error) {
+      if (isChannelUnavailable(error)) return
+      throw error
+    }
+  }
+
+  wsListener.on('THREAD_CREATED', ({ id }) => {
+    createThread(id)
+  })
   wsListener.on('THREAD_UPDATED', ({ id }) => {
     updateThread(id)
   })
@@ -97,7 +124,7 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
     fetchThreads()
   })
 
-  return { threadsMap, setThread, fetchThread, fetchThreads }
+  return { threadsMap, setThread, fetchThread, fetchThreads, trackThreadDraft }
 })
 
 export const useThreadsStore = convertToRefsStore(useThreadsStorePinia)

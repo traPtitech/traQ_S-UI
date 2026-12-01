@@ -44,6 +44,7 @@
           last-loading-direction="latest"
         />
         <MessageInput
+          ref="messageInput"
           :channel-id="inputKey"
           :typing-users="[]"
           :show-to-new-message-button="false"
@@ -62,6 +63,7 @@ import {
   onScopeDispose,
   ref,
   useId,
+  watch,
   watchEffect
 } from 'vue'
 import { useRouter } from 'vue-router'
@@ -111,7 +113,7 @@ const { state } = useMessageInputState(inputKey)
 const { setStore } = useMessageInputStateStore()
 const { primaryView } = useMainViewStore()
 const { fetchMessage, messagesMap } = useMessagesStore()
-const { fetchThread } = useThreadsStore()
+const { fetchThread, threadsMap, trackThreadDraft } = useThreadsStore()
 const { channelIdToPathString } = useChannelPath()
 const router = useRouter()
 const draftRoute = router.currentRoute.value
@@ -123,6 +125,7 @@ const isEditingName = ref(false)
 const isCreating = ref(false)
 const createdThread = ref<{ id: ThreadChannelId; name: string }>()
 const nameInput = ref<HTMLInputElement>()
+const messageInput = ref<InstanceType<typeof MessageInput>>()
 const title = computed(
   () =>
     createdThread.value?.name ?? normalizeName(customName.value ?? state.text)
@@ -203,20 +206,55 @@ const resolvePostChannelId = async (text: string) => {
   }
 }
 
-const openThread = () => {
-  const thread = createdThread.value
-  if (
-    !thread ||
-    primaryView.value !== draftView ||
-    router.currentRoute.value !== draftRoute
-  )
-    return
+const isCurrentDraft = () =>
+  primaryView.value === draftView && router.currentRoute.value === draftRoute
 
+const navigateToThread = (threadId: ThreadChannelId) => {
   const parentPath = channelIdToPathString(props.parentChannelId)
   void router.replace(
-    constructChannelPath(parentPath ? `${parentPath}/${thread.id}` : thread.id)
+    constructChannelPath(parentPath ? `${parentPath}/${threadId}` : threadId)
   )
 }
+
+const openThread = () => {
+  if (createdThread.value && isCurrentDraft()) {
+    navigateToThread(createdThread.value.id)
+  }
+}
+
+onScopeDispose(trackThreadDraft(props.parentChannelId, props.parentMessageId))
+
+const existingThreadId = computed(
+  () =>
+    messagesMap.value.get(props.parentMessageId)?.threadId ??
+    [...threadsMap.value.values()].find(
+      thread =>
+        thread.parentMessageId === props.parentMessageId &&
+        thread.parentId === props.parentChannelId
+    )?.id
+)
+
+watch(
+  [existingThreadId, () => messageInput.value?.isPosting ?? false],
+  ([threadId, isPosting]) => {
+    if (!threadId || isPosting || createdThread.value || !isCurrentDraft())
+      return
+
+    const message = messagesMap.value.get(props.parentMessageId)
+    if (message && !message.threadId) {
+      messagesMap.value.set(message.id, { ...message, threadId })
+    }
+
+    if (state.text !== '' || state.attachments.length > 0) {
+      setStore(threadId, {
+        text: state.text,
+        attachments: [...state.attachments]
+      })
+    }
+    navigateToThread(threadId)
+  },
+  { immediate: true }
+)
 </script>
 
 <style lang="scss" module>

@@ -162,6 +162,8 @@ const { postMessage, isPosting, progress } = usePostMessage(
   channelId,
   props.resolvePostChannelId
 )
+defineExpose({ isPosting })
+
 const onPostMessage = async () => {
   if (await postMessage()) emit('posted')
 }
