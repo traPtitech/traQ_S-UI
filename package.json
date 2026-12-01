@@ -1,6 +1,6 @@
 {
   "name": "traq_s-ui",
-  "version": "3.34.2",
+  "version": "3.34.9",
   "private": true,
   "type": "module",
   "scripts": {
@@ -59,7 +59,7 @@
     "@shiguredo/virtual-background": "2023.2.0",
     "@tanstack/vue-virtual": "3.13.32",
     "@traptitech/traq": "0.0.0-thread.43429745231.1.geb43bc5ce5cb",
-    "@traptitech/traq-markdown-it": "7.1.0",
+    "@traptitech/traq-markdown-it": "7.1.2",
     "@vueuse/core": "15.0.0",
     "autosize": "6.0.1",
     "browser-image-compression": "2.0.2",
