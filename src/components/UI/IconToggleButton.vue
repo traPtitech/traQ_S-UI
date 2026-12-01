@@ -53,10 +53,14 @@ const toggle = () => {
   &[aria-pressed='true']::after {
     opacity: 0.2;
   }
+  &[aria-pressed='true']:hover::after {
+    opacity: 0.25;
+  }
   &:focus-visible {
     outline: 2px solid $theme-accent-focus-default;
     outline-offset: 2px;
   }
+  &[aria-pressed='false']:hover .icon,
   &:focus-visible .icon {
     @include color-ui-secondary;
   }
