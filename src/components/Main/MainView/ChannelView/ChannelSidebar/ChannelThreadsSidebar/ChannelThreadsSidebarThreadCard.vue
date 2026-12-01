@@ -16,7 +16,7 @@
     <div v-if="creatorName" :class="$style.creator">
       作成者：<bdi>@{{ creatorName }}</bdi>
     </div>
-    <blockquote v-if="parentPreview" :class="$style.quote">
+    <div v-if="parentPreview" :class="$style.quote">
       <div :class="$style.author">
         <img
           :class="$style.avatar"
@@ -35,7 +35,7 @@
       >
         {{ parentDate }}
       </time>
-    </blockquote>
+    </div>
   </RouterLink>
 </template>
 
