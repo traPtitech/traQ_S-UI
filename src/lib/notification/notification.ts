@@ -58,20 +58,23 @@ const notify = async (
 
 const hasNotificationApi = () => 'Notification' in window
 
-const notificationPromptShownKey = 'traQ_S-notificationPromptShown'
+const notificationPromptCountKey = 'traQ_S-notificationPromptCount'
+const maxNotificationPrompts = 3
 
-const hasShownNotificationPrompt = () => {
+const getNotificationPromptCount = () => {
   try {
-    return localStorage.getItem(notificationPromptShownKey) !== null
+    return Number(localStorage.getItem(notificationPromptCountKey) ?? 0) || 0
   } catch {
-    return false
+    return maxNotificationPrompts
   }
 }
 
-const markNotificationPromptShown = () => {
+const setNotificationPromptCount = (count: number) => {
   try {
-    localStorage.setItem(notificationPromptShownKey, new Date().toISOString())
-  } catch {}
+    localStorage.setItem(notificationPromptCountKey, String(count))
+  } catch {
+    return
+  }
 }
 
 let serviceWorkerRegistration: ServiceWorkerRegistration | undefined
@@ -174,8 +177,9 @@ const promptNotificationPermission = () => {
     return
   }
 
-  if (hasShownNotificationPrompt()) return
-  markNotificationPromptShown()
+  const count = getNotificationPromptCount()
+  if (count >= maxNotificationPrompts) return
+  setNotificationPromptCount(count + 1)
 
   const { addToast, deleteToast } = useToastStore()
   addToast({
@@ -184,6 +188,7 @@ const promptNotificationPermission = () => {
     timeout: 30000,
     onClick: id => {
       deleteToast(id)
+      setNotificationPromptCount(maxNotificationPrompts)
       void requestNotificationPermission().catch(e => {
         // eslint-disable-next-line no-console
         console.warn('[Notification] failed to request permission', e)
