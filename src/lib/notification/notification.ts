@@ -9,7 +9,7 @@ import apis from '/@/lib/apis'
 import { wait } from '/@/lib/basic/timer'
 import { isIOSApp, isPWA, isWebKit } from '/@/lib/dom/browser'
 import router from '/@/router'
-import { useToastStore } from '/@/store/ui/toast'
+import { useModalStore } from '/@/store/ui/modal'
 import type { NotificationClickEvent } from '/@/types/InlineNotificationReplies'
 import type { ChannelId, DMChannelId } from '/@/types/entity-ids'
 
@@ -58,20 +58,22 @@ const notify = async (
 
 const hasNotificationApi = () => 'Notification' in window
 
-const notificationPromptCountKey = 'traQ_S-notificationPromptCount'
-const maxNotificationPrompts = 3
+const notificationPromptDeclinedKey = 'traQ_S-notificationPromptDeclined'
 
-const getNotificationPromptCount = () => {
+const isNotificationPromptDeclined = () => {
   try {
-    return Number(localStorage.getItem(notificationPromptCountKey) ?? 0) || 0
+    return localStorage.getItem(notificationPromptDeclinedKey) !== null
   } catch {
-    return maxNotificationPrompts
+    return false
   }
 }
 
-const setNotificationPromptCount = (count: number) => {
+export const declineNotificationPrompt = () => {
   try {
-    localStorage.setItem(notificationPromptCountKey, String(count))
+    localStorage.setItem(
+      notificationPromptDeclinedKey,
+      new Date().toISOString()
+    )
   } catch {
     return
   }
@@ -177,24 +179,10 @@ const promptNotificationPermission = () => {
     return
   }
 
-  const count = getNotificationPromptCount()
-  if (count >= maxNotificationPrompts) return
-  setNotificationPromptCount(count + 1)
+  if (isNotificationPromptDeclined()) return
 
-  const { addToast, deleteToast } = useToastStore()
-  addToast({
-    type: 'info',
-    text: '【通知を有効にしてください】\nメッセージ受信時に通知が届くようになります。（クリックで許可）\nあとから 設定 > ブラウザ でも変更できます。',
-    timeout: 30000,
-    onClick: id => {
-      deleteToast(id)
-      setNotificationPromptCount(maxNotificationPrompts)
-      void requestNotificationPermission().catch(e => {
-        // eslint-disable-next-line no-console
-        console.warn('[Notification] failed to request permission', e)
-      })
-    }
-  })
+  const { pushModal } = useModalStore()
+  pushModal({ type: 'notification-permission' })
 }
 
 export const connectFirebase = async (onCanUpdate: OnCanUpdate) => {
