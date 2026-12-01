@@ -12,7 +12,6 @@ import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { getVuexData } from '/@/store/utils/migrateFromVuex'
 
 type State = {
-  isEnabled: boolean
   masterVolume: number
   audioInputDeviceId: string
   audioOutputDeviceId: string
@@ -28,7 +27,6 @@ type State = {
 
 const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
   const initialValue: State = {
-    isEnabled: true,
     masterVolume: 0.5,
     audioInputDeviceId: '',
     audioOutputDeviceId: '',
@@ -44,7 +42,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
 
   const [state] = useIndexedDbValue(
     'store/app/rtcSettings',
-    4,
+    5,
     {
       // migrate from vuex
       1: async getStore => {
@@ -90,6 +88,20 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         if (!state || state.noiseSuppression !== 'none') return
         const setReq = store.put({ ...state, noiseSuppression: 'browser' }, key)
         await promisifyRequest(setReq)
+      },
+      5: async getStore => {
+        const store = getStore()
+        const getReq = store.get(key)
+        const state = await promisifyRequest<
+          { masterVolume?: unknown; isEnabled?: unknown } | undefined
+        >(getReq)
+        if (!state) return
+        delete state.isEnabled
+        if (typeof state.masterVolume === 'number') {
+          state.masterVolume = state.masterVolume / 2
+        }
+        const setReq = store.put(state, key)
+        await promisifyRequest(setReq)
       }
     },
     initialValue
@@ -102,11 +114,10 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
    * @returns 問題ないものがセットされているかどうか
    */
   const ensureDeviceIds = async () => {
-    if (!state.isEnabled) return false
-
     // 許可を求める
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach(track => track.stop())
     } catch {
       return false
     }

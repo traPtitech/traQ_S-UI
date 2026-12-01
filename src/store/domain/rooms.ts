@@ -81,13 +81,15 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
       return rooms.value
     }
 
+    const receivedEventsBeforeFetch = receivedEvents
     const [{ data }, shared] = await getRooms()
-    if (!shared) {
+    if (!shared && receivedEvents === receivedEventsBeforeFetch) {
       await setRooms(data)
     }
     return rooms.value
   }
 
+  let receivedEvents = 0
   let latestUpdateId = 0
   const setRooms = async (
     data:
@@ -101,6 +103,7 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
   }
 
   wsListener.on('QALL_ROOM_STATE_CHANGED', async ({ roomStates }) => {
+    receivedEvents++
     await setRooms(roomStates)
   })
 

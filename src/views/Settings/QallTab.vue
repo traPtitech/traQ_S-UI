@@ -1,134 +1,118 @@
 <template>
   <section>
     <section :class="$style.element">
-      <div :class="$style.enable">
-        <section :class="$style.section">
-          <h3 :class="$style.heading">RTC機能</h3>
-          <p>
-            通話などのRTC(リアルタイムコミュニケーション)機能を有効化します。
-            マイクなどへのアクセス許可が必要です。
-          </p>
-        </section>
-        <AToggle v-model="state.isEnabled" :class="$style.toggle" />
+      <div :class="$style.contents">
+        <div :class="$style.enable">
+          <section :class="$style.section">
+            <h3 :class="$style.heading">メッセージの読み上げ</h3>
+            <p>Qallしているチャンネルに投稿されたメッセージを読み上げます。</p>
+          </section>
+          <AToggle v-model="state.isTtsEnabled" :class="$style.toggle" />
+        </div>
+        <div v-if="state.isTtsEnabled" :class="$style.contents">
+          <FormSelector
+            v-if="voiceOptions.length > 0"
+            v-model="state.voiceName"
+            label="読み上げボイスの種類"
+            :options="voiceOptions"
+            :class="$style.option"
+          />
+          <p v-else>読み上げ音声の声の種類が取得できませんでした。</p>
+          <FormInput
+            v-model="state.voicePitch"
+            label="ピッチ"
+            type="number"
+            step="0.1"
+            :class="$style.option"
+          />
+          <FormInput
+            v-model="state.voiceRate"
+            label="速度"
+            type="number"
+            step="0.1"
+            :class="$style.option"
+          />
+          <FormInput
+            v-model="state.voiceVolume"
+            label="音量"
+            type="number"
+            step="0.1"
+            :class="$style.option"
+          />
+        </div>
       </div>
     </section>
-    <template v-if="state.isEnabled">
-      <section :class="$style.element">
-        <div :class="$style.contents">
-          <div :class="$style.enable">
-            <section :class="$style.section">
-              <h3 :class="$style.heading">メッセージの読み上げ</h3>
-              <p>
-                Qallしているチャンネルに投稿されたメッセージを読み上げます。
-              </p>
-            </section>
-            <AToggle v-model="state.isTtsEnabled" :class="$style.toggle" />
-          </div>
-          <div v-if="state.isTtsEnabled" :class="$style.contents">
-            <FormSelector
-              v-if="voiceOptions.length > 0"
-              v-model="state.voiceName"
-              label="読み上げボイスの種類"
-              :options="voiceOptions"
-              :class="$style.option"
-            />
-            <p v-else>読み上げ音声の声の種類が取得できませんでした。</p>
-            <FormInput
-              v-model="state.voicePitch"
-              label="ピッチ"
-              type="number"
-              step="0.1"
-              :class="$style.option"
-            />
-            <FormInput
-              v-model="state.voiceRate"
-              label="速度"
-              type="number"
-              step="0.1"
-              :class="$style.option"
-            />
-            <FormInput
-              v-model="state.voiceVolume"
-              label="音量"
-              type="number"
-              step="0.1"
-              :class="$style.option"
-            />
-          </div>
-        </div>
-      </section>
-      <section :class="$style.element">
-        <h3 :class="$style.heading">入力デバイス</h3>
-        <div>
+    <section :class="$style.element">
+      <h3 :class="$style.heading">入力デバイス</h3>
+      <div>
+        <FormSelector
+          v-if="!fetchFailed && audioInputDevices.length > 0"
+          v-model="state.audioInputDeviceId"
+          :options="audioInputDeviceOptions"
+        />
+        <p v-else>デバイスが取得できませんでした。</p>
+      </div>
+    </section>
+    <section :class="$style.element">
+      <h3 :class="$style.heading">出力デバイス</h3>
+      <div>
+        <template v-if="isOutputDeviceSelectable">
           <FormSelector
-            v-if="!fetchFailed && audioInputDevices.length > 0"
-            v-model="state.audioInputDeviceId"
-            :options="audioInputDeviceOptions"
+            v-if="!fetchFailed && audioOutputDevices.length"
+            v-model="state.audioOutputDeviceId"
+            :options="audioOutputDeviceOptions"
           />
           <p v-else>デバイスが取得できませんでした。</p>
-        </div>
-      </section>
-      <section :class="$style.element">
-        <h3 :class="$style.heading">出力デバイス</h3>
-        <div>
-          <template v-if="isOutputDeviceSelectable">
-            <FormSelector
-              v-if="!fetchFailed && audioOutputDevices.length"
-              v-model="state.audioOutputDeviceId"
-              :options="audioOutputDeviceOptions"
-            />
-            <p v-else>デバイスが取得できませんでした。</p>
-          </template>
-          <p v-else>
-            このブラウザでは出力デバイスを選べません。端末やブラウザの設定で選ばれているデバイスから再生されます。
-          </p>
-        </div>
-      </section>
-      <section :class="$style.element">
-        <h3 :class="$style.heading">マスターボリューム</h3>
-        <FormRangeWithValue
-          v-model="state.masterVolume"
-          max-text="200%"
-          :min="0"
-          :max="1"
-          :interval="0.005"
-          :format="formatMasterVolume"
-        />
-      </section>
-      <section :class="$style.element">
-        <h3 :class="$style.heading">ノイズゲート</h3>
-        <p>
-          マイクに入力された音が指定した音量以下だった場合にミュートします。
-          -100dBにすると無効になります。
+        </template>
+        <p v-else>
+          このブラウザでは出力デバイスを選べません。端末やブラウザの設定で選ばれているデバイスから再生されます。
         </p>
-        <FormRangeWithValue
-          v-model="state.noiseGateThreshold"
-          max-text="-100dB"
-          :min="-100"
-          :max="0"
-          :interval="1"
-          :format="formatNoiseGateThreshold"
-          :class="$style.noiseGate"
-        />
-      </section>
-      <NoiseSuppression
-        v-model="state.noiseSuppression"
-        :class="$style.element"
+      </div>
+    </section>
+    <section :class="$style.element">
+      <h3 :class="$style.heading">マスターボリューム</h3>
+      <FormRangeWithValue
+        v-model="state.masterVolume"
+        max-text="200%"
+        :min="0"
+        :max="1"
+        :interval="0.005"
+        :format="formatMasterVolume"
       />
-      <p :class="$style.note">
-        入力デバイス・ノイズゲート・ノイズ抑制の変更は、次に通話に参加したときから反映されます。
+    </section>
+    <section :class="$style.element">
+      <h3 :class="$style.heading">ノイズゲート</h3>
+      <p>
+        マイクに入力された音が指定した音量以下だった場合にミュートします。
+        -100dBにすると無効になります。
       </p>
-    </template>
+      <FormRangeWithValue
+        v-model="state.noiseGateThreshold"
+        max-text="-100dB"
+        :min="-100"
+        :max="0"
+        :interval="1"
+        :format="formatNoiseGateThreshold"
+        :class="$style.noiseGate"
+      />
+    </section>
+    <NoiseSuppression
+      v-model="state.noiseSuppression"
+      :class="$style.element"
+    />
+    <p :class="$style.note">
+      入力デバイス・ノイズゲート・ノイズ抑制の変更は、次に通話に参加したときから反映されます。
+    </p>
   </section>
 </template>
 
 <script lang="ts">
-import { computed, reactive, ref, watchEffect } from 'vue'
+import { computed, reactive, ref } from 'vue'
 
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 
 const useDevicesInfo = () => {
-  const { isEnabled, ensureDeviceIds } = useRtcSettings()
+  const { ensureDeviceIds } = useRtcSettings()
   const devices = ref<MediaDeviceInfo[]>([])
   const fetchFailed = ref(false)
 
@@ -143,15 +127,7 @@ const useDevicesInfo = () => {
     }
   }
 
-  if (isEnabled.value) {
-    fetchDeviceList()
-  }
-
-  watchEffect(() => {
-    if (isEnabled.value) {
-      ensureDeviceIds()
-    }
-  })
+  ensureDeviceIds().finally(fetchDeviceList)
 
   const audioInputDevices = computed(() =>
     devices.value.filter(d => d.kind === 'audioinput')
@@ -238,8 +214,9 @@ const audioOutputDeviceOptions = computed(() =>
 const voiceOptions = useVoices()
 
 const isOutputDeviceSelectable =
+  typeof AudioContext !== 'undefined' &&
   typeof (AudioContext.prototype as { setSinkId?: unknown }).setSinkId ===
-  'function'
+    'function'
 </script>
 
 <style lang="scss" module>
