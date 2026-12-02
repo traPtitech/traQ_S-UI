@@ -236,7 +236,9 @@ describe('ThreadDraftView', () => {
     scope.run(useDocumentTitle)
 
     expect(document.title).toContain('#g/新しいスレッド')
-    expect(wrapper.get('header').text()).toMatch(/#\s*general\/新しいスレッド/)
+    expect(wrapper.get('header').text()).toBe(
+      `general/${wrapper.get(nameButton).text()}`
+    )
     expect(wrapper.get(nameButton).text()).toMatch(
       /^新しいスレッド \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
     )
@@ -258,7 +260,7 @@ describe('ThreadDraftView', () => {
     await wrapper.get(nameButton).trigger('click')
     const input = wrapper.get('input')
     expect(input.element.value).toBe('')
-    expect(wrapper.get('header').text()).toMatch(/#\s*general\//)
+    expect(wrapper.get('header').text()).toBe('general/最初の行')
 
     await input.trigger('compositionstart')
     await input.setValue('手動の名前')
