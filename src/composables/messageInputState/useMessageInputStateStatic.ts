@@ -7,7 +7,7 @@ import {
 } from '/@/store/ui/messageInputStateStore'
 
 const useMessageInputStateStatic = () => {
-  const { getStore, setStore } = useMessageInputStateStore()
+  const { getStore, clearStore, startPosting } = useMessageInputStateStore()
 
   /**
    * リアクティブでない値を返す(channelIdや入力状態が変化しても返り値が変化しない)
@@ -21,12 +21,13 @@ const useMessageInputStateStatic = () => {
     const clearState = () => {
       state.text = ''
       state.attachments = []
-      setStore(cId, state)
+      clearStore(cId)
     }
 
     return {
       state,
       isEmpty,
+      startPosting: () => startPosting(cId),
       clearState
     }
   }

@@ -9,14 +9,16 @@
       v-if="canDrop"
       :class="$style.fileUploadOverlay"
     />
-    <ChannelViewContentMain
-      :key="renderKey"
-      :channel-id="channelId"
-      :entry-message-id="entryMessageId"
-      :pinned-messages="pinnedMessages"
-      :typing-users="typingUsers"
-      :show-thread-button="showThreadButton"
-    />
+    <slot>
+      <ChannelViewContentMain
+        :key="renderKey"
+        :channel-id="channelId"
+        :entry-message-id="entryMessageId"
+        :pinned-messages="pinnedMessages"
+        :typing-users="typingUsers"
+        :show-thread-button="showThreadButton"
+      />
+    </slot>
   </div>
 </template>
 

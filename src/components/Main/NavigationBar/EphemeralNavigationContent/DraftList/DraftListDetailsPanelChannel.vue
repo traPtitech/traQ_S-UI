@@ -23,22 +23,34 @@ import AIcon from '/@/components/UI/AIcon.vue'
 import useChannelPath from '/@/composables/useChannelPath'
 import useEnsureThread from '/@/composables/useEnsureThread'
 import { renderInline } from '/@/lib/markdown/markdown'
-import type { MessageInputState } from '/@/store/ui/messageInputStateStore'
-import type { ChannelId } from '/@/types/entity-ids'
+import { getThreadDraftName } from '/@/lib/threadDraftName'
+import type {
+  MessageInputState,
+  ThreadDraft
+} from '/@/store/ui/messageInputStateStore'
+import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
 const props = defineProps<{
   channelId: ChannelId
-  state: MessageInputState
+  state: MessageInputState | ThreadDraft
+  parentMessageId?: MessageId
 }>()
 
-useEnsureThread(() => props.channelId)
+useEnsureThread(() => (props.parentMessageId ? undefined : props.channelId))
 
 const { channelIdToShortPathString, channelIdToLink } = useChannelPath()
 
-const channelPath = computed(
-  () => channelIdToShortPathString(props.channelId, true) ?? ''
-)
-const channelLink = computed(() => channelIdToLink(props.channelId) ?? '')
+const channelPath = computed(() => {
+  const path = channelIdToShortPathString(props.channelId, true) ?? ''
+  if (!props.parentMessageId) return path
+  return [path, getThreadDraftName(props.state)].filter(Boolean).join('/')
+})
+const channelLink = computed(() => {
+  const path = channelIdToLink(props.channelId) ?? ''
+  return props.parentMessageId && path
+    ? { path, query: { 'parent-message': props.parentMessageId } }
+    : path
+})
 const hasAttachments = computed(() => props.state.attachments.length > 0)
 
 const renderedContent = ref()

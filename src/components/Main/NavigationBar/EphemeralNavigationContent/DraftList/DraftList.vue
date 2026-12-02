@@ -1,6 +1,9 @@
 <template>
   <div>
-    <DraftListDetailsPanel :input-channels="inputChannels" />
+    <DraftListDetailsPanel
+      :input-channels="inputChannels"
+      :thread-drafts="threadDrafts"
+    />
     <DraftListTitlePanel />
   </div>
 </template>
@@ -11,7 +14,7 @@ import { useMessageInputStateStore } from '/@/store/ui/messageInputStateStore'
 import DraftListDetailsPanel from './DraftListDetailsPanel.vue'
 import DraftListTitlePanel from './DraftListTitlePanel.vue'
 
-const { inputChannels } = useMessageInputStateStore()
+const { inputChannels, threadDrafts } = useMessageInputStateStore()
 </script>
 
 <style lang="scss" module>

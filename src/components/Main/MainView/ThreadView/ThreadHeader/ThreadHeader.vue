@@ -6,10 +6,13 @@
           <template #icon>
             <AIcon :class="$style.icon" name="message-text-outline" mdi />
           </template>
+          <template v-if="$slots['current']" #current>
+            <slot name="current" />
+          </template>
         </ChannelHeaderChannelName>
       </div>
     </template>
-    <template #tools>
+    <template v-if="!hideTools" #tools>
       <ThreadHeaderTools @click-more="emit('clickMore')" />
     </template>
   </PrimaryViewHeader>
@@ -25,6 +28,7 @@ import ThreadHeaderTools from './ThreadHeaderTools.vue'
 
 defineProps<{
   channelId: ChannelId
+  hideTools?: boolean
 }>()
 
 const emit = defineEmits<{

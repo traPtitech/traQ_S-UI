@@ -27,6 +27,7 @@ import { useMessagesStore } from '/@/store/entities/messages'
 import { useThreadsStore } from '/@/store/entities/threads'
 import { useUsersStore } from '/@/store/entities/users'
 import { useMainViewStore } from '/@/store/ui/mainView'
+import { useMessageInputStateStore } from '/@/store/ui/messageInputStateStore'
 import { useModalStore } from '/@/store/ui/modal'
 
 type Views = 'none' | 'main' | 'not-found'
@@ -43,6 +44,7 @@ const useRouteWatcher = () => {
     resolveChannelView
   } = useMainViewStore()
   const { fetchMessage, fetchFileMetaData } = useMessagesStore()
+  const { restoringPromise, moveThreadDraft } = useMessageInputStateStore()
   const { channelPathStringToId, channelIdToLink, channelIdToPathString } =
     useChannelPath()
   const { closeNav } = useNavigationController()
@@ -175,11 +177,65 @@ const useRouteWatcher = () => {
       return router.replace(constructChannelPath(startupPath))
     }
 
+    const parentMessageId = getFirstQuery(
+      context.snapshot.query['parent-message']
+    )
+    if (parentMessageId && isUUID(parentMessageId)) {
+      const view = primaryView.value
+      if (
+        !channelsMap.value.get(id)?.archived &&
+        view.type === 'thread-draft' &&
+        view.channelId === id &&
+        view.parentMessageId === parentMessageId
+      ) {
+        state.view = 'main'
+        return
+      }
+      const parentMessage = await context.wait(
+        fetchMessage({ messageId: parentMessageId, ignoreCache: true })
+      )
+      context.signal.throwIfAborted()
+      if (parentMessage.channelId !== id) {
+        state.view = 'not-found'
+        return
+      }
+      await context.wait(restoringPromise)
+      context.signal.throwIfAborted()
+
+      if (parentMessage.threadId) {
+        moveThreadDraft(parentMessageId, parentMessage.threadId)
+        const parentPath = channelIdToPathString(id)
+        const threadPath = parentPath
+          ? `${parentPath}/${parentMessage.threadId}`
+          : parentMessage.threadId
+        const query = { ...context.snapshot.query }
+        delete query['parent-message']
+        delete query['message']
+        await context.wait(
+          router.replace({
+            path: constructChannelPath(threadPath),
+            query,
+            hash: context.snapshot.hash
+          })
+        )
+        return
+      }
+
+      if (!channelsMap.value.get(id)?.archived) {
+        primaryView.value = {
+          type: 'thread-draft',
+          channelId: id,
+          parentMessageId
+        }
+        state.view = 'main'
+        return
+      }
+    }
+
     changePrimaryViewToChannel({
       channelId: id,
       entryMessageId: context.snapshot.entryMessageId
     })
-
     state.view = 'main'
   }
 

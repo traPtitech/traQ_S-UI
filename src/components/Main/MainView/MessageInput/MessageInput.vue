@@ -52,13 +52,13 @@
         @add-attachments="onAddAttachments"
         @modifier-key-down="onModifierKeyDown"
         @modifier-key-up="onModifierKeyUp"
-        @post-message="postMessage"
+        @post-message="onPostMessage"
       />
       <MessageInputRightControls
         :class="$style.rightControls"
         :can-post-message="canPostMessage"
         :is-posting="isPosting"
-        @click-send="postMessage"
+        @click-send="onPostMessage"
         @click-stamp="toggleStampPicker"
       />
     </div>
@@ -99,9 +99,11 @@ const props = defineProps<{
   typingUsers: UserId[]
   showToNewMessageButton: boolean
   forceMobileStyle?: boolean
+  resolvePostChannelId?: (text: string) => Promise<ChannelId>
 }>()
 const emit = defineEmits<{
   (e: 'clickToNewMessageButton'): void
+  (e: 'posted'): void
 }>()
 
 const { isMobile } = useResponsive()
@@ -155,9 +157,20 @@ const onAddAttachments = async (files: File[]) => {
   }
 }
 
-const { postMessage, isPosting, progress } = usePostMessage(channelId)
+const { postMessage, isPosting, progress } = usePostMessage(
+  channelId,
+  channelId,
+  props.resolvePostChannelId
+)
+defineExpose({ isPosting })
 
-const canPostMessage = computed(() => !isPosting.value && !isEmpty.value)
+const onPostMessage = async () => {
+  if (await postMessage()) emit('posted')
+}
+
+const canPostMessage = computed(
+  () => !isPosting.value && (!isEmpty.value || !!props.resolvePostChannelId)
+)
 const showKeyGuide = computed(
   () =>
     isModifierKeyPressed.value &&

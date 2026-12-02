@@ -10,11 +10,18 @@ import { createSingleflight } from '/@/lib/basic/async'
 import { isUUID } from '/@/lib/basic/uuid'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import type { ThreadChannelId } from '/@/types/entity-ids'
+import type { ChannelId, MessageId, ThreadChannelId } from '/@/types/entity-ids'
 
 export type ThreadChannel = Channel & {
   parentId: string
   parentMessageId: string
+}
+
+interface SavedThreadDrafts {
+  ready: Promise<unknown>
+  hasDrafts: () => boolean
+  matchesDraft: (thread: ThreadChannel) => boolean
+  sync: () => void
 }
 
 // SDKにスレッドの型が追加されるまでは応答のフィールドで判定する
@@ -28,6 +35,9 @@ const getChannel = createSingleflight((id: ThreadChannelId) =>
   apis.getChannel(id)
 )
 
+const isChannelUnavailable = (error: unknown) =>
+  isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)
+
 const useThreadsStorePinia = defineStore('entities/threads', () => {
   const threadsMap = ref(new Map<ThreadChannelId, ThreadChannel>())
 
@@ -40,34 +50,27 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
 
   const fetchThread = async (
     threadId: ThreadChannelId,
-    { force = false }: { force?: boolean } = {}
+    {
+      force = false,
+      accept = () => true
+    }: { force?: boolean; accept?: (thread: ThreadChannel) => boolean } = {}
   ) => {
     if (!isUUID(threadId)) return undefined
-    if (!force && threadsMap.value.has(threadId)) {
-      return threadsMap.value.get(threadId)
-    }
+    const cached = threadsMap.value.get(threadId)
+    if (!force && cached) return accept(cached) ? cached : undefined
 
     try {
-      const [{ data: channel }, shared] = await getChannel(threadId)
+      const [{ data: channel }] = await getChannel(threadId)
       if (!isThreadChannel(channel)) {
         deleteThread(threadId)
         return undefined
       }
 
-      const thread: ThreadChannel = {
-        ...channel,
-        parentId: channel.parentId,
-        parentMessageId: channel.parentMessageId
-      }
-      if (!shared) {
-        setThread(thread)
-      }
-      return thread
+      if (!accept(channel)) return undefined
+      setThread(channel)
+      return channel
     } catch (error) {
-      if (
-        isAxiosError(error) &&
-        [403, 404].includes(error.response?.status ?? 0)
-      ) {
+      if (isChannelUnavailable(error)) {
         deleteThread(threadId)
         return undefined
       }
@@ -87,6 +90,51 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
     await fetchThread(threadId, { force: true })
   }
 
+  let threadDraft:
+    { parentId: ChannelId; parentMessageId: MessageId } | undefined
+  const trackThreadDraft = (
+    parentId: ChannelId,
+    parentMessageId: MessageId
+  ) => {
+    const draft = { parentId, parentMessageId }
+    threadDraft = draft
+    return () => {
+      if (threadDraft === draft) threadDraft = undefined
+    }
+  }
+
+  let savedThreadDrafts: SavedThreadDrafts | undefined
+  const trackSavedThreadDrafts = (drafts: SavedThreadDrafts) => {
+    savedThreadDrafts = drafts
+    return () => {
+      if (savedThreadDrafts === drafts) savedThreadDrafts = undefined
+    }
+  }
+
+  const createThread = async (id: ThreadChannelId) => {
+    try {
+      const saved = savedThreadDrafts
+      if (saved) await saved.ready
+
+      const getSavedDrafts = () =>
+        saved && savedThreadDrafts === saved ? saved : undefined
+
+      if (!threadDraft && !getSavedDrafts()?.hasDrafts()) return
+      await fetchThread(id, {
+        accept: thread =>
+          (threadDraft?.parentId === thread.parentId &&
+            threadDraft.parentMessageId === thread.parentMessageId) ||
+          getSavedDrafts()?.matchesDraft(thread) === true
+      })
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('作成されたスレッドの取得に失敗しました', error)
+    }
+  }
+
+  wsListener.on('THREAD_CREATED', ({ id }) => {
+    createThread(id)
+  })
   wsListener.on('THREAD_UPDATED', ({ id }) => {
     updateThread(id)
   })
@@ -95,9 +143,17 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
   })
   wsListener.on('reconnect', () => {
     fetchThreads()
+    savedThreadDrafts?.sync()
   })
 
-  return { threadsMap, setThread, fetchThread, fetchThreads }
+  return {
+    threadsMap,
+    setThread,
+    fetchThread,
+    fetchThreads,
+    trackThreadDraft,
+    trackSavedThreadDrafts
+  }
 })
 
 export const useThreadsStore = convertToRefsStore(useThreadsStorePinia)

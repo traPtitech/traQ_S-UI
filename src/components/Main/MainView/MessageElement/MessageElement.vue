@@ -24,7 +24,9 @@
         :class="$style.tools"
         :message-id="messageId"
         :is-minimum="isArchived"
-        :show-thread-button="showThreadButton"
+        :show-thread-button="
+          showThreadButton && !isArchived && !message.threadId
+        "
       />
       <MessageContents
         :class="$style.messageContents"
