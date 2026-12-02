@@ -62,7 +62,6 @@ import {
   nextTick,
   onScopeDispose,
   ref,
-  useId,
   watch,
   watchEffect
 } from 'vue'
@@ -74,12 +73,14 @@ import useMessageInputState from '/@/composables/messageInputState/useMessageInp
 import useChannelPath from '/@/composables/useChannelPath'
 import apis from '/@/lib/apis'
 import { getFullDayWithTimeString, getSecondsString } from '/@/lib/basic/date'
+import { getFirstQuery } from '/@/lib/basic/url'
+import { getThreadDraftName } from '/@/lib/threadDraftName'
 import { constructChannelPath } from '/@/router'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useThreadsStore } from '/@/store/entities/threads'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import {
-  createDefaultValue,
+  threadDraftInputKey,
   useMessageInputStateStore
 } from '/@/store/ui/messageInputStateStore'
 import type { ChannelId, MessageId, ThreadChannelId } from '/@/types/entity-ids'
@@ -99,18 +100,14 @@ const props = defineProps<{
 const openedAt = new Date()
 const timestamp = getFullDayWithTimeString(openedAt).replaceAll('/', '-')
 const defaultName = `新しいスレッド ${timestamp}:${getSecondsString(openedAt)}`
-// スレッド名には入力の1行目を使う。
-// DBで名前の重複を判定する範囲に合わせて、先頭191文字までに収める。
-const normalizeName = (text: string) => {
-  const firstLine = text.split(/\r\n|[\r\n]/, 1)[0] ?? ''
-  return (
-    Array.from(firstLine.trim()).slice(0, 191).join('').trimEnd() || defaultName
-  )
-}
 
-const inputKey = `thread-draft:${useId()}` as const
+const inputKey = threadDraftInputKey(
+  props.parentChannelId,
+  props.parentMessageId
+)
 const { state } = useMessageInputState(inputKey)
-const { setStore } = useMessageInputStateStore()
+const { threadDrafts, setThreadDraftName, moveThreadDraft } =
+  useMessageInputStateStore()
 const { primaryView } = useMainViewStore()
 const { fetchMessage, messagesMap } = useMessagesStore()
 const { fetchThread, threadsMap, trackThreadDraft } = useThreadsStore()
@@ -119,7 +116,9 @@ const router = useRouter()
 const draftRoute = router.currentRoute.value
 const draftView = primaryView.value
 
-const customName = ref<string>()
+const customName = computed(
+  () => threadDrafts.value.get(props.parentMessageId)?.customName
+)
 const nameDraft = ref('')
 const isEditingName = ref(false)
 const isCreating = ref(false)
@@ -128,7 +127,12 @@ const nameInput = ref<HTMLInputElement>()
 const messageInput = ref<InstanceType<typeof MessageInput>>()
 const title = computed(
   () =>
-    createdThread.value?.name ?? normalizeName(customName.value ?? state.text)
+    createdThread.value?.name ??
+    getThreadDraftName({
+      text: state.text,
+      customName: customName.value,
+      fallback: defaultName
+    })
 )
 const editableName = computed(() =>
   customName.value === undefined || title.value === defaultName
@@ -141,7 +145,7 @@ watchEffect(() => {
     return
   draftView.title =
     isEditingName.value && nameDraft.value.trim()
-      ? normalizeName(nameDraft.value)
+      ? getThreadDraftName({ text: nameDraft.value, fallback: defaultName })
       : title.value
 })
 
@@ -156,7 +160,13 @@ const editName = async () => {
 const saveName = () => {
   if (!isEditingName.value) return
   isEditingName.value = false
-  if (nameDraft.value !== editableName.value) customName.value = nameDraft.value
+  if (nameDraft.value !== editableName.value) {
+    setThreadDraftName(
+      props.parentMessageId,
+      props.parentChannelId,
+      nameDraft.value
+    )
+  }
 }
 
 const updateNameDraft = () => {
@@ -169,8 +179,6 @@ const onNameEnter = (event: KeyboardEvent) => {
   saveName()
 }
 
-onScopeDispose(() => setStore(inputKey, createDefaultValue()))
-
 const resolvePostChannelId = async (text: string) => {
   if (createdThread.value) return createdThread.value.id
 
@@ -180,7 +188,11 @@ const resolvePostChannelId = async (text: string) => {
   try {
     const { data } = await apis.createThread({
       parentMessageId,
-      name: normalizeName(customName.value ?? text)
+      name: getThreadDraftName({
+        text,
+        customName: customName.value,
+        fallback: defaultName
+      })
     })
     createdThread.value = data
     const message = messagesMap.value.get(parentMessageId)
@@ -206,8 +218,15 @@ const resolvePostChannelId = async (text: string) => {
   }
 }
 
-const isCurrentDraft = () =>
-  primaryView.value === draftView && router.currentRoute.value === draftRoute
+const isCurrentDraft = () => {
+  const route = router.currentRoute.value
+  return (
+    primaryView.value === draftView &&
+    (route === draftRoute ||
+      (route.path === draftRoute.path &&
+        getFirstQuery(route.query['parent-message']) === props.parentMessageId))
+  )
+}
 
 const navigateToThread = (threadId: ThreadChannelId) => {
   const parentPath = channelIdToPathString(props.parentChannelId)
@@ -245,12 +264,7 @@ watch(
       messagesMap.value.set(message.id, { ...message, threadId })
     }
 
-    if (state.text !== '' || state.attachments.length > 0) {
-      setStore(threadId, {
-        text: state.text,
-        attachments: [...state.attachments]
-      })
-    }
+    moveThreadDraft(props.parentMessageId, threadId)
     navigateToThread(threadId)
   },
   { immediate: true }

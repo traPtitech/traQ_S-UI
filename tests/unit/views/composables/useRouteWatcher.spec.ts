@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     value: Record<string, unknown>
   },
   replace: vi.fn(),
+  moveThreadDraft: vi.fn(),
   channelPathStringToId: vi.fn(),
   channelIdToPathString: vi.fn(),
   changePrimaryViewToChannel: vi.fn(),
@@ -79,6 +80,12 @@ vi.mock('/@/store/ui/modal', () => ({
     isOnInitialModalRoute: { value: false },
     replaceModal: mocks.replaceModal,
     clearModalState: vi.fn()
+  })
+}))
+vi.mock('/@/store/ui/messageInputStateStore', () => ({
+  useMessageInputStateStore: () => ({
+    restoringPromise: Promise.resolve(),
+    moveThreadDraft: mocks.moveThreadDraft
   })
 }))
 
@@ -160,6 +167,12 @@ describe('useRouteWatcher channel routes', () => {
     })
     expect(mocks.getChannel).not.toHaveBeenCalled()
 
+    const draft = mocks.primaryView.value
+    mocks.route['query'] = { 'parent-message': parentMessageId }
+    await flushPromises()
+    expect(mocks.primaryView.value).toBe(draft)
+    expect(mocks.fetchMessage).toHaveBeenCalledTimes(1)
+
     mocks.route['query'] = { message: 'entry-message' }
     await flushPromises()
 
@@ -189,6 +202,10 @@ describe('useRouteWatcher channel routes', () => {
       ignoreCache: true
     })
     expect(mocks.primaryView.value['type']).not.toBe('thread-draft')
+    expect(mocks.moveThreadDraft).toHaveBeenCalledExactlyOnceWith(
+      parentMessageId,
+      threadId
+    )
     expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
       path: `/channels/actual/parent/${threadId}`,
       query: { extra: 'value' },

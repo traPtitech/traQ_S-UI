@@ -100,7 +100,8 @@ const usePostMessage = (
 
   const postMessage = async () => {
     // awaitによって変化しないようにあえてリアクティブでないものを取得する
-    const { state, isEmpty, clearState } = getMessageInputState(inputStateKey)
+    const { state, isEmpty, startPosting, clearState } =
+      getMessageInputState(inputStateKey)
     // awaitの前でunrefしておかないと別のチャンネルに投稿されうる
     const cId = unref(channelId)
 
@@ -110,6 +111,9 @@ const usePostMessage = (
       // 強制通知チャンネルでconfirmをキャンセルしたときは何もしない
       return false
     }
+
+    const finishPosting = startPosting()
+    if (!finishPosting) return false
 
     const { text } = state
     const attachments = [...state.attachments]
@@ -171,6 +175,7 @@ const usePostMessage = (
       addErrorToast(formatResizeError(e, 'メッセージ送信に失敗しました'))
       return false
     } finally {
+      finishPosting()
       isPosting.value = false
       progress.value = 0
     }

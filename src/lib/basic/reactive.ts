@@ -8,34 +8,40 @@ export function isPlainObject(x: unknown): x is Record<any, any> {
   return toString(x) === '[object Object]'
 }
 
+// Storage may write asynchronously while the original reactive state changes.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const toRawDeep = (value: any, map = new WeakMap()) => {
-  if (map.has(value)) {
-    return map.get(value)
+  const raw = toRaw(value)
+  if (map.has(raw)) {
+    return map.get(raw)
   }
 
-  if (
-    !Array.isArray(value) &&
-    !isPlainObject(value) &&
-    !(value instanceof Map)
-  ) {
-    return value
+  if (!Array.isArray(raw) && !isPlainObject(raw) && !(raw instanceof Map)) {
+    return raw
   }
 
-  const newValue = toRaw(value)
-  map.set(value, newValue)
-
-  if (Array.isArray(newValue)) {
-    for (let i = 0; i < newValue.length; i++) {
-      newValue[i] = toRawDeep(newValue[i], map)
-    }
-  } else if (newValue instanceof Map) {
-    newValue.forEach((v, k) => newValue.set(k, toRawDeep(v, map)))
-  } else {
-    for (const k of Object.keys(newValue)) {
-      newValue[k] = toRawDeep(newValue[k], map)
-    }
+  if (Array.isArray(raw)) {
+    const snapshot = new Array(raw.length)
+    map.set(raw, snapshot)
+    raw.forEach((item, index) => {
+      snapshot[index] = toRawDeep(item, map)
+    })
+    return snapshot
   }
 
-  return newValue
+  if (raw instanceof Map) {
+    const snapshot = new Map()
+    map.set(raw, snapshot)
+    raw.forEach((item, key) =>
+      snapshot.set(toRawDeep(key, map), toRawDeep(item, map))
+    )
+    return snapshot
+  }
+
+  const snapshot = { ...raw }
+  map.set(raw, snapshot)
+  for (const key of Object.keys(snapshot)) {
+    snapshot[key] = toRawDeep(snapshot[key], map)
+  }
+  return snapshot
 }

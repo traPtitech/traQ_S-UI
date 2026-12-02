@@ -52,6 +52,7 @@ import { useToastStore } from '/@/store/ui/toast'
 import useInitialFetch from './composables/useInitialFetch'
 import useMainViewLayout from './composables/useMainViewLayout'
 import useRouteWatcher from './composables/useRouteWatcher'
+import useThreadDraftSync from './composables/useThreadDraftSync'
 
 const useStyles = (
   mainViewPosition: Readonly<Ref<number>>,
@@ -142,6 +143,7 @@ const hideOuter = computed(
 )
 
 const { routeWatcherState, triggerRouteParamChange } = useRouteWatcher()
+const syncThreadDrafts = useThreadDraftSync()
 useInitialFetch(() => {
   connectFirebase(onClick => {
     addToast({
@@ -152,6 +154,7 @@ useInitialFetch(() => {
     })
   })
   triggerRouteParamChange()
+  syncThreadDrafts()
 })
 
 const styles = useStyles(mainViewPosition, sidebarPosition)

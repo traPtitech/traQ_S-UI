@@ -13,19 +13,24 @@ import { useThreadsStore } from '/@/store/entities/threads'
 const threadId = '10000000-0000-4000-8000-000000000001'
 const otherThreadId = '10000000-0000-4000-8000-000000000002'
 
+const currentRoute = ref({
+  path: '/channels/general',
+  query: { 'parent-message': 'parent-message', message: 'entry-message' }
+})
+
 const mocks = vi.hoisted(() => ({
   createThread: vi.fn(),
   fetchMessage: vi.fn(),
   getChannel: vi.fn(),
   postMessage: vi.fn(),
   replace: vi.fn(),
-  setStore: vi.fn(),
+  moveThreadDraft: vi.fn(),
   state: { text: '', attachments: [] }
 }))
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({
-    currentRoute: { value: {} },
+    currentRoute,
     replace: mocks.replace
   })
 }))
@@ -66,6 +71,7 @@ vi.mock('/@/composables/messageInputState/useMessageInputState', () => ({
 vi.mock('/@/composables/messageInputState/useMessageInputStateStatic', () => ({
   default: () => ({
     getMessageInputState: () => ({
+      startPosting: () => () => undefined,
       state: mocks.state,
       isEmpty: !mocks.state.text,
       clearState: () => {
@@ -75,11 +81,22 @@ vi.mock('/@/composables/messageInputState/useMessageInputStateStatic', () => ({
   })
 }))
 vi.mock('/@/store/ui/messageInputStateStore', () => ({
-  createDefaultValue: vi.fn(),
+  threadDraftInputKey: (channelId: string, messageId: string) =>
+    `thread-draft:${channelId}:${messageId}`,
   useMessageInputStateStore: () => ({
-    setStore: mocks.setStore
+    threadDrafts,
+    setThreadDraftName: (
+      id: string,
+      parentChannelId: string,
+      customName: string
+    ) => threadDrafts.value.set(id, { parentChannelId, customName }),
+    moveThreadDraft: mocks.moveThreadDraft
   })
 }))
+
+const threadDrafts = ref(
+  new Map<string, { parentChannelId: string; customName: string }>()
+)
 
 vi.mock('/@/lib/websocket', async () => {
   const { default: mitt } = await import('mitt')
@@ -185,6 +202,11 @@ describe('ThreadDraftView', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    threadDrafts.value.clear()
+    currentRoute.value = {
+      path: '/channels/general',
+      query: { 'parent-message': 'parent-message', message: 'entry-message' }
+    }
     scope = effectScope()
     previousDocumentTitle = document.title
     mocks.state = reactive({ text: '', attachments: [] })
@@ -277,6 +299,10 @@ describe('ThreadDraftView', () => {
     expect(mocks.createThread).not.toHaveBeenCalled()
     expect(mocks.postMessage).not.toHaveBeenCalled()
 
+    currentRoute.value = {
+      path: '/channels/general',
+      query: { 'parent-message': 'parent-message', message: '' }
+    }
     await send(wrapper)
 
     expect(mocks.createThread).toHaveBeenCalledWith({
@@ -329,10 +355,10 @@ describe('ThreadDraftView', () => {
     emitThreadCreated(threadId)
     await flushPromises()
     expect(useThreadsStore().threadsMap.value.has(threadId)).toBe(true)
-    expect(mocks.setStore).toHaveBeenCalledWith(threadId, {
-      text: '入力中の本文',
-      attachments: []
-    })
+    expect(mocks.moveThreadDraft).toHaveBeenCalledWith(
+      'parent-message',
+      threadId
+    )
     expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
       `/channels/general/${threadId}`
     )

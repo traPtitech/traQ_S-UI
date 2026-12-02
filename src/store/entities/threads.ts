@@ -17,6 +17,13 @@ export type ThreadChannel = Channel & {
   parentMessageId: string
 }
 
+interface SavedThreadDrafts {
+  ready: Promise<unknown>
+  hasDrafts: () => boolean
+  matchesDraft: (thread: ThreadChannel) => boolean
+  sync: () => void
+}
+
 // SDKにスレッドの型が追加されるまでは応答のフィールドで判定する
 export const isThreadChannel = (channel: Channel): channel is ThreadChannel =>
   'parentMessageId' in channel &&
@@ -43,12 +50,14 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
 
   const fetchThread = async (
     threadId: ThreadChannelId,
-    { force = false }: { force?: boolean } = {}
+    {
+      force = false,
+      accept = () => true
+    }: { force?: boolean; accept?: (thread: ThreadChannel) => boolean } = {}
   ) => {
     if (!isUUID(threadId)) return undefined
-    if (!force && threadsMap.value.has(threadId)) {
-      return threadsMap.value.get(threadId)
-    }
+    const cached = threadsMap.value.get(threadId)
+    if (!force && cached) return accept(cached) ? cached : undefined
 
     try {
       const [{ data: channel }] = await getChannel(threadId)
@@ -57,6 +66,7 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
         return undefined
       }
 
+      if (!accept(channel)) return undefined
       setThread(channel)
       return channel
     } catch (error) {
@@ -93,21 +103,32 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
     }
   }
 
-  const createThread = async (id: ThreadChannelId) => {
-    if (!threadDraft || threadsMap.value.has(id) || !isUUID(id)) return
+  let savedThreadDrafts: SavedThreadDrafts | undefined
+  const trackSavedThreadDrafts = (drafts: SavedThreadDrafts) => {
+    savedThreadDrafts = drafts
+    return () => {
+      if (savedThreadDrafts === drafts) savedThreadDrafts = undefined
+    }
+  }
 
+  const createThread = async (id: ThreadChannelId) => {
     try {
-      const [{ data: channel }] = await getChannel(id)
-      if (
-        isThreadChannel(channel) &&
-        threadDraft?.parentId === channel.parentId &&
-        threadDraft.parentMessageId === channel.parentMessageId
-      ) {
-        setThread(channel)
-      }
+      const saved = savedThreadDrafts
+      if (saved) await saved.ready
+
+      const getSavedDrafts = () =>
+        saved && savedThreadDrafts === saved ? saved : undefined
+
+      if (!threadDraft && !getSavedDrafts()?.hasDrafts()) return
+      await fetchThread(id, {
+        accept: thread =>
+          (threadDraft?.parentId === thread.parentId &&
+            threadDraft.parentMessageId === thread.parentMessageId) ||
+          getSavedDrafts()?.matchesDraft(thread) === true
+      })
     } catch (error) {
-      if (isChannelUnavailable(error)) return
-      throw error
+      // eslint-disable-next-line no-console
+      console.error('作成されたスレッドの取得に失敗しました', error)
     }
   }
 
@@ -122,9 +143,17 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
   })
   wsListener.on('reconnect', () => {
     fetchThreads()
+    savedThreadDrafts?.sync()
   })
 
-  return { threadsMap, setThread, fetchThread, fetchThreads, trackThreadDraft }
+  return {
+    threadsMap,
+    setThread,
+    fetchThread,
+    fetchThreads,
+    trackThreadDraft,
+    trackSavedThreadDrafts
+  }
 })
 
 export const useThreadsStore = convertToRefsStore(useThreadsStorePinia)

@@ -7,18 +7,30 @@
       :state="state"
       :channel-id="channelId"
     />
+    <DraftListDetailsPanelChannel
+      v-for="[parentMessageId, draft] in threadDrafts"
+      :key="`thread-draft:${parentMessageId}`"
+      :class="$style.channel"
+      :state="draft"
+      :channel-id="draft.parentChannelId"
+      :parent-message-id="parentMessageId"
+    />
   </CollapseContent>
 </template>
 
 <script lang="ts" setup>
-import type { MessageInputState } from '/@/store/ui/messageInputStateStore'
-import type { ChannelId } from '/@/types/entity-ids'
+import type {
+  MessageInputState,
+  ThreadDraft
+} from '/@/store/ui/messageInputStateStore'
+import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
 import CollapseContent from '../CollapseContent.vue'
 import DraftListDetailsPanelChannel from './DraftListDetailsPanelChannel.vue'
 
 defineProps<{
   inputChannels: Array<[ChannelId, MessageInputState]>
+  threadDrafts: Map<MessageId, ThreadDraft>
 }>()
 </script>
 

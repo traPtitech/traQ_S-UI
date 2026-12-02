@@ -54,7 +54,11 @@ test('renders a thread draft using its fetched name and UUID link', async () => 
         plugins: [pinia],
         provide: { [routerKey as symbol]: {} },
         stubs: {
-          RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+          RouterLink: {
+            name: 'RouterLink',
+            props: ['to'],
+            template: '<a :href="to"><slot /></a>'
+          },
           AIcon: true
         }
       }
@@ -71,6 +75,33 @@ test('renders a thread draft using its fetched name and UUID link', async () => 
     await wrapper.setProps({ state: { text: '', attachments: [] } })
     await flushPromises()
     expect(wrapper.text()).not.toContain('draft text')
+
+    await wrapper.setProps({
+      channelId: parent.id,
+      parentMessageId: data.parentMessageId,
+      state: {
+        text: '  first message  \nsecond line',
+        attachments: [],
+        parentChannelId: parent.id
+      }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('first message')
+    expect(wrapper.text()).toMatch(/#general\/first message$/)
+    expect(wrapper.getComponent({ name: 'RouterLink' }).props('to')).toEqual({
+      path: '/channels/general',
+      query: { 'parent-message': data.parentMessageId }
+    })
+    expect(getChannel).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({
+      state: {
+        text: 'first message',
+        attachments: [],
+        parentChannelId: parent.id,
+        customName: 'new discussion'
+      }
+    })
+    expect(wrapper.text()).toContain('#general/new discussion')
     wrapper.unmount()
   } finally {
     getChannel.mockRestore()
