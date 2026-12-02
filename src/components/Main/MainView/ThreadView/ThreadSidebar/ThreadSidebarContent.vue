@@ -138,7 +138,7 @@ const save = async (action: 'name' | 'archive', patch: PatchThreadRequest) => {
     if (action === 'name') {
       nameError.value =
         status === 409
-          ? 'この名前は使用できません'
+          ? 'この名前はすでに使われています'
           : '名前の保存に失敗しました。もう一度お試しください'
     } else {
       archiveError.value =
