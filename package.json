@@ -37,6 +37,9 @@
   "overrides": {
     "@actions/core": "3.0.1",
     "@grpc/grpc-js": "1.13.6",
+    "@traptitech/traq": {
+      "axios": "$axios"
+    },
     "@types/vue-select": {
       "vue": "$vue"
     },
