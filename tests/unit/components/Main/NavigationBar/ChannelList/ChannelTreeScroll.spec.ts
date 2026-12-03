@@ -242,6 +242,36 @@ describe('ChannelTree scroll correction', () => {
       )
     }
 
+    it('DOM への接続前は推定される高さを使い、接続後に実測する', async () => {
+      const { instance, scrollElement } = await setup()
+      const element = document.createElement('div')
+      element.dataset['index'] = '0'
+
+      vi.spyOn(element, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, 0, 320, element.isConnected ? 54 : 0)
+      )
+
+      instance.measureElement(element)
+      await nextTick()
+
+      expect(instance.measurementsCache[0]?.size).toBe(36)
+      expect(instance.getTotalSize()).toBe(1800)
+      expect(scrollElement.scrollTo).not.toHaveBeenCalled()
+
+      document.body.append(element)
+
+      try {
+        instance.measureElement(element)
+        await nextTick()
+
+        expect(instance.measurementsCache[0]?.size).toBe(54)
+        expect(instance.getTotalSize()).toBe(1818)
+        expect(scrollElement.scrollTop).toBe(198)
+      } finally {
+        element.remove()
+      }
+    })
+
     it('初期状態が非表示の場合も推定した行の高さを保つ', async () => {
       const { instance, scrollElement } = await setup(false, false)
 
