@@ -16,6 +16,10 @@ updates:
         patterns:
           - '*eslint*'
           - '*prettier*'
+      vitest:
+        patterns:
+          - 'vitest'
+          - '@vitest/*'
       workbox:
         patterns:
           - 'workbox-*'
