@@ -44,7 +44,7 @@ export const featureFlagDescriptions = {
     description:
       'ホームとチャンネルタブで、表示範囲の近くにあるチャンネルだけを描画します。',
     defaultValue: true,
-    endAt: new Date('2026-11-30T23:59')
+    endAt: new Date('2026-12-31T23:59')
   },
   // 旧フラグの保存値を引き継がず、既存ユーザーも有効な状態から始める
   stamp_recommendation_v3: {
@@ -52,7 +52,7 @@ export const featureFlagDescriptions = {
     description:
       'スタンプ履歴の代わりに、利用傾向に合わせたおすすめを表示するようにします。',
     defaultValue: true,
-    endAt: new Date('2026-11-30T23:59')
+    endAt: new Date('2026-12-31T23:59')
   }
 } as const satisfies Record<string, FeatureFlagDescription>
 

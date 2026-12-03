@@ -56,18 +56,20 @@ const withClose = async (func: () => MaybePromise<void>) => {
 
 <style lang="scss" module>
 .container {
-  @include background-primary;
   @include color-ui-secondary;
-  @include drop-shadow-default;
   display: grid;
-  width: max-content;
   padding: 8px 16px;
-  border-radius: 4px;
   contain: content;
 }
 
 .text {
-  margin: 2px 0;
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: 4px;
   cursor: pointer;
+
+  &:hover {
+    @include background-secondary;
+  }
 }
 </style>
