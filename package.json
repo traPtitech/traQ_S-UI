@@ -105,7 +105,7 @@
     "@typescript-eslint/parser": "8.72.0",
     "@typescript/lib-dom": "npm:@types/web@0.0.350",
     "@vitejs/plugin-vue": "6.0.10",
-    "@vitest/coverage-v8": "5.0.3",
+    "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
     "axios": "1.21.0",
     "browserslist": "4.28.8",
