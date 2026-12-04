@@ -60,14 +60,17 @@ const handleSave = () => {
   })
 }
 
-const handleAddCameraTrack = () => {
-  addCameraTrack(
-    selectedVideoInput.value,
-    backgroundType.value,
-    backgroundImage.value
-  )
-  emit('add')
+const handleAddCameraTrack = async () => {
   emit('close')
+  if (
+    await addCameraTrack(
+      selectedVideoInput.value,
+      backgroundType.value,
+      backgroundImage.value
+    )
+  ) {
+    emit('add')
+  }
 }
 
 const handleClose = () => {

@@ -1,6 +1,13 @@
 <template>
   <section>
     <h3 :class="$style.heading">ノイズ抑制</h3>
+    <FormRadio
+      :model-value="noiseSuppressionValue"
+      :class="$style.input"
+      label="ブラウザ標準"
+      input-value="browser"
+      @update:model-value="updateNoiseSuppressionValue"
+    />
     <template v-if="isAudioWorkletSupported">
       <FormRadio
         :model-value="noiseSuppressionValue"
@@ -16,15 +23,17 @@
         input-value="speex"
         @update:model-value="updateNoiseSuppressionValue"
       />
-      <FormRadio
-        :model-value="noiseSuppressionValue"
-        :class="$style.input"
-        label="無効"
-        input-value="none"
-        @update:model-value="updateNoiseSuppressionValue"
-      />
     </template>
-    <p v-else>利用している端末が対応していません。</p>
+    <FormRadio
+      :model-value="noiseSuppressionValue"
+      :class="$style.input"
+      label="無効"
+      input-value="none"
+      @update:model-value="updateNoiseSuppressionValue"
+    />
+    <p v-if="!isAudioWorkletSupported">
+      利用している端末は Rnnoise / Speex に対応していません。
+    </p>
   </section>
 </template>
 

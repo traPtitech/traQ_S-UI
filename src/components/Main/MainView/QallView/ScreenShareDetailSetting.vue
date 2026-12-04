@@ -14,10 +14,11 @@ const emit = defineEmits<{
 
 const { addScreenShareTrack } = useQall()
 
-const handleScreenShare = () => {
-  addScreenShareTrack()
-  emit('add')
+const handleScreenShare = async () => {
   emit('close')
+  if (await addScreenShareTrack()) {
+    emit('add')
+  }
 }
 
 const handleClose = () => {
