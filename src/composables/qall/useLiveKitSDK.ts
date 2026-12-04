@@ -35,6 +35,7 @@ import {
 import mitt from 'mitt'
 
 import apis from '/@/lib/apis'
+import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { setAudioContextSinkId } from '/@/lib/qall/audio'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
@@ -432,7 +433,9 @@ const addMicTrack = async ({
 
     let lastNode: AudioNode = source
 
-    if (noiseSuppression.value === 'rnnoise') {
+    const isAudioWorkletSupported = checkAudioWorkletSupport()
+
+    if (isAudioWorkletSupported && noiseSuppression.value === 'rnnoise') {
       const [rnnoiseBinary] = await Promise.all([
         loadRnnoiseWasmBinary(),
         context.audioWorklet.addModule(rnnoiseWorkletPath)
@@ -443,7 +446,7 @@ const addMicTrack = async ({
       })
       source.connect(rnnoiseNode)
       lastNode = rnnoiseNode
-    } else if (noiseSuppression.value === 'speex') {
+    } else if (isAudioWorkletSupported && noiseSuppression.value === 'speex') {
       const [speexBinary] = await Promise.all([
         loadSpeexWasmBinary(),
         context.audioWorklet.addModule(speexWorkletPath)
@@ -456,7 +459,7 @@ const addMicTrack = async ({
       lastNode = speexNode
     }
 
-    if (noiseGateThreshold.value > -100) {
+    if (isAudioWorkletSupported && noiseGateThreshold.value > -100) {
       await context.audioWorklet.addModule(noiseGateWorkletPath)
       const noiseGateNode = new NoiseGateWorkletNode(context, {
         openThreshold: noiseGateThreshold.value,
@@ -559,15 +562,15 @@ const addCameraTrack = async (
   videoInputDevice?: MediaDeviceInfo,
   backgroundType?: 'original' | 'blur' | 'file' | 'screen',
   backgroundFile?: File
-) => {
+): Promise<boolean> => {
   try {
     if (!room.value) {
       addErrorToast('ルームが存在しません')
-      return
+      return false
     }
     if (!room.value?.localParticipant?.permissions?.canPublish) {
       addErrorToast('権限がありません')
-      return
+      return false
     }
 
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -576,7 +579,7 @@ const addCameraTrack = async (
     const track = stream.getVideoTracks()[0]
     if (!track) {
       addErrorToast('映像が取得できませんでした')
-      return
+      return false
     }
     let backgroundImageSrc: MediaStream | undefined
     const processor = new VirtualBackgroundProcessor(
@@ -638,14 +641,16 @@ const addCameraTrack = async (
     }
     const processedTrack = await processor.startProcessing(track, options)
     const localTrack = new LocalVideoTrack(processedTrack)
-    await room.value?.localParticipant
+    const published = await room.value?.localParticipant
       .publishTrack(localTrack, { simulcast: true })
+      .then(() => true)
       .catch(() => {
         addErrorToast('カメラの共有に失敗しました')
         track.stop()
         processor.stopProcessing()
-        return
+        return false
       })
+    if (!published) return false
     if (localTrack.sid) {
       cameraProcessorMap.value.set(localTrack.sid, {
         processor,
@@ -653,11 +658,12 @@ const addCameraTrack = async (
         backgroundImageSrc
       })
     }
+    return true
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
     addErrorToast('カメラの共有に失敗しました')
-    return
+    return false
   }
 }
 

@@ -64,8 +64,7 @@ const toggleAudio = async () => {
 const toggleVideo = async () => {
   try {
     if (!isCameraOn.value) {
-      await addCameraTrack(selectedVideoInput.value)
-      isCameraOn.value = true
+      isCameraOn.value = await addCameraTrack(selectedVideoInput.value)
     } else {
       for (const trackInfo of tracksMap.value.values()) {
         if (
