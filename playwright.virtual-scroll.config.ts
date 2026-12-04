@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
 const baseURL = 'http://127.0.0.1:4175/tests/e2e/virtual-scroll/'
+const viteConfig = 'tests/e2e/virtual-scroll/vite.config.ts'
+const prebuild = process.env['VIRTUAL_SCROLL_E2E_PREBUILD'] === 'true'
 
 export default defineConfig({
   testDir: './tests/e2e/virtual-scroll/specs',
@@ -26,7 +28,9 @@ export default defineConfig({
   },
 
   webServer: {
-    command: 'npx vite --config tests/e2e/virtual-scroll/vite.config.ts',
+    command: prebuild
+      ? `npx vite build --config ${viteConfig} && npx vite preview --config ${viteConfig}`
+      : `npx vite --config ${viteConfig}`,
     url: baseURL,
     timeout: 120_000
   },
