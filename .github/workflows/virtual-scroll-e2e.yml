@@ -26,8 +26,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
+            name: desktop-and-mobile-chromium
             browsers: chromium
-            projects: chromium
+            projects: chromium mobile-chromium
             workers: 4
           - os: ubuntu-latest
             browsers: firefox
@@ -37,10 +38,6 @@ jobs:
             browsers: webkit
             projects: webkit
             workers: 3
-          - os: ubuntu-latest
-            browsers: chromium
-            projects: mobile-chromium
-            workers: 4
           - os: windows-latest
             browsers: chromium
             projects: chromium
