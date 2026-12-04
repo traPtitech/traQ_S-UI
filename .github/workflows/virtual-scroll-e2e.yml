@@ -32,6 +32,7 @@ jobs:
           - os: ubuntu-latest
             browsers: firefox
             projects: firefox
+            workers: 3
           - os: ubuntu-latest
             browsers: webkit
             projects: webkit

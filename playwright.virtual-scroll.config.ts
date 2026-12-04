@@ -2,13 +2,14 @@ import { defineConfig, devices } from '@playwright/test'
 
 const baseURL = 'http://127.0.0.1:4175/tests/e2e/virtual-scroll/'
 const viteConfig = 'tests/e2e/virtual-scroll/vite.config.ts'
+const ci = Boolean(process.env['CI'])
 const prebuild = process.env['VIRTUAL_SCROLL_E2E_PREBUILD'] === 'true'
 
 export default defineConfig({
   testDir: './tests/e2e/virtual-scroll/specs',
   fullyParallel: true,
-  forbidOnly: !!process.env['CI'],
-  retries: process.env['CI'] ? 1 : 0,
+  forbidOnly: ci,
+  retries: ci ? 1 : 0,
   workers: 2,
   timeout: 30_000,
   expect: { timeout: 10_000 },
@@ -40,7 +41,7 @@ export default defineConfig({
 
     {
       name: 'firefox',
-      workers: 1,
+      workers: ci ? 3 : 1,
       use: devices['Desktop Firefox'],
       grepInvert: /@touch/
     },
