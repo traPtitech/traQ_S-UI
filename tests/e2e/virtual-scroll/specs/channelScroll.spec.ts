@@ -155,6 +155,55 @@ test('検索後に未計測のトピック行へスクロールしても表示�
   await scrollAndCheckCoverage(scroller, 17000)
 })
 
+test('検索直後の高さ通知より先にスクロールしても行の位置を保つ', async ({
+  load,
+  page
+}) => {
+  const scroller = await load({ scenario: 'tree', topics: false })
+  const measurements = await page.evaluateHandle(() => {
+    const pending: (() => void)[] = []
+    const NativeResizeObserver = window.ResizeObserver
+
+    // 初回計測の補正が届く前に、スクロールで行が描画範囲から外れる順序を再現する。
+    window.ResizeObserver = class extends NativeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          pending.push(() => callback(entries, observer))
+        })
+      }
+    }
+
+    return {
+      count: () => pending.length,
+      flush: () => pending.splice(0).forEach(deliver => deliver())
+    }
+  })
+
+  await page.getByRole('textbox').fill('child')
+  await expect(row(scroller, `/${childId(0)}`)).toBeInViewport()
+
+  await scroller.evaluate(el => {
+    el.scrollTop = 400
+  })
+
+  const target = row(scroller, `/${childId(14)}`)
+  await expect(target).toBeInViewport()
+  await expect
+    .poll(() => measurements.evaluate(control => control.count()))
+    .toBeGreaterThan(0)
+
+  await measurements.evaluate(async control => {
+    control.flush()
+
+    await new Promise<void>(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+  })
+
+  await expect(target).toBeInViewport()
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(400)
+})
+
 test('変換中に一覧をスクロールしても検索欄の位置を保ち、チャンネルへ移動できる', async ({
   hasTouch,
   load,
