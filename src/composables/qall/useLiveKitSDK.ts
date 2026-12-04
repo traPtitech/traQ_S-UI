@@ -488,13 +488,25 @@ const addMicTrack = async ({
       cleanUp()
       return false
     }
+    const publishingRoom = room.value
     // Publish the processed stream
-    await room.value.localParticipant.publishTrack(livekitAudioTrack, {
+    await publishingRoom.localParticipant.publishTrack(livekitAudioTrack, {
       audioPreset: AudioPresets.speech,
       forceStereo: true,
       red: false,
       dtx: false
     })
+    if (
+      !isCurrent() ||
+      room.value !== publishingRoom ||
+      !publishingRoom.localParticipant.permissions?.canPublish
+    ) {
+      await publishingRoom.localParticipant
+        .unpublishTrack(livekitAudioTrack, true)
+        .catch(() => undefined)
+      cleanUp()
+      return false
+    }
 
     stopMicrophone()
     audioContext.value = context
