@@ -28,18 +28,22 @@ jobs:
           - os: ubuntu-latest
             browsers: chromium
             projects: chromium
+            workers: 4
           - os: ubuntu-latest
             browsers: firefox
             projects: firefox
           - os: ubuntu-latest
             browsers: webkit
             projects: webkit
+            workers: 4
           - os: ubuntu-latest
             browsers: chromium
             projects: mobile-chromium
+            workers: 4
           - os: windows-latest
             browsers: chromium
             projects: chromium
+            workers: 4
           - os: windows-latest
             browsers: firefox
             projects: firefox
