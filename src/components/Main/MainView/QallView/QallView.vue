@@ -33,6 +33,11 @@ const {
   publishData,
   toggleMicMute,
   qallMitt,
+  rooms,
+  canPublish,
+  isWebinar,
+  changeSpeakingPermission,
+  pendingSpeakingPermissionUserIds,
   isMicOn,
   isCameraOn,
   isScreenSharing,
@@ -142,30 +147,51 @@ const filteredParticipants = computed(() => {
   const screenShareAudioSids = new Set(
     screenShareTracks.value.map(([, audioSid]) => audioSid)
   )
-  const entries: { user: User; trackInfo: TrackInfo }[] = []
+  const micTracks = new Map<string, TrackInfo>()
   for (const [sid, trackInfo] of tracksMap.value.entries()) {
     if (trackInfo.trackPublication?.kind !== 'audio') continue
     if (screenShareAudioSids.has(sid)) continue
     if (isSoundboardIdentity(trackInfo.identity)) continue
+    micTracks.set(trackInfo.identity, trackInfo)
+  }
+
+  const room = rooms.value.find(r => r.channel.id === callingChannel.value)
+  const entries: {
+    user: User
+    identity: string
+    trackInfo: TrackInfo | undefined
+    canPublish: boolean
+  }[] = []
+  for (const participant of room?.participants ?? []) {
+    entries.push({
+      user: participant.user,
+      identity: participant.identity,
+      trackInfo: micTracks.get(participant.identity),
+      canPublish: participant.canPublish
+    })
+  }
+  const knownIdentities = new Set(entries.map(e => e.identity))
+  for (const [identity, trackInfo] of micTracks) {
+    if (knownIdentities.has(identity)) continue
     const user = usersMap.value.get(trackInfo.userName)
     if (!user) continue
-    entries.push({ user, trackInfo })
+    entries.push({ user, identity, trackInfo, canPublish: true })
   }
 
   const identitiesByUser = new Map<string, string[]>()
-  for (const { user, trackInfo } of entries) {
+  for (const { user, identity } of entries) {
     identitiesByUser.set(user.id, [
       ...(identitiesByUser.get(user.id) ?? []),
-      trackInfo.identity
+      identity
     ])
   }
-  return entries.map(({ user, trackInfo }) => {
-    const identities = identitiesByUser.get(user.id) ?? []
+  return entries.map(entry => {
+    const identities = identitiesByUser.get(entry.user.id) ?? []
     if (identities.length <= 1) {
-      return { user, trackInfo, deviceLabel: undefined }
+      return { ...entry, deviceLabel: undefined }
     }
-    const index = identities.toSorted().indexOf(trackInfo.identity) + 1
-    return { user, trackInfo, deviceLabel: `端末${index}` }
+    const index = identities.toSorted().indexOf(entry.identity) + 1
+    return { ...entry, deviceLabel: `端末${index}` }
   })
 })
 
@@ -192,6 +218,7 @@ const toggleDanmaku = () => {
   <div :class="$style.Block">
     <QallMessageView :channel-id="callingChannel" :typing-users="[]">
       <DanmakuContainer v-if="showDanmaku" />
+      <span v-if="isWebinar" :class="$style.webinarBadge">ウェビナー</span>
       <div :class="$style.iconContainer">
         <IconButton
           :icon-name="`comment${showDanmaku ? '' : '-off'}-outline`"
@@ -211,7 +238,7 @@ const toggleDanmaku = () => {
         <div :class="$style.controlBarContainer">
           <div :class="$style.controlBar">
             <div :class="$style.smallButtonGroup">
-              <div :class="$style.soundBoardButton">
+              <div v-if="canPublish" :class="$style.soundBoardButton">
                 <CallControlButtonSmall
                   icon="sound_detection_loud_sound"
                   :on-click="handleSound"
@@ -228,7 +255,10 @@ const toggleDanmaku = () => {
               </div>
             </div>
             <div :class="$style.verticalBar" />
-            <div :class="$style.buttonWithDetail">
+            <p v-if="isWebinar && !canPublish" :class="$style.listenerNote">
+              ウェビナーのため視聴のみです（発言権限を持つ人が付与できます）
+            </p>
+            <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="screenShareIcon"
                 :is-on="isScreenSharing"
@@ -243,7 +273,7 @@ const toggleDanmaku = () => {
                 @close="showShareScreenSettingDetail = false"
               />
             </div>
-            <div :class="$style.buttonWithDetail">
+            <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="cameraIcon"
                 :is-on="isCameraOn"
@@ -260,6 +290,7 @@ const toggleDanmaku = () => {
               />
             </div>
             <CallControlButton
+              v-if="canPublish"
               :icon="micIcon"
               :is-on="isMicOn"
               :on-click="toggleAudio"
@@ -279,10 +310,25 @@ const toggleDanmaku = () => {
                     <div :class="$style.participantsContent">
                       <ParticipantList
                         v-for="participant in filteredParticipants"
-                        :key="participant.trackInfo.identity"
+                        :key="participant.identity"
                         :participant="participant.user"
                         :track-info="participant.trackInfo"
                         :device-label="participant.deviceLabel"
+                        :webinar="
+                          isWebinar
+                            ? {
+                                canPublish: participant.canPublish,
+                                canManage: canPublish,
+                                pending: pendingSpeakingPermissionUserIds.has(
+                                  participant.user.id
+                                )
+                              }
+                            : undefined
+                        "
+                        @change-speaking-permission="
+                          value =>
+                            changeSpeakingPermission(participant.user.id, value)
+                        "
                       />
                     </div>
                   </div>
@@ -309,6 +355,23 @@ const toggleDanmaku = () => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.listenerNote {
+  @include color-ui-secondary;
+  @include size-body2;
+  max-width: 20rem;
+}
+
+.webinarBadge {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  @include background-secondary;
+  @include color-ui-primary;
+  @include size-caption;
 }
 
 .stackContainer {

@@ -22,6 +22,8 @@ export const useLiveKitSDK = () => ({
   screenShareTracks: ref<unknown[]>([]),
   speakerIdentities: ref(new Set<string>()),
   isMicOn: ref(true),
+  canPublish: ref(true),
+  isWebinar: ref(false),
   qallMitt: mitt()
 })
 

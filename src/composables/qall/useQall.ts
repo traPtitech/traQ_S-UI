@@ -1,5 +1,6 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
+import { isAxiosError } from 'axios'
 import type { LocalAudioTrack } from 'livekit-client'
 
 import {
@@ -7,6 +8,8 @@ import {
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
+import apis from '/@/lib/apis'
+import { speakingPermissionErrors } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useMeStore } from '/@/store/domain/me'
@@ -29,6 +32,8 @@ const {
   screenShareTracks,
   speakerIdentities,
   isMicOn,
+  canPublish,
+  isWebinar,
   qallMitt
 } = useLiveKitSDK()
 const { myId } = useMeStore()
@@ -68,6 +73,47 @@ const isCameraOn = ref(false)
 const isScreenSharing = ref(false)
 
 const selectedTrack = ref<TrackInfo>()
+
+watch(canPublish, value => {
+  if (value) return
+  isCameraOn.value = false
+  isScreenSharing.value = false
+})
+
+const pendingSpeakingPermissionUserIds = ref(new Set<string>())
+
+const changeSpeakingPermission = async (
+  userId: string,
+  newCanPublish: boolean
+) => {
+  if (!callingChannel.value) return
+  if (pendingSpeakingPermissionUserIds.value.has(userId)) return
+  pendingSpeakingPermissionUserIds.value.add(userId)
+  try {
+    const res = await apis.changeParticipantRole(callingChannel.value, [
+      { users: [{ userId, canPublish: newCanPublish }] }
+    ])
+    const errors = speakingPermissionErrors(res.data)
+    if (errors.length > 0) {
+      // eslint-disable-next-line no-console
+      console.error('[Qall] failed to change the speaking permission', errors)
+      addErrorToast('発言権限の変更に失敗しました')
+    }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error('[Qall] failed to change the speaking permission', e)
+    const message: unknown = isAxiosError(e)
+      ? e.response?.data?.message
+      : undefined
+    if (typeof message === 'string' && message.includes('at least one')) {
+      addErrorToast('発言権限を持つ人が1人もいなくなるため、外せません')
+    } else {
+      addErrorToast('発言権限の変更に失敗しました')
+    }
+  } finally {
+    pendingSpeakingPermissionUserIds.value.delete(userId)
+  }
+}
 
 export const useQall = () => {
   const { rooms } = useRoomsStore()
@@ -129,6 +175,10 @@ export const useQall = () => {
     qallMitt,
     getQallingState,
     isMicOn,
+    canPublish,
+    isWebinar,
+    changeSpeakingPermission,
+    pendingSpeakingPermissionUserIds,
     isCameraOn,
     isScreenSharing,
     speakerIdentities,
