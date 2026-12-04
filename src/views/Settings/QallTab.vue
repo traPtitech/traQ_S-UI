@@ -45,8 +45,14 @@
     <section :class="$style.element">
       <h3 :class="$style.heading">入力デバイス</h3>
       <div>
+        <FormButton
+          v-if="needsPermission"
+          label="マイクの使用を許可してデバイスを表示"
+          type="secondary"
+          @click="requestPermission"
+        />
         <FormSelector
-          v-if="!fetchFailed && audioInputDevices.length > 0"
+          v-else-if="!fetchFailed && audioInputDevices.length > 0"
           v-model="state.audioInputDeviceId"
           :options="audioInputDeviceOptions"
         />
@@ -57,8 +63,11 @@
       <h3 :class="$style.heading">出力デバイス</h3>
       <div>
         <template v-if="isOutputDeviceSelectable">
+          <p v-if="needsPermission">
+            入力デバイスの欄からマイクの使用を許可すると表示されます。
+          </p>
           <FormSelector
-            v-if="!fetchFailed && audioOutputDevices.length"
+            v-else-if="!fetchFailed && audioOutputDevices.length"
             v-model="state.audioOutputDeviceId"
             :options="audioOutputDeviceOptions"
           />
@@ -87,6 +96,7 @@
         -100dBにすると無効になります。
       </p>
       <FormRangeWithValue
+        v-if="isAudioWorkletSupported"
         v-model="state.noiseGateThreshold"
         max-text="-100dB"
         :min="-100"
@@ -95,6 +105,7 @@
         :format="formatNoiseGateThreshold"
         :class="$style.noiseGate"
       />
+      <p v-else>利用している端末はノイズゲートに対応していません。</p>
     </section>
     <NoiseSuppression
       v-model="state.noiseSuppression"
@@ -109,25 +120,37 @@
 <script lang="ts">
 import { computed, reactive, ref } from 'vue'
 
+import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 
 const useDevicesInfo = () => {
   const { ensureDeviceIds } = useRtcSettings()
   const devices = ref<MediaDeviceInfo[]>([])
   const fetchFailed = ref(false)
+  const needsPermission = ref(false)
 
   const fetchDeviceList = async () => {
     try {
       devices.value = await navigator.mediaDevices.enumerateDevices()
     } catch (_) {
       fetchFailed.value = true
+      return
     }
-    if (devices.value.length === 0 || devices.value[0]?.label === '') {
-      fetchFailed.value = true
-    }
+    fetchFailed.value = devices.value.length === 0
+    needsPermission.value =
+      devices.value.length > 0 && devices.value.every(d => d.label === '')
   }
 
-  ensureDeviceIds().finally(fetchDeviceList)
+  const requestPermission = async () => {
+    await ensureDeviceIds()
+    await fetchDeviceList()
+  }
+
+  fetchDeviceList().then(() => {
+    if (!fetchFailed.value && !needsPermission.value) {
+      ensureDeviceIds()
+    }
+  })
 
   const audioInputDevices = computed(() =>
     devices.value.filter(d => d.kind === 'audioinput')
@@ -142,6 +165,8 @@ const useDevicesInfo = () => {
   return {
     devices,
     fetchFailed,
+    needsPermission,
+    requestPermission,
     audioInputDevices,
     audioOutputDevices,
     videoInputDevices
@@ -184,6 +209,7 @@ const useVoices = () => {
 <script lang="ts" setup>
 import NoiseSuppression from '/@/components/Settings/QallTab/NoiseSuppression.vue'
 import AToggle from '/@/components/UI/AToggle.vue'
+import FormButton from '/@/components/UI/FormButton.vue'
 import FormInput from '/@/components/UI/FormInput.vue'
 import FormRangeWithValue from '/@/components/UI/FormRangeWithValue.vue'
 import FormSelector from '/@/components/UI/FormSelector.vue'
@@ -195,7 +221,15 @@ const formatMasterVolume = (v: number) =>
 
 const formatNoiseGateThreshold = (v: number) => `${v}dB`
 
-const { fetchFailed, audioInputDevices, audioOutputDevices } = useDevicesInfo()
+const {
+  fetchFailed,
+  needsPermission,
+  requestPermission,
+  audioInputDevices,
+  audioOutputDevices
+} = useDevicesInfo()
+
+const isAudioWorkletSupported = checkAudioWorkletSupport()
 
 const audioInputDeviceOptions = computed(() =>
   audioInputDevices.value.map(d => ({
