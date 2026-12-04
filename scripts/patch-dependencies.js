@@ -38,7 +38,14 @@ async function patchVueLanguageCore() {
     '@vue/language-core/package.json'
   )
   const { version } = requireFromVueTsc(packagePath)
-  if (version !== '3.3.14') return
+  const patchedVersion = '3.3.14'
+
+  if (version !== patchedVersion) {
+    throw new Error(
+      `The @vue/language-core backport targets ${patchedVersion}, but vue-tsc resolves ${version}. ` +
+        'Temporarily remove the backport in scripts/patch-dependencies.js and run "npm run type-check" to see if the patch can be removed.'
+    )
+  }
 
   // CSS module types are independent of the template's inferred return type.
   // Backport https://github.com/vuejs/language-tools/pull/6340 for vue-tsc 3.3.14.
