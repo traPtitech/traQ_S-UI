@@ -69,7 +69,7 @@ jobs:
 
       - name: install Playwright browser
         if: ${{ runner.os != 'Windows' || matrix.browsers != 'chromium' }}
-        run: npx playwright install --with-deps ${{ matrix.browsers }}
+        run: npx playwright install --with-deps --only-shell ${{ matrix.browsers }}
 
       - name: install Chromium headless shell on Windows
         if: ${{ runner.os == 'Windows' && matrix.browsers == 'chromium' }}
