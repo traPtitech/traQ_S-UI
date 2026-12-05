@@ -7,7 +7,6 @@ import { nextTick, ref } from 'vue'
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 
-import boolAttr from '/@/bool-attr'
 import ChannelThreadsSidebarDefaultNotification from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/ChannelThreadsSidebarDefaultNotification.vue'
 import AIcon from '/@/components/UI/AIcon.vue'
 import LoadingSpinner from '/@/components/UI/LoadingSpinner.vue'
@@ -56,13 +55,13 @@ beforeEach(() => {
 const mountSetting = () =>
   mount(ChannelThreadsSidebarDefaultNotification, {
     attachTo: document.body,
-    props: { channelId: 'parent' },
-    global: { plugins: [boolAttr] }
+    props: { channelId: 'parent' }
   })
 
 test('uses the same control for loading and failure, and retries when reopened', async () => {
   const setting = mountSetting()
   const button = setting.get('button')
+  expect(button.element.parentElement).toBe(setting.get('h2').element)
   expect(button.element.disabled).toBe(true)
   expect(button.attributes('aria-label')).toContain('読み込み中')
   expect(setting.findComponent(LoadingSpinner).exists()).toBe(true)
@@ -77,7 +76,7 @@ test('uses the same control for loading and failure, and retries when reopened',
   expect(addErrorToast).toHaveBeenCalledExactlyOnceWith(
     'デフォルトの通知設定を取得できませんでした'
   )
-  await setting.get('h2').trigger('click')
+  await button.trigger('click')
   expect(saveDefault).not.toHaveBeenCalled()
   expect(fetchDefaults).not.toHaveBeenCalled()
 
@@ -100,12 +99,12 @@ test('shows the current setting but prevents saving without permission', async (
 
   expect(setting.get('button').element.disabled).toBe(true)
   expect(setting.findComponent(AIcon).exists()).toBe(true)
-  await setting.get('h2').trigger('click')
-  await setting.trigger('click')
+  await setting.get('button').trigger('click')
+  await setting.getComponent(AIcon).trigger('click')
   expect(saveDefault).not.toHaveBeenCalled()
 })
 
-test('keeps focus and blocks all activation paths during a save', async () => {
+test('keeps focus and blocks repeated clicks during a save', async () => {
   loadState.value = 'ready'
   const response = Promise.withResolvers<void>()
   saveDefault.mockImplementationOnce(async (channelId, nextLevel) => {
@@ -128,8 +127,8 @@ test('keeps focus and blocks all activation paths during a save', async () => {
   expect(document.activeElement).toBe(button.element)
 
   await button.trigger('click')
-  await setting.get('h2').trigger('click')
-  await setting.trigger('click')
+  await button.get('span').trigger('click')
+  await setting.getComponent(AIcon).trigger('click')
   expect(saveDefault).toHaveBeenCalledExactlyOnceWith(
     'parent',
     ThreadSubscriptionDefaultLevel.none
@@ -143,19 +142,20 @@ test('keeps focus and blocks all activation paths during a save', async () => {
   expect(document.activeElement).toBe(button.element)
 })
 
-test('saves once from the heading or row and retains the setting on failure', async () => {
+test('saves once from the label or icon and retains the setting on failure', async () => {
   loadState.value = 'ready'
   saveDefault.mockRejectedValueOnce(new Error('network'))
   const setting = mountSetting()
 
-  await setting.get('h2').trigger('click')
+  const button = setting.get('button')
+  await button.get('span').trigger('click')
   await flushPromises()
   expect(saveDefault).toHaveBeenCalledTimes(1)
   expect(addErrorToast).toHaveBeenCalledExactlyOnceWith(
     'デフォルトの通知設定を保存できませんでした'
   )
-  expect(setting.get('button').attributes('aria-label')).toContain('引き継ぐ')
+  expect(button.attributes('aria-label')).toContain('引き継ぐ')
 
-  await setting.trigger('click')
+  await setting.getComponent(AIcon).trigger('click')
   expect(saveDefault).toHaveBeenCalledTimes(2)
 })

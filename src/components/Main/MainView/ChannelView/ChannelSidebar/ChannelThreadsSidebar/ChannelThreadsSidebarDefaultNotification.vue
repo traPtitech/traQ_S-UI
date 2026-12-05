@@ -1,29 +1,24 @@
 <template>
-  <SidebarContentContainer
-    :title="title"
-    :tooltip="description"
-    :clickable="canChange"
-    :title-clickable="canChange"
-    @toggle="changeNotification"
-  >
-    <template #header-control>
-      <button
-        type="button"
-        :class="$style.control"
-        :aria-label="`${title} (${description})`"
-        :disabled="disabled"
-        :aria-disabled="isSaving || undefined"
-        @click.stop="changeNotification"
-      >
+  <h2 :class="$style.heading" :title="description">
+    <button
+      type="button"
+      :class="$style.control"
+      :aria-label="`${title} (${description})`"
+      :disabled="disabled"
+      :aria-disabled="isSaving || undefined"
+      @click="changeNotification"
+    >
+      <span>{{ title }}</span>
+      <span :class="$style.indicator" aria-hidden="true">
         <LoadingSpinner
           v-if="loadState === 'loading'"
           :class="$style.spinner"
           color="ui-secondary"
         />
         <AIcon v-else-if="loadState === 'ready'" :name="notification.icon" />
-      </button>
-    </template>
-  </SidebarContentContainer>
+      </span>
+    </button>
+  </h2>
 </template>
 
 <script setup lang="ts">
@@ -34,7 +29,6 @@ import {
 
 import { computed, watch } from 'vue'
 
-import SidebarContentContainer from '/@/components/Main/MainView/PrimaryViewSidebar/SidebarContentContainer.vue'
 import AIcon from '/@/components/UI/AIcon.vue'
 import LoadingSpinner from '/@/components/UI/LoadingSpinner.vue'
 import { useMeStore } from '/@/store/domain/me'
@@ -94,7 +88,6 @@ const disabled = computed(
 const isSaving = computed(() =>
   savingThreadSubscriptionDefaults.value.has(props.channelId)
 )
-const canChange = computed(() => !disabled.value && !isSaving.value)
 
 watch(loadState, state => {
   if (state === 'error') addErrorToast(loadError)
@@ -108,7 +101,7 @@ watch(
 )
 
 const changeNotification = async () => {
-  if (!canChange.value) return
+  if (disabled.value || isSaving.value) return
   try {
     await saveThreadSubscriptionDefaultLevel(
       props.channelId,
@@ -121,27 +114,60 @@ const changeNotification = async () => {
 </script>
 
 <style lang="scss" module>
+.heading {
+  @include size-body1;
+  margin: 0;
+  font-weight: bold;
+}
+
 .control {
+  @include background-primary;
+  @include color-ui-secondary;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  text-align: start;
+
+  &:disabled .indicator {
+    opacity: 0.5;
+  }
+
+  @media (hover: hover) {
+    &:not(:disabled):hover {
+      cursor: pointer;
+
+      &::after {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        background: currentColor;
+        opacity: 0.08;
+        pointer-events: none;
+        content: '';
+      }
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid $theme-accent-focus-default;
+    outline-offset: -2px;
+  }
+}
+
+.indicator {
   display: grid;
   width: 24px;
   height: 24px;
   flex-shrink: 0;
   place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: inherit;
-
-  &:disabled {
-    opacity: 0.5;
-  }
-
-  &:focus-visible {
-    border-radius: 4px;
-    outline: 2px solid $theme-accent-focus-default;
-    outline-offset: 2px;
-  }
 }
 
 .spinner {
