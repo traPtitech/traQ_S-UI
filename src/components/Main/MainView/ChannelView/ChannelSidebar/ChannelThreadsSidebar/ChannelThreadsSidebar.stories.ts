@@ -1,6 +1,7 @@
 import {
   getCurrentInstance,
   inject,
+  onUnmounted,
   provide,
   shallowReactive,
   watch
@@ -16,20 +17,36 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, fireEvent, userEvent, within } from 'storybook/test'
 
 import { initializeMeta } from '/@/lib/apis'
+import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
+import { useMessagesStore } from '/@/store/entities/messages'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 
 import ChannelThreadsSidebar from './ChannelThreadsSidebar.vue'
-import { mockThreadParentChannelId } from './mockThreads'
+import {
+  mockThreadParentChannelId,
+  mockThreadParentMessages,
+  mockThreadUnreadChannels,
+  mockThreadUsers,
+  mockThreads
+} from './threadListFixtures'
+
+let nextChannelId = 0
 
 const meta = {
   title: 'Main/Channel/ChannelThreadsSidebar',
   component: ChannelThreadsSidebar,
   parameters: { docs: { story: { autoplay: true } } },
-  args: { channelId: mockThreadParentChannelId },
-  argTypes: { channelId: { control: false } },
+  args: {
+    channelId: mockThreadParentChannelId,
+    threadListState: { threads: mockThreads, loading: false, failed: false }
+  },
+  argTypes: {
+    channelId: { control: false },
+    threadListState: { control: false }
+  },
   beforeEach: async () => {
     const config = window.traQConfig
     window.traQConfig = { ...config, backendOrigin: location.origin }
@@ -42,6 +59,8 @@ const meta = {
   render: args => ({
     components: { ChannelThreadsSidebar },
     setup() {
+      // Docs では同じストーリーを含め複数の例が同じストアを使う。
+      const channelId = `storybook-thread-sidebar-${++nextChannelId}`
       const router = createRouter({
         history: createMemoryHistory(),
         routes: [
@@ -60,9 +79,9 @@ const meta = {
       }
 
       const channels = useChannelsStore()
-      channels.channelsMap.value.set(args.channelId, {
-        id: args.channelId,
-        name: 'general',
+      channels.channelsMap.value.set(channelId, {
+        id: channelId,
+        name: channelId,
         parentId: null,
         parentMessageId: null,
         children: [],
@@ -72,11 +91,39 @@ const meta = {
       })
       channels.bothChannelsMapFetched.value = true
 
+      const users = useUsersStore()
+      for (const user of mockThreadUsers) {
+        users.usersMap.value.set(user.id, {
+          ...user,
+          iconFileId: 'android-chrome-192x192.png'
+        })
+      }
+      useMessagesStore().extendMessagesMap(mockThreadParentMessages)
+      const { unreadChannelsMap } = useSubscriptionStore()
+      onUnmounted(() => {
+        channels.channelsMap.value.delete(channelId)
+      })
+      for (const unread of mockThreadUnreadChannels) {
+        unreadChannelsMap.value.set(unread.channelId, unread)
+      }
+
       // 本文描画が初期取得を待ち続けないよう、Promiseを解決済みにする。
-      useUsersStore().usersMapInitialFetchPromise = Promise.resolve()
+      users.usersMapInitialFetchPromise = Promise.resolve()
       useGroupsStore().userGroupsMapInitialFetchPromise = Promise.resolve()
       useStampsStore().stampsMapInitialFetchPromise = Promise.resolve()
-      return { args }
+      return {
+        args: {
+          ...args,
+          channelId,
+          threadListState: {
+            ...args.threadListState,
+            threads: args.threadListState.threads?.map(thread => ({
+              ...thread,
+              parentChannelId: channelId
+            }))
+          }
+        }
+      }
     },
     template: `
       <div style="height: min(800px, calc(100vh - 48px));">
