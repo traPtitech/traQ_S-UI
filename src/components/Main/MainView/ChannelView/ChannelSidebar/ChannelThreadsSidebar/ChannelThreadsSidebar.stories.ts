@@ -1,4 +1,9 @@
 import {
+  ThreadSubscriptionDefaultLevel,
+  UserPermission
+} from '@traptitech/traq'
+
+import {
   getCurrentInstance,
   inject,
   onUnmounted,
@@ -17,6 +22,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, fireEvent, userEvent, within } from 'storybook/test'
 
 import { initializeMeta } from '/@/lib/apis'
+import { useMeStore } from '/@/store/domain/me'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
@@ -99,9 +105,38 @@ const meta = {
         })
       }
       useMessagesStore().extendMessagesMap(mockThreadParentMessages)
-      const { unreadChannelsMap } = useSubscriptionStore()
+      const [viewer] = mockThreadUsers
+      if (!viewer) throw new Error('Missing story user')
+      useMeStore().detail.value = {
+        ...viewer,
+        bio: '',
+        groups: [],
+        tags: [],
+        lastOnline: null,
+        twitterId: '',
+        homeChannel: null,
+        permissions: [UserPermission.EditChannelSubscription]
+      }
+      const subscriptions = useSubscriptionStore()
+      const {
+        unreadChannelsMap,
+        threadSubscriptionDefaultMap,
+        threadSubscriptionDefaultLoadState
+      } = subscriptions
+      threadSubscriptionDefaultLoadState.value = 'ready'
+      subscriptions.saveThreadSubscriptionDefaultLevel = async (
+        channelId,
+        level
+      ) => {
+        if (level === ThreadSubscriptionDefaultLevel.inherit) {
+          threadSubscriptionDefaultMap.value.delete(channelId)
+        } else {
+          threadSubscriptionDefaultMap.value.set(channelId, level)
+        }
+      }
       onUnmounted(() => {
         channels.channelsMap.value.delete(channelId)
+        threadSubscriptionDefaultMap.value.delete(channelId)
       })
       for (const unread of mockThreadUnreadChannels) {
         unreadChannelsMap.value.set(unread.channelId, unread)

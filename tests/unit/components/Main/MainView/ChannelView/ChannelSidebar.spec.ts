@@ -85,7 +85,7 @@ const mountSidebar = () =>
     global: {
       plugins: [boolAttr],
       stubs: {
-        ChannelThreadsSidebarNotification: true,
+        ChannelThreadsSidebarDefaultNotification: true,
         RenderContent: { props: ['content'], template: '<p>{{ content }}</p>' },
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         UserIconEllipsisList: true

@@ -5,7 +5,7 @@
     </template>
     <template #content>
       <div :class="$style.container">
-        <ChannelThreadsSidebarNotification />
+        <ChannelThreadsSidebarDefaultNotification :channel-id="channelId" />
         <ChannelThreadsSidebarList
           v-bind="props"
           @retry="emit('retry')"
@@ -22,8 +22,8 @@ import SidebarHeader from '/@/components/Main/MainView/PrimaryViewSidebar/Sideba
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
 import type { ChannelThreadListState } from '../useChannelThreadList'
+import ChannelThreadsSidebarDefaultNotification from './ChannelThreadsSidebarDefaultNotification.vue'
 import ChannelThreadsSidebarList from './ChannelThreadsSidebarList.vue'
-import ChannelThreadsSidebarNotification from './ChannelThreadsSidebarNotification.vue'
 
 const props = defineProps<{
   channelId: ChannelId
