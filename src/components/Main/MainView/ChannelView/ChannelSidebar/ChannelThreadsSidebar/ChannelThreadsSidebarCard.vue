@@ -1,5 +1,6 @@
 <template>
   <RouterLink
+    ref="card"
     :to="to"
     :class="$style.thread"
     :data-is-archived="$boolAttr(archived)"
@@ -17,15 +18,22 @@
       作成者：<bdi>@{{ creatorName }}</bdi>
     </div>
     <div v-if="parentPreview" :class="$style.quote">
-      <div :class="$style.author">
+      <div
+        v-if="parentPreview.authorName || parentPreview.authorIconUrl"
+        :class="$style.author"
+      >
         <img
+          v-if="parentPreview.authorIconUrl"
           :class="$style.avatar"
           :src="parentPreview.authorIconUrl"
           width="24"
           height="24"
           alt=""
+          loading="lazy"
         />
-        <bdi :class="$style.authorName">@{{ parentPreview.authorName }}</bdi>
+        <bdi v-if="parentPreview.authorName" :class="$style.authorName">
+          @{{ parentPreview.authorName }}
+        </bdi>
       </div>
       <RenderContent :content="parentPreview.content" line-clamp-content />
       <time
@@ -42,7 +50,10 @@
 <script setup lang="ts">
 import type { UnreadChannel } from '@traptitech/traq'
 
+import { type ComponentPublicInstance, ref, useTemplateRef, watch } from 'vue'
 import { type RouteLocationRaw, RouterLink } from 'vue-router'
+
+import { useIntersectionObserver } from '@vueuse/core'
 
 import RenderContent from '/@/components/UI/MessagePanel/RenderContent.vue'
 import UnreadBadge from '/@/components/UI/UnreadBadge.vue'
@@ -55,13 +66,27 @@ const props = defineProps<{
   archived: boolean
   creatorName?: string
   unread?: Pick<UnreadChannel, 'count' | 'noticeable'>
+  previewRevision?: number
   parentPreview?: {
-    authorName: string
-    authorIconUrl: string
+    authorName?: string
+    authorIconUrl?: string
     content: string
     createdAt: string
   }
 }>()
+const emit = defineEmits<{ requestParentMessage: [] }>()
+
+const card = useTemplateRef<ComponentPublicInstance>('card')
+const isVisible = ref(false)
+useIntersectionObserver(
+  () => (props.previewRevision === undefined ? null : card.value),
+  ([entry]) => {
+    isVisible.value = entry?.isIntersecting ?? false
+  }
+)
+watch([isVisible, () => props.previewRevision], ([visible]) => {
+  if (visible) emit('requestParentMessage')
+})
 
 const parentDate = useDateRepresentation(
   () => props.parentPreview?.createdAt ?? ''

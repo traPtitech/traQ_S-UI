@@ -1,7 +1,7 @@
 <template>
-  <div :class="$style.spinnerContainer" :data-color="color">
-    <div :class="$style.spinner" />
-  </div>
+  <span :class="$style.spinnerContainer" :data-color="color">
+    <span :class="$style.spinner" />
+  </span>
 </template>
 
 <script lang="ts" setup>

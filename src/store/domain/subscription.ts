@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
+import { createMutex } from '/@/lib/basic/async'
 import { checkBadgeAPISupport } from '/@/lib/dom/browser'
 import { detectMentionOfMe } from '/@/lib/markdown/detector'
 import { removeNotification } from '/@/lib/notification/notification'
@@ -205,23 +206,65 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   const threadSubscriptionDefaultMap = ref(
     new Map<ChannelId, ThreadSubscriptionDefaultLevel>()
   )
-  const threadSubscriptionDefaultMapFetched = ref(false)
+  const threadSubscriptionDefaultLoadState = ref<'loading' | 'ready' | 'error'>(
+    'loading'
+  )
+  const savingThreadSubscriptionDefaults = ref(new Set<ChannelId>())
+  const threadSubscriptionDefaultRequests = createMutex()
 
   const fetchThreadSubscriptionDefaults = async ({
     ignoreCache = false
   }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && threadSubscriptionDefaultMapFetched.value) return
-
-    const res = await apis.getMyThreadSubscriptionDefaults()
-    threadSubscriptionDefaultMap.value = new Map(
-      res.data.map(s => [s.channelId, s.level])
-    )
-    threadSubscriptionDefaultMapFetched.value = true
+    await threadSubscriptionDefaultRequests.lock()
+    try {
+      if (threadSubscriptionDefaultLoadState.value === 'ready') {
+        if (!ignoreCache) return
+      } else {
+        threadSubscriptionDefaultLoadState.value = 'loading'
+      }
+      const res = await apis.getMyThreadSubscriptionDefaults()
+      threadSubscriptionDefaultMap.value = new Map(
+        res.data.map(s => [s.channelId, s.level])
+      )
+      threadSubscriptionDefaultLoadState.value = 'ready'
+    } catch {
+      if (threadSubscriptionDefaultLoadState.value !== 'ready') {
+        threadSubscriptionDefaultLoadState.value = 'error'
+      }
+    } finally {
+      threadSubscriptionDefaultRequests.unlock()
+    }
   }
 
   const getThreadSubscriptionDefaultLevel = (channelId: ChannelId) =>
     threadSubscriptionDefaultMap.value.get(channelId) ??
     ThreadSubscriptionDefaultLevel.inherit
+
+  const saveThreadSubscriptionDefaultLevel = async (
+    channelId: ChannelId,
+    level: ThreadSubscriptionDefaultLevel
+  ) => {
+    if (
+      threadSubscriptionDefaultLoadState.value !== 'ready' ||
+      savingThreadSubscriptionDefaults.value.has(channelId) ||
+      level === getThreadSubscriptionDefaultLevel(channelId)
+    )
+      return
+
+    savingThreadSubscriptionDefaults.value.add(channelId)
+    await threadSubscriptionDefaultRequests.lock()
+    try {
+      await apis.setMyThreadSubscriptionDefault(channelId, { level })
+      if (level === ThreadSubscriptionDefaultLevel.inherit) {
+        threadSubscriptionDefaultMap.value.delete(channelId)
+      } else {
+        threadSubscriptionDefaultMap.value.set(channelId, level)
+      }
+    } finally {
+      threadSubscriptionDefaultRequests.unlock()
+      savingThreadSubscriptionDefaults.value.delete(channelId)
+    }
+  }
 
   /**
    * 取得済みの設定から継承を解決する。継承に必要なスレッド・親情報が
@@ -307,10 +350,13 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     subscriptionMap,
     threadSubscriptionMap,
     threadSubscriptionDefaultMap,
+    threadSubscriptionDefaultLoadState,
+    savingThreadSubscriptionDefaults,
     fetchThreadSubscriptions,
     fetchThreadSubscriptionDefaults,
     getThreadSubscriptionLevel,
     getThreadSubscriptionDefaultLevel,
+    saveThreadSubscriptionDefaultLevel,
     getEffectiveSubscriptionLevel,
     subscribedChannels,
     deleteUnreadChannelWithSend,
