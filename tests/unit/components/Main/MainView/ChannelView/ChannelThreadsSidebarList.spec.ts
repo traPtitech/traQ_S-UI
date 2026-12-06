@@ -13,7 +13,7 @@ import {
   mockThreadUsers,
   mockThreads
 } from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadListFixtures'
-import type { ChannelThreadListState } from '/@/components/Main/MainView/ChannelView/ChannelSidebar/useChannelThreadList'
+import type { ChannelThreadListState } from '/@/store/entities/channelThreadLists'
 
 const usersMap = ref(new Map(mockThreadUsers.map(user => [user.id, user])))
 const messagesMap = ref(new Map(mockThreadParentMessages.map(m => [m.id, m])))

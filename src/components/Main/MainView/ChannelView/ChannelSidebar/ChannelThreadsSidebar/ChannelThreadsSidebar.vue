@@ -19,9 +19,9 @@
 <script lang="ts" setup>
 import PrimaryViewSidebarPage from '/@/components/Main/MainView/PrimaryViewSidebar/PrimaryViewSidebarPage.vue'
 import SidebarHeader from '/@/components/Main/MainView/PrimaryViewSidebar/SidebarHeader.vue'
+import type { ChannelThreadListState } from '/@/store/entities/channelThreadLists'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
-import type { ChannelThreadListState } from '../useChannelThreadList'
 import ChannelThreadsSidebarDefaultNotification from './ChannelThreadsSidebarDefaultNotification.vue'
 import ChannelThreadsSidebarList from './ChannelThreadsSidebarList.vue'
 

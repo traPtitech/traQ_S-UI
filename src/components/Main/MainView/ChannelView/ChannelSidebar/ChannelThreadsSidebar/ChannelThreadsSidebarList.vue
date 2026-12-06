@@ -71,11 +71,11 @@ import useChannelPath from '/@/composables/useChannelPath'
 import { buildUserIconPath } from '/@/lib/apis'
 import { constructChannelPath } from '/@/router'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import type { ChannelThreadListState } from '/@/store/entities/channelThreadLists'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useUsersStore } from '/@/store/entities/users'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
-import type { ChannelThreadListState } from '../useChannelThreadList'
 import ChannelThreadsSidebarCard from './ChannelThreadsSidebarCard.vue'
 
 const props = defineProps<{

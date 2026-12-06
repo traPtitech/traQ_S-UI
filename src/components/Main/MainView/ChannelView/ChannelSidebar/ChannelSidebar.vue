@@ -22,7 +22,7 @@
           :channel-id="channelId"
           :thread-list-state="threadListState"
           :preview-revision="previewRevision"
-          @retry="refresh"
+          @retry="refresh(channelId)"
           @request-parent-message="fetchParentMessage"
         />
       </div>
@@ -41,12 +41,13 @@
 <script lang="ts" setup>
 import type { Pin } from '@traptitech/traq'
 
-import { computed, ref, toRef, watch } from 'vue'
+import { computed, onActivated, onDeactivated, ref, toRef, watch } from 'vue'
 
 import PrimaryViewSidebar from '/@/components/Main/MainView/PrimaryViewSidebar/PrimaryViewSidebar.vue'
 import useSidebar from '/@/composables/mainView/useSidebar'
 import useMittListener from '/@/composables/utils/useMittListener'
 import { wsListener } from '/@/lib/websocket'
+import { useChannelThreadListsStore } from '/@/store/entities/channelThreadLists'
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, MessageId, UserId } from '/@/types/entity-ids'
 
@@ -54,7 +55,6 @@ import ChannelInformationSidebar from './ChannelInformationSidebar/ChannelInform
 import ChannelSidebarControls from './ChannelSidebarControls.vue'
 import ChannelSidebarHidden from './ChannelSidebarHidden.vue'
 import ChannelThreadsSidebar from './ChannelThreadsSidebar/ChannelThreadsSidebar.vue'
-import useChannelThreadList from './useChannelThreadList'
 
 const props = defineProps<{
   channelId: ChannelId
@@ -67,28 +67,65 @@ const props = defineProps<{
 const sidebarMode = ref<'information' | 'threads'>('information')
 const isViewersDetailOpen = ref(false)
 const { openSidebar, closeSidebar, shouldShowSidebar } = useSidebar()
+const isPageActive = ref(true)
+onActivated(() => {
+  isPageActive.value = true
+})
+onDeactivated(() => {
+  isPageActive.value = false
+})
 const isThreadListVisible = computed(
-  () => shouldShowSidebar.value && sidebarMode.value === 'threads'
+  () =>
+    isPageActive.value &&
+    shouldShowSidebar.value &&
+    sidebarMode.value === 'threads'
 )
 const channelId = toRef(props, 'channelId')
-const { threadListState, refresh, cancelRefresh } =
-  useChannelThreadList(channelId)
+const {
+  listStatesByParentChannelId,
+  startSync,
+  refresh,
+  scheduleRefresh,
+  handleListVisibilityChange,
+  handleReconnect
+} = useChannelThreadListsStore()
+const threadListState = computed(
+  () =>
+    listStatesByParentChannelId.value.get(channelId.value) ?? {
+      threads: undefined,
+      loading: false,
+      failed: false
+    }
+)
 const { messagesMap, fetchMessage } = useMessagesStore()
 const requestedParentMessageIds = new Set<MessageId>()
 const previewRevision = ref(0)
 
-const refreshThreadSidebar = () => {
-  previewRevision.value++
+const retryParentMessagePreviews = () => {
   requestedParentMessageIds.clear()
-  void refresh()
+  previewRevision.value++
 }
 
-watch([channelId, isThreadListVisible], ([, visible]) => {
-  if (visible) refreshThreadSidebar()
+watch(
+  () => (isPageActive.value ? channelId.value : undefined),
+  (id, _, onCleanup) => {
+    if (id !== undefined) onCleanup(startSync(id, isThreadListVisible.value))
+  },
+  { immediate: true }
+)
+watch([channelId, isThreadListVisible], ([id, visible]) => {
+  handleListVisibilityChange(id, visible)
+  if (visible) retryParentMessagePreviews()
+})
+useMittListener(wsListener, 'THREAD_CREATED', () => {
+  scheduleRefresh(channelId.value)
+})
+useMittListener(wsListener, 'THREAD_UPDATED', ({ id }) => {
+  scheduleRefresh(channelId.value, { updatedThreadId: id })
 })
 useMittListener(wsListener, 'reconnect', () => {
-  cancelRefresh()
-  if (isThreadListVisible.value) refreshThreadSidebar()
+  handleReconnect(channelId.value)
+  if (isThreadListVisible.value) retryParentMessagePreviews()
 })
 
 const fetchParentMessage = async (messageId: MessageId) => {

@@ -1,22 +1,30 @@
 import type { ThreadChannel, UnreadChannel } from '@traptitech/traq'
 
-import { ref } from 'vue'
+import { defineComponent, ref } from 'vue'
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { AxiosError } from 'axios'
+import { createPinia, disposePinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
 import ChannelSidebar from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelSidebar.vue'
+import ChannelThreadsSidebar from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/ChannelThreadsSidebar.vue'
 import {
   mockThreadParentMessages,
   mockThreadUnreadChannels,
   mockThreads
 } from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadListFixtures'
+import type { WebSocketEvent } from '/@/lib/websocket/events'
+import { useChannelThreadListsStore } from '/@/store/entities/channelThreadLists'
 
 const { getThreads, fetchMessage, websocket } = vi.hoisted(() => ({
   getThreads: vi.fn(),
   fetchMessage: vi.fn(),
-  websocket: { reconnect: vi.fn<() => void>() }
+  websocket: {
+    reconnect: vi.fn<() => void>(),
+    threadCreated: vi.fn<(id: string) => void>(),
+    threadUpdated: vi.fn<(id: string) => void>()
+  }
 }))
 const shouldShowSidebar = ref(true)
 const messagesMap = ref(new Map(mockThreadParentMessages.map(m => [m.id, m])))
@@ -29,8 +37,18 @@ vi.mock(import('/@/lib/apis'), async importOriginal => {
 })
 vi.mock('/@/lib/websocket', async () => {
   const { default: mitt } = await import('mitt')
-  const wsListener = mitt<{ reconnect: void }>()
+  const wsListener = mitt<
+    Pick<WebSocketEvent, 'THREAD_CREATED' | 'THREAD_UPDATED'> & {
+      reconnect: void
+    }
+  >()
   websocket.reconnect.mockImplementation(() => wsListener.emit('reconnect'))
+  websocket.threadCreated.mockImplementation(id =>
+    wsListener.emit('THREAD_CREATED', { id })
+  )
+  websocket.threadUpdated.mockImplementation(id =>
+    wsListener.emit('THREAD_UPDATED', { id })
+  )
   return { wsListener }
 })
 vi.mock(
@@ -64,6 +82,7 @@ vi.mock('/@/store/entities/users', () => ({
 }))
 
 enableAutoUnmount(afterEach)
+afterEach(() => vi.useRealTimers())
 
 beforeEach(() => {
   shouldShowSidebar.value = true
@@ -73,17 +92,34 @@ beforeEach(() => {
   fetchMessage.mockReset()
 })
 
-const mountSidebar = () =>
-  mount(ChannelSidebar, {
-    props: {
-      channelId: 'general',
-      isSidebarOpenerReady: false,
-      pinnedMessages: [],
-      activeViewingUsers: [],
-      inactiveViewingUsers: []
-    },
+const CachedSidebar = defineComponent({
+  components: { ChannelSidebar },
+  props: {
+    onChannelPage: Boolean,
+    channelId: { type: String, required: true }
+  },
+  template: `
+    <KeepAlive>
+      <ChannelSidebar
+        v-if="onChannelPage"
+        :channel-id="channelId"
+        :is-sidebar-opener-ready="false"
+        :pinned-messages="[]"
+        :active-viewing-users="[]"
+        :inactive-viewing-users="[]"
+      />
+    </KeepAlive>`
+})
+
+const mountSidebar = () => {
+  const pinia = createPinia()
+  // convertToRefsStore のキャッシュをテストごとの Pinia に切り替える。
+  useChannelThreadListsStore(pinia)
+  onTestFinished(() => disposePinia(pinia))
+  return mount(CachedSidebar, {
+    props: { channelId: 'general', onChannelPage: true },
     global: {
-      plugins: [boolAttr],
+      plugins: [boolAttr, pinia],
       stubs: {
         ChannelThreadsSidebarDefaultNotification: true,
         RenderContent: { props: ['content'], template: '<p>{{ content }}</p>' },
@@ -92,6 +128,7 @@ const mountSidebar = () =>
       }
     }
   })
+}
 
 test('shows cached excerpts and fetches missing ones when their cards become visible', async () => {
   const observers = new Map<Element, IntersectionObserverCallback>()
@@ -224,3 +261,118 @@ test.each([
     expect(sidebar.text()).not.toContain(oldThread.name)
   }
 )
+
+test('updates the open list on thread creation, rename, archive and unarchive', async () => {
+  vi.useFakeTimers()
+  const [original, created] = mockThreads
+  if (!original || !created) throw new Error('Missing thread fixture')
+  getThreads.mockResolvedValue({ data: [original] })
+  const sidebar = mountSidebar()
+  await flushPromises()
+  await sidebar.get('button[aria-label="スレッド一覧"]').trigger('click')
+  await flushPromises()
+
+  getThreads.mockResolvedValue({ data: [created, original] })
+  websocket.threadCreated(created.id)
+  await vi.advanceTimersToNextTimerAsync()
+  expect(sidebar.text()).toMatch(/アクティブ\s*\(2\)/)
+  expect(sidebar.text()).toContain(created.name)
+
+  const renamed = { ...created, name: '話題を整理する' }
+  getThreads.mockResolvedValue({ data: [renamed, original] })
+  websocket.threadUpdated(renamed.id)
+  await vi.advanceTimersToNextTimerAsync()
+  expect(sidebar.text()).toContain(renamed.name)
+  expect(sidebar.text()).not.toContain(created.name)
+
+  const search = sidebar.get<HTMLInputElement>(
+    'input[placeholder="タイトルを検索"]'
+  )
+  await search.setValue('話題')
+  getThreads.mockResolvedValue({
+    data: [{ ...renamed, archived: true }, original]
+  })
+  websocket.threadUpdated(renamed.id)
+  await vi.advanceTimersToNextTimerAsync()
+  expect(search.element.value).toBe('話題')
+  expect(sidebar.text()).toMatch(/アクティブ\s*\(0\)/)
+  expect(sidebar.text()).not.toContain(renamed.name)
+
+  const archiveToggle = sidebar.get(
+    'button[title="アーカイブ済みのスレッドのみ表示"]'
+  )
+  await archiveToggle.trigger('click')
+  expect(sidebar.text()).toMatch(/アーカイブ済み\s*\(1\)/)
+  expect(sidebar.text()).toContain(renamed.name)
+
+  getThreads.mockResolvedValue({ data: [renamed, original] })
+  websocket.threadUpdated(renamed.id)
+  await vi.advanceTimersToNextTimerAsync()
+  expect(sidebar.text()).toMatch(/アーカイブ済み\s*\(0\)/)
+  await archiveToggle.trigger('click')
+  expect(sidebar.text()).toMatch(/アクティブ\s*\(1\)/)
+  expect(sidebar.text()).toContain(renamed.name)
+})
+
+test('cancels a scheduled refresh on leaving the page and refreshes once on return', async () => {
+  vi.useFakeTimers()
+  const [previous, created] = mockThreads
+  if (!previous || !created) throw new Error('Missing thread fixture')
+  getThreads.mockResolvedValue({ data: [previous] })
+  const sidebar = mountSidebar()
+  await flushPromises()
+  expect(getThreads).toHaveBeenCalledTimes(1)
+  await sidebar.get('button[aria-label="スレッド一覧"]').trigger('click')
+  await flushPromises()
+  expect(getThreads).toHaveBeenCalledTimes(2)
+
+  const threadSidebar = sidebar.getComponent(ChannelThreadsSidebar)
+  const previewRevision = threadSidebar.props('previewRevision')
+  websocket.threadUpdated(previous.id)
+  await sidebar.setProps({ onChannelPage: false })
+  await vi.advanceTimersByTimeAsync(100)
+  expect(getThreads).toHaveBeenCalledTimes(2)
+  websocket.threadCreated(created.id)
+  websocket.threadUpdated(previous.id)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(getThreads).toHaveBeenCalledTimes(2)
+  websocket.reconnect()
+  await flushPromises()
+  expect(threadSidebar.props('previewRevision')).toBe(previewRevision)
+  expect(getThreads).toHaveBeenCalledTimes(2)
+
+  const refreshed = Promise.withResolvers<{ data: ThreadChannel[] }>()
+  getThreads.mockReturnValueOnce(refreshed.promise)
+  await sidebar.setProps({ onChannelPage: true })
+  expect(sidebar.text()).toContain(previous.name)
+  refreshed.resolve({ data: [previous, created] })
+  await flushPromises()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(sidebar.text()).toContain(created.name)
+  expect(getThreads).toHaveBeenCalledTimes(3)
+})
+
+test('keeps a prefetch on tab close, cancels it on page exit and resumes for the current parent', async () => {
+  const prefetch = Promise.withResolvers<{ data: ThreadChannel[] }>()
+  getThreads
+    .mockReturnValueOnce(prefetch.promise)
+    .mockResolvedValue({ data: [] })
+  const sidebar = mountSidebar()
+  const signal = getThreads.mock.calls[0]?.[5].signal as AbortSignal
+  await sidebar.get('button[aria-label="スレッド一覧"]').trigger('click')
+  await sidebar.get('button[aria-label="サイドバーを閉じる"]').trigger('click')
+  expect(signal.aborted).toBe(false)
+  expect(getThreads).toHaveBeenCalledTimes(1)
+
+  await sidebar.setProps({ onChannelPage: false })
+  expect(signal.aborted).toBe(true)
+  await sidebar.setProps({ channelId: 'other-channel' })
+  expect(getThreads).toHaveBeenCalledTimes(1)
+  await sidebar.setProps({ onChannelPage: true })
+  prefetch.resolve({ data: [] })
+  await flushPromises()
+  expect(getThreads.mock.calls.map(call => call[0])).toEqual([
+    'general',
+    'other-channel'
+  ])
+})
