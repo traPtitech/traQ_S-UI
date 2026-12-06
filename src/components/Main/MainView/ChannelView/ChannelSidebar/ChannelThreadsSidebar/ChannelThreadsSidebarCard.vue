@@ -14,14 +14,11 @@
         :is-noticeable="unread?.noticeable"
       />
     </div>
-    <div v-if="creatorName" :class="$style.creator">
-      作成者：<bdi>@{{ creatorName }}</bdi>
+    <div :class="$style.creator">
+      作成者：<bdi>@{{ creatorName ?? 'unknown' }}</bdi>
     </div>
     <div v-if="parentPreview" :class="$style.quote">
-      <div
-        v-if="parentPreview.authorName || parentPreview.authorIconUrl"
-        :class="$style.author"
-      >
+      <div :class="$style.author">
         <img
           v-if="parentPreview.authorIconUrl"
           :class="$style.avatar"
@@ -31,8 +28,8 @@
           alt=""
           loading="lazy"
         />
-        <bdi v-if="parentPreview.authorName" :class="$style.authorName">
-          @{{ parentPreview.authorName }}
+        <bdi :class="$style.authorName">
+          @{{ parentPreview.authorName ?? 'unknown' }}
         </bdi>
       </div>
       <RenderContent :content="parentPreview.content" line-clamp-content />
