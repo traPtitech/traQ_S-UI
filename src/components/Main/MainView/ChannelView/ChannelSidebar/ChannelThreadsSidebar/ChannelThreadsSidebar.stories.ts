@@ -37,7 +37,7 @@ import {
   mockThreadUnreadChannels,
   mockThreadUsers,
   mockThreads
-} from './threadListFixtures'
+} from './threadList.fixtures'
 
 let nextChannelId = 0
 

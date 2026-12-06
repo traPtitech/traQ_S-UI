@@ -12,7 +12,7 @@ import {
   mockThreadUnreadChannels,
   mockThreadUsers,
   mockThreads
-} from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadListFixtures'
+} from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadList.fixtures'
 import type { ChannelThreadListState } from '/@/store/entities/channelThreadLists'
 
 const usersMap = ref(new Map(mockThreadUsers.map(user => [user.id, user])))

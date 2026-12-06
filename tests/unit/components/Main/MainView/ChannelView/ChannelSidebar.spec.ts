@@ -13,7 +13,7 @@ import {
   mockThreadParentMessages,
   mockThreadUnreadChannels,
   mockThreads
-} from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadListFixtures'
+} from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadList.fixtures'
 import type { WebSocketEvent } from '/@/lib/websocket/events'
 import { useChannelThreadListsStore } from '/@/store/entities/channelThreadLists'
 
@@ -195,7 +195,10 @@ test('shows cached excerpts and fetches missing ones when their cards become vis
     )
     await flushPromises()
   }
-  expect(card(cachedThread.id).text()).toContain('議題をまとめましょう')
+  const cachedText = card(cachedThread.id).text()
+  expect(cachedText).toContain('議題をまとめましょう')
+  expect(cachedText).toContain('作成者：@unknown')
+  expect(cachedText.match(/@unknown/g)).toHaveLength(2)
   const unread = mockThreadUnreadChannels.find(
     entry => entry.channelId === cachedThread.id
   )
@@ -211,8 +214,11 @@ test('shows cached excerpts and fetches missing ones when their cards become vis
   await enterViewport(uncachedThread.id)
   const request = { messageId: uncachedMessage.id }
   expect(fetchMessage).toHaveBeenCalledExactlyOnceWith(request)
-  expect(card(uncachedThread.id).text()).toContain(uncachedThread.name)
-  expect(card(uncachedThread.id).text()).not.toContain(uncachedMessage.content)
+  const uncachedText = card(uncachedThread.id).text()
+  expect(uncachedText).toContain(uncachedThread.name)
+  expect(uncachedText).not.toContain(uncachedMessage.content)
+  expect(uncachedText.match(/@unknown/g)).toHaveLength(1)
+  expect(card(uncachedThread.id).find('time').exists()).toBe(false)
 
   await sidebar.get('button[aria-label="サイドバーを閉じる"]').trigger('click')
   shouldShowSidebar.value = true
