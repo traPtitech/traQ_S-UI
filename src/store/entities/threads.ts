@@ -44,9 +44,6 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
   const setThread = (thread: ThreadChannel) => {
     threadsMap.value.set(thread.id, thread)
   }
-  const deleteThread = (threadId: ThreadChannelId) => {
-    threadsMap.value.delete(threadId)
-  }
 
   const fetchThread = async (
     threadId: ThreadChannelId,
@@ -62,7 +59,7 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
     try {
       const [{ data: channel }] = await getChannel(threadId)
       if (!isThreadChannel(channel)) {
-        deleteThread(threadId)
+        threadsMap.value.delete(threadId)
         return undefined
       }
 
@@ -71,7 +68,7 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
       return channel
     } catch (error) {
       if (isChannelUnavailable(error)) {
-        deleteThread(threadId)
+        threadsMap.value.delete(threadId)
         return undefined
       }
       throw error
@@ -137,9 +134,6 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
   })
   wsListener.on('THREAD_UPDATED', ({ id }) => {
     updateThread(id)
-  })
-  wsListener.on('CHANNEL_DELETED', ({ id }) => {
-    deleteThread(id)
   })
   wsListener.on('reconnect', () => {
     fetchThreads()

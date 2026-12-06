@@ -270,19 +270,3 @@ test.each([
     expect(button(next, 'アーカイブ解除').exists()).toBe(true)
   }
 )
-
-test('does not resurrect a thread deleted while its save was pending', async () => {
-  let finish!: () => void
-  vi.mocked(apis.editThread).mockImplementationOnce(
-    () =>
-      new Promise(resolve => {
-        finish = () => resolve(response as never)
-      })
-  )
-  const wrapper = mountSidebar()
-  await button(wrapper, 'アーカイブ').trigger('click')
-  events.emit('CHANNEL_DELETED', { id: firstId })
-  finish()
-  await flushPromises()
-  expect(useThreadsStore().threadsMap.value.has(firstId)).toBe(false)
-})

@@ -84,7 +84,6 @@ export type UserGroupDeletedEvent = UserGroupIdBody
  */
 type ChannelEvent = {
   CHANNEL_CREATED: ChannelCreatedEvent
-  CHANNEL_DELETED: ChannelDeletedEvent
   CHANNEL_UPDATED: ChannelUpdatedEvent
   CHANNEL_STARED: ChannelStarredEvent
   CHANNEL_UNSTARED: ChannelUnstarredEvent
@@ -103,7 +102,6 @@ interface ChannelIdWithMembersBody extends ChannelIdBody {
 }
 
 export type ChannelCreatedEvent = ChannelIdWithMembersBody
-export type ChannelDeletedEvent = ChannelIdWithMembersBody
 export type ChannelUpdatedEvent = ChannelIdWithMembersBody
 export type ChannelStarredEvent = ChannelIdBody
 export type ChannelUnstarredEvent = ChannelIdBody

@@ -35,11 +35,6 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
   const setChannel = (channel: Channel) => {
     channelsMap.value.set(channel.id, channel)
   }
-  const deleteChannel = (channelId: ChannelId) => {
-    channelsMap.value.delete(channelId)
-    dmChannelsMap.value.delete(channelId)
-    entityMitt.emit('deleteChannel')
-  }
 
   const fetchUserDMChannel = async (userId: UserId) => {
     const [{ data: dmChannel }, shared] = await getUserDMChannel(userId)
@@ -169,9 +164,6 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
   })
   wsListener.on('CHANNEL_UPDATED', ({ id, dm_user_id }) => {
     updateChannel({ channelId: id, dmUserId: dm_user_id })
-  })
-  wsListener.on('CHANNEL_DELETED', ({ id }) => {
-    deleteChannel(id)
   })
   wsListener.on('reconnect', () => {
     fetchChannels({ ignoreCache: true })

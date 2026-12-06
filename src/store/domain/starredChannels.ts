@@ -26,9 +26,6 @@ const useStarredChannelsPinia = defineStore('domain/starredChannels', () => {
   wsListener.on('CHANNEL_UNSTARED', ({ id }) => {
     starredChannelSet.value.delete(id)
   })
-  wsListener.on('CHANNEL_DELETED', ({ id }) => {
-    starredChannelSet.value.delete(id)
-  })
   wsListener.on('reconnect', () => {
     fetchStarredChannels({ ignoreCache: true })
   })
