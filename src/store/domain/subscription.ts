@@ -186,22 +186,90 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   const threadSubscriptionMap = ref(
     new Map<ThreadChannelId, ThreadSubscribeLevel>()
   )
-  const threadSubscriptionMapFetched = ref(false)
+  const threadSubscriptionLoadState = ref<'loading' | 'ready' | 'error'>(
+    'loading'
+  )
+  const individuallyLoadedThreadIds = ref(new Set<ThreadChannelId>())
+  const savingThreadSubscriptions = ref(new Set<ThreadChannelId>())
+  const threadSubscriptionRequests = createMutex()
 
   const fetchThreadSubscriptions = async ({
     ignoreCache = false
   }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && threadSubscriptionMapFetched.value) return
-
-    const res = await apis.getMyThreadSubscriptions()
-    threadSubscriptionMap.value = new Map(
-      res.data.map(s => [s.channelId, s.level])
-    )
-    threadSubscriptionMapFetched.value = true
+    await threadSubscriptionRequests.lock()
+    try {
+      if (threadSubscriptionLoadState.value === 'ready') {
+        if (!ignoreCache) return
+      } else {
+        threadSubscriptionLoadState.value = 'loading'
+      }
+      const res = await apis.getMyThreadSubscriptions()
+      threadSubscriptionMap.value = new Map(
+        res.data.map(s => [s.channelId, s.level])
+      )
+      threadSubscriptionLoadState.value = 'ready'
+      individuallyLoadedThreadIds.value.clear()
+    } catch {
+      if (threadSubscriptionLoadState.value !== 'ready') {
+        threadSubscriptionLoadState.value = 'error'
+      }
+    } finally {
+      threadSubscriptionRequests.unlock()
+    }
   }
 
   const getThreadSubscriptionLevel = (channelId: ThreadChannelId) =>
     threadSubscriptionMap.value.get(channelId) ?? ThreadSubscribeLevel.inherit
+
+  const isThreadSubscriptionLoaded = (channelId: ThreadChannelId) =>
+    threadSubscriptionLoadState.value === 'ready' ||
+    individuallyLoadedThreadIds.value.has(channelId)
+
+  const setThreadSubscriptionLevel = (
+    channelId: ThreadChannelId,
+    level: ThreadSubscribeLevel
+  ) => {
+    if (level === ThreadSubscribeLevel.inherit) {
+      threadSubscriptionMap.value.delete(channelId)
+    } else {
+      threadSubscriptionMap.value.set(channelId, level)
+    }
+  }
+
+  const fetchThreadSubscription = async (channelId: ThreadChannelId) => {
+    await threadSubscriptionRequests.lock()
+    try {
+      const { data } = await apis.getMyThreadSubscription(channelId)
+      setThreadSubscriptionLevel(channelId, data.level)
+      if (threadSubscriptionLoadState.value !== 'ready') {
+        individuallyLoadedThreadIds.value.add(channelId)
+      }
+    } finally {
+      threadSubscriptionRequests.unlock()
+    }
+  }
+
+  const saveThreadSubscriptionLevel = async (
+    channelId: ThreadChannelId,
+    level: ThreadSubscribeLevel
+  ) => {
+    if (
+      !isThreadSubscriptionLoaded(channelId) ||
+      savingThreadSubscriptions.value.has(channelId)
+    ) {
+      return
+    }
+    savingThreadSubscriptions.value.add(channelId)
+    await threadSubscriptionRequests.lock()
+    try {
+      if (level === getThreadSubscriptionLevel(channelId)) return
+      await apis.setMyThreadSubscription(channelId, { level })
+      setThreadSubscriptionLevel(channelId, level)
+    } finally {
+      threadSubscriptionRequests.unlock()
+      savingThreadSubscriptions.value.delete(channelId)
+    }
+  }
 
   const threadSubscriptionDefaultMap = ref(
     new Map<ChannelId, ThreadSubscriptionDefaultLevel>()
@@ -349,12 +417,17 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     unreadChannelsMapInitialFetchPromise,
     subscriptionMap,
     threadSubscriptionMap,
+    threadSubscriptionLoadState,
+    savingThreadSubscriptions,
     threadSubscriptionDefaultMap,
     threadSubscriptionDefaultLoadState,
     savingThreadSubscriptionDefaults,
+    fetchThreadSubscription,
     fetchThreadSubscriptions,
     fetchThreadSubscriptionDefaults,
     getThreadSubscriptionLevel,
+    isThreadSubscriptionLoaded,
+    saveThreadSubscriptionLevel,
     getThreadSubscriptionDefaultLevel,
     saveThreadSubscriptionDefaultLevel,
     getEffectiveSubscriptionLevel,

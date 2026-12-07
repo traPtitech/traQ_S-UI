@@ -37,10 +37,11 @@
         @click-outside="closePopupMenu"
       >
         <div :class="$style.toolsMenu">
-          <slot name="menu" :close="closePopupMenu" />
+          <slot name="menu" :close="closeMenu" />
         </div>
       </ClickOutside>
       <HeaderToolsItem
+        ref="moreButton"
         hover-scale
         icon-mdi
         icon-name="dots-horizontal"
@@ -59,7 +60,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
 import useResponsive from '/@/composables/useResponsive'
@@ -91,7 +92,7 @@ const emit = defineEmits<{
 
 const slots = defineSlots<{
   leading?: () => unknown
-  menu?: (props: { close: () => void }) => unknown
+  menu?: (props: { close: (restoreFocus?: boolean) => void }) => unknown
 }>()
 
 const { isMobile } = useResponsive()
@@ -100,6 +101,13 @@ const {
   toggle: togglePopupMenu,
   close: closePopupMenu
 } = useToggle(false)
+
+const moreButton =
+  useTemplateRef<InstanceType<typeof HeaderToolsItem>>('moreButton')
+const closeMenu = (restoreFocus = false) => {
+  closePopupMenu()
+  if (restoreFocus) moreButton.value?.$el.focus()
+}
 
 const onClickNotification = () => {
   if (!props.notification.disabled) emit('clickNotification')

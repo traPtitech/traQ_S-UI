@@ -24,8 +24,45 @@ vi.mock('/@/store/ui/mainView', async () => {
 })
 vi.mock('/@/store/ui/modal', async () => {
   const { ref } = await import('vue')
-  return { useModalStore: () => ({ shouldShowModal: ref(false) }) }
+  return {
+    useModalStore: () => ({ shouldShowModal: ref(false), pushModal })
+  }
 })
+const { pushModal, openCommandPalette, copyText, saveThread } = vi.hoisted(
+  () => ({
+    pushModal: vi.fn(),
+    openCommandPalette: vi.fn(),
+    copyText: vi.fn(),
+    saveThread: vi.fn()
+  })
+)
+vi.mock('/@/store/app/commandPalette', () => ({
+  useCommandPalette: () => ({ openCommandPalette })
+}))
+vi.mock('/@/composables/toast/useCopyText', () => ({
+  default: () => ({ copyText })
+}))
+vi.mock('/@/composables/useChannelPath', () => ({
+  default: () => ({
+    channelIdToLink: (id: string) => `/channels/parent/${id}`
+  })
+}))
+vi.mock('/@/composables/channels/useThreadEdit', async () => {
+  const { ref } = await import('vue')
+  return {
+    default: () => ({
+      thread: ref({ archived: false }),
+      hasEditPermission: ref(true),
+      isParentArchived: ref(false),
+      canEdit: ref(true),
+      isSaving: ref(false),
+      save: saveThread
+    })
+  }
+})
+vi.mock('/@/store/ui/toast', () => ({
+  useToastStore: () => ({ addErrorToast: vi.fn() })
+}))
 vi.mock('/@/composables/qall/useQall', async () => {
   const { ref } = await import('vue')
   const state = { joinQall: vi.fn(), callingChannel: ref(undefined) }
@@ -63,11 +100,28 @@ vi.mock(
   })
 )
 vi.mock('/@/lib/apis', () => ({
+  embeddingOrigin: 'https://example.com',
   default: {
     addMyStar: vi.fn().mockResolvedValue(undefined),
     removeMyStar: vi.fn().mockResolvedValue(undefined)
   }
 }))
+vi.mock('/@/composables/subscription/useThreadSubscriptionState', async () => {
+  const { ref } = await import('vue')
+  const level = ref(-1)
+  const state = {
+    level,
+    loadState: ref('ready'),
+    disabled: ref(false),
+    save: vi.fn((value: number) => {
+      level.value = value
+    })
+  }
+  return {
+    default: () => state,
+    threadSubscriptionLevels: [-1, 0, 1, 2]
+  }
+})
 
 const { isMobile } = useResponsive()
 const { channelState } = useChannelState({ channelId: 'channel-a' })
@@ -89,6 +143,7 @@ beforeEach(() => {
   isMobile.value = false
   channelState.starred = false
   channelState.forced = false
+  window.traQConfig = { ...window.traQConfig, enableSearch: false }
 })
 afterEach(() => {
   wrappers.splice(0).forEach(wrapper => wrapper.unmount())
@@ -151,13 +206,12 @@ describe('ChannelHeaderTools integration', () => {
 describe('ThreadHeaderTools integration', () => {
   it('shows only notification and more for threads on desktop and mobile', async () => {
     const wrapper = mount(ThreadHeaderTools, {
+      props: { channelId: 'thread-a' },
       attachTo: document.body,
       global
     })
     wrappers.push(wrapper)
-    await wrapper
-      .get('[aria-label="チャンネルの通知設定を引き継ぐ"]')
-      .trigger('click')
+    await wrapper.get('[aria-label="継承"]').trigger('click')
     expect(wrapper.find('[aria-label="なし"]').exists()).toBe(true)
 
     for (const mobile of [false, true]) {
@@ -176,15 +230,80 @@ describe('ThreadHeaderTools integration', () => {
       await items[0]?.trigger('click')
       expect(wrapper.find('[role="menu"]').exists()).toBe(false)
     }
+    expect(pushModal).toHaveBeenCalledWith({
+      type: 'notification',
+      channelId: 'thread-a',
+      isThread: true
+    })
     expect(wrapper.emitted('clickMore')).toHaveLength(2)
     expect(apis.addMyStar).not.toHaveBeenCalled()
     expect(apis.removeMyStar).not.toHaveBeenCalled()
+  })
+
+  it('dispatches each remaining menu action and restores focus on Escape', async () => {
+    window.traQConfig = { ...window.traQConfig, enableSearch: true }
+    const threadId = '10000000-0000-4000-8000-000000000001'
+    const wrapper = mount(ThreadHeaderTools, {
+      props: { channelId: threadId },
+      attachTo: document.body,
+      global
+    })
+    wrappers.push(wrapper)
+    const trigger = wrapper.get('[aria-label="その他"]')
+    const select = async (label: string) => {
+      await trigger.trigger('click')
+      const item = wrapper
+        .findAll('[role="menuitem"]')
+        .find(item => item.text() === label)
+      if (!item) throw new Error(`Missing menu item: ${label}`)
+      await item.trigger('click')
+    }
+    await select('スレッド内検索')
+    expect(openCommandPalette).toHaveBeenCalledWith('search', {
+      initialInput: `in:#${threadId} `,
+      resetSearch: true
+    })
+    await select('スレッドリンクをコピー')
+    expect(copyText).toHaveBeenCalledWith(
+      `https://example.com/channels/parent/${threadId}`,
+      'スレッドリンク'
+    )
+    await select('名前を変更')
+    expect(pushModal).toHaveBeenCalledWith({
+      type: 'thread-name',
+      channelId: threadId,
+      entryId: expect.any(String)
+    })
+    const firstEntryId = pushModal.mock.lastCall?.[0]?.entryId
+    await select('名前を変更')
+    expect(pushModal.mock.lastCall?.[0]?.entryId).not.toBe(firstEntryId)
+    await select('アーカイブ')
+    expect(saveThread).toHaveBeenCalledWith({ archived: true })
+
+    await trigger.trigger('keydown', { key: 'Enter' })
+    const items = wrapper.findAll('[role="menuitem"]')
+    expect(document.activeElement).toBe(items[0]?.element)
+    await items[0]?.trigger('keydown', { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(items[1]?.element)
+    await items[1]?.trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(trigger.element)
+
+    for (const shiftKey of [false, true]) {
+      await trigger.trigger('keydown', { key: 'Enter' })
+      const firstItem = wrapper.get('[role="menuitem"]')
+      expect(firstItem.attributes('tabindex')).toBe('-1')
+      await firstItem.trigger('keydown', { key: 'Tab', shiftKey })
+      expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(trigger.element)
+    }
   })
 })
 
 describe('ThreadHeaderToolsMenu', () => {
   it('shows the design items and respects search and archive display states', async () => {
     const wrapper = mount(ThreadHeaderToolsMenu, {
+      props: { hasEditPermission: true },
       attachTo: document.body,
       global
     })
@@ -207,8 +326,17 @@ describe('ThreadHeaderToolsMenu', () => {
     expect(wrapper.text()).toContain('アーカイブ解除')
 
     await wrapper.setProps({ isParentArchived: true })
-    expect(wrapper.text()).not.toContain('アーカイブ')
+    expect(wrapper.text()).not.toContain('アーカイブ解除')
+    const rename = wrapper
+      .findAll('[role="menuitem"]')
+      .find(item => item.text().includes('名前を変更'))
+    expect(rename?.attributes('aria-disabled')).toBe('true')
+    await rename?.trigger('click')
+    expect(wrapper.emitted('rename')).toBeUndefined()
     await wrapper.get('[role="menuitem"]').trigger('keydown', { key: 'Enter' })
-    expect(wrapper.emitted('clickItem')).toHaveLength(1)
+    expect(wrapper.emitted('openNotification')).toHaveLength(1)
+
+    await wrapper.setProps({ hasEditPermission: false })
+    expect(wrapper.text()).not.toContain('名前を変更')
   })
 })
