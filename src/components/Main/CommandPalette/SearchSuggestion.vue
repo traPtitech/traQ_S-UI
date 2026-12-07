@@ -76,7 +76,7 @@ const querySuggestions = computed(() => [
   }
 ])
 
-const { currentInput, searchHistories, settleQuery, removeSearchHistory } =
+const { currentInput, searchHistories, submitSearch, removeSearchHistory } =
   useCommandPalette()
 const searchConfirmItem = computed(
   () =>
@@ -96,7 +96,7 @@ const onSelectQuerySuggestion = (query: string) => {
 const onSelectSuggestion = (item: SuggestionItem) => {
   switch (item.type) {
     case 'search':
-      settleQuery()
+      submitSearch()
   }
 }
 const onSelectHistorySuggestion = (label: string) => {

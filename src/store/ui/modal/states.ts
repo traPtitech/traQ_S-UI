@@ -15,6 +15,7 @@ export type ModalStateType =
   | 'user'
   | 'group'
   | 'notification'
+  | 'thread-name'
   | 'file'
   | 'tag'
   | 'channel-create'
@@ -35,6 +36,7 @@ export type ModalStateType =
 export type ModalState =
   | UserModalState
   | NotificationModalState
+  | ThreadNameModalState
   | FileModalState
   | GroupModalState
   | TagModalState
@@ -70,6 +72,13 @@ interface UserModalState extends BaseModalState {
 interface NotificationModalState extends BaseModalState {
   type: 'notification'
   channelId: ChannelId
+  isThread?: boolean
+}
+
+interface ThreadNameModalState extends BaseModalState {
+  type: 'thread-name'
+  channelId: ChannelId
+  entryId: string
 }
 
 interface FileModalState extends BaseModalState {

@@ -100,7 +100,7 @@ export type StoreForParser = {
   getMyUserId: () => UserId | undefined
 }
 
-type ChannelPathToId = (path: string) => ChannelId | undefined
+type ChannelPathToId = (path: string) => MaybePromise<ChannelId | undefined>
 
 type UserNameToDmChannelId = (
   userName: string
@@ -181,7 +181,7 @@ export const channelOrDmChannelParser = async <T extends string>(
   if (body === 'me') return MeToken
 
   const channelName = body.startsWith('#') ? body.slice(1) : body
-  const channelPath = channelPathToId(channelName)
+  const channelPath = await channelPathToId(channelName)
   if (channelPath) return channelPath
 
   const userName = body.startsWith('@!')

@@ -1,6 +1,10 @@
 <template>
   <SidebarContentContainer :title="title">
-    <div v-if="userIds.length" :class="$style.list">
+    <EmptyState v-if="loading" role="status">読み込み中…</EmptyState>
+    <EmptyState v-else-if="loadFailed" role="alert">
+      メンバーの取得に失敗しました
+    </EmptyState>
+    <div v-else-if="userIds.length" :class="$style.list">
       <div v-for="id in userIds" :key="id" :class="$style.user">
         <UserIcon :user-id="id" :size="24" />
         <bdi :class="$style.name">{{
@@ -19,7 +23,12 @@ import UserIcon from '/@/components/UI/UserIcon.vue'
 import { useUsersStore } from '/@/store/entities/users'
 import type { UserId } from '/@/types/entity-ids'
 
-defineProps<{ title: string; userIds: readonly UserId[] }>()
+defineProps<{
+  title: string
+  userIds: readonly UserId[]
+  loading?: boolean
+  loadFailed?: boolean
+}>()
 const { usersMap } = useUsersStore()
 </script>
 

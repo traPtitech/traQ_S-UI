@@ -2,6 +2,9 @@
   <div v-if="fetchingSearchResult" :class="$style.empty">
     <LoadingSpinner :class="$style.spinner" color="ui-secondary" />
   </div>
+  <div v-else-if="searchError" :class="$style.empty" role="alert">
+    {{ searchError }}
+  </div>
   <div v-else-if="searchResult.length > 0" :class="$style.container">
     <PopupSelector
       v-model="currentSortKey"
@@ -45,11 +48,13 @@
       </div>
     </div>
   </div>
-  <div v-else-if="queryEntered" :class="$style.empty">見つかりませんでした</div>
+  <div v-else-if="searchRequest" :class="$style.empty">
+    見つかりませんでした
+  </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import LoadingSpinner from '/@/components/UI/LoadingSpinner.vue'
@@ -72,46 +77,17 @@ const selectorItems = [
 ] satisfies PopupSelectorItem<SearchMessageSortKey>[]
 
 const {
-  executeSearchForCurrentPage,
   fetchingSearchResult,
+  searchError,
   searchResult,
   currentPage,
-  jumpToPage: changePage,
-  resetPaging,
+  jumpToPage,
   pageCount,
   currentSortKey,
-  query,
-  executed
+  searchRequest
 } = useSearchMessages()
 
-watch(
-  // クエリの変更時・ソートキーの変更時・現在のページの変更時に取得する
-  () => [query.value, currentSortKey.value, currentPage.value] as const,
-  ([query, key], [oldQuery, oldKey]) => {
-    // クエリの変更時・ソートキーの変更時はページングをリセット
-    if (query !== oldQuery || key !== oldKey) {
-      resetPaging()
-    }
-    executeSearchForCurrentPage(query)
-  }
-)
-
-onMounted(() => {
-  // 初回マウント時に取得する
-  if (!executed.value) {
-    executeSearchForCurrentPage(query.value)
-  }
-})
-onBeforeUnmount(() => {
-  // 検索クエリを空にして Enter を押したときにリセットされるようにする
-  if (query.value === '') {
-    resetPaging()
-    noRestore()
-  }
-})
-
 const resultListEle = ref<HTMLElement | null>(null)
-const queryEntered = computed(() => query.value.length > 0)
 
 const { openLink } = useOpenLink()
 const { closeCommandPalette } = useCommandPalette()
@@ -121,16 +97,10 @@ const openMessage = async (e: MouseEvent, messageId: MessageId) => {
   })
 }
 
-const jumpToPage = (page: number) => {
-  changePage(page)
-  if (resultListEle.value) {
-    resultListEle.value.scrollTop = 0
-  }
-}
-
-const { didRender, noRestore } = useKeepScrollPosition(
+const { didRender } = useKeepScrollPosition(
   resultListEle,
-  computed(() => searchResult.value.map(message => message.id))
+  computed(() => searchResult.value.map(message => message.id)),
+  searchRequest
 )
 </script>
 

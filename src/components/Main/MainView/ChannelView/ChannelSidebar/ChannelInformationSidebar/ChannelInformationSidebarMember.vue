@@ -1,8 +1,11 @@
 <template>
   <SidebarContentContainer title="メンバー">
     <EmptyState v-if="isForceNotification"> 強制通知チャンネル </EmptyState>
-    <EmptyState v-else-if="!subscribers">
+    <EmptyState v-else-if="!subscribers && loadFailed">
       メンバーの取得に失敗しました
+    </EmptyState>
+    <EmptyState v-else-if="!subscribers" role="status">
+      読み込み中…
     </EmptyState>
     <ChannelInformationSidebarMemberIcons
       v-else-if="subscribers.size > 0"
@@ -38,13 +41,13 @@ const props = withDefaults(
 const { channelsMap } = useChannelsStore()
 const { activeUsersMap } = useUsersStore()
 
-const subscribers = useChannelSubscribers(props)
+const { subscribers, loadFailed } = useChannelSubscribers(props)
 
 const isForceNotification = computed(
   () => channelsMap.value.get(props.channelId)?.force
 )
 const viewStates = computed(() =>
-  [...subscribers.value]
+  [...(subscribers.value ?? [])]
     .map(id => activeUsersMap.value.get(id))
     .filter(isDefined)
     .map(user => ({ ...user, inactive: !props.viewerIds.includes(user.id) }))

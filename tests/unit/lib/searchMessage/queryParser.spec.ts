@@ -20,6 +20,8 @@ const mockCurrentUserDmChannelId = 'current-user-dm-channel-id'
 const mockMyUserId = 'my-user-id'
 const mockMyDmChannelId = 'my-dm-channel-id'
 const mockMyUserName = 'myUserName'
+const threadId = '10000000-0000-4000-8000-000000000001'
+const channelUuid = '10000000-0000-4000-8000-000000000002'
 
 describe('parseQuery', () => {
   const TEST_CASES = [
@@ -369,15 +371,73 @@ describe('parseQuery', () => {
     test.each(TEST_CASES)(
       '$description',
       async ({ query, expectedNormalizedQuery, expectedQueryObject }) => {
-        const { normalizedQuery, queryObject } = await parseQuery(query)
-
-        expect(normalizedQuery).toBe(expectedNormalizedQuery)
-
-        Object.entries(expectedQueryObject).forEach(([key, value]) => {
-          expect(queryObject[key as keyof typeof queryObject]).toEqual(value)
+        expect(await parseQuery(query)).toMatchObject({
+          normalizedQuery: expectedNormalizedQuery,
+          queryObject: expectedQueryObject
         })
       }
     )
+
+    it.each([threadId, channelUuid])(
+      'uses an explicit UUID without looking up a channel path (%s)',
+      async id => {
+        const resolvePath = vi.fn()
+        const parse = createQueryParser({
+          ...store,
+          channelPathToId: resolvePath
+        })
+        const expected = `in:#${id} word`
+        for (const query of [`in:${id} word`, expected]) {
+          expect(await parse(query)).toMatchObject({
+            normalizedQuery: expected,
+            queryObject: { in: id, word: 'word' }
+          })
+        }
+        expect(resolvePath).not.toHaveBeenCalled()
+      }
+    )
+
+    it('keeps in:here scoped to the submitting view during another lookup', async () => {
+      const userLookup = Promise.withResolvers<string>()
+      let currentChannelId = threadId
+      const fromThread = createQueryParser({
+        ...store,
+        getCurrentChannelId: () => currentChannelId,
+        getCurrentChannelPathOrUserName: () => `#${currentChannelId}`,
+        userNameToId: () => userLookup.promise
+      })
+      const pending = fromThread(`in:here from:${mockUserName}`)
+      currentChannelId = channelUuid
+      userLookup.resolve(mockUserId)
+
+      const normalizedQuery = `in:#${threadId} from:${mockUserName}`
+      expect(await pending).toMatchObject({
+        normalizedQuery,
+        queryObject: { in: threadId }
+      })
+      expect(await parseQuery(normalizedQuery)).toMatchObject({
+        queryObject: { in: threadId }
+      })
+    })
+
+    it.each([undefined, ''])(
+      'does not build a search query for in:here when the current channel ID is "%s"',
+      async currentChannelId => {
+        const parse = createQueryParser({
+          ...store,
+          getCurrentChannelId: () => currentChannelId,
+          getCurrentChannelPathOrUserName: () => undefined
+        })
+        expect(await parse('in:here word')).toBeUndefined()
+      }
+    )
+
+    it('keeps a UUID-like word with only a hash out of the new ID syntax', async () => {
+      const query = `#${threadId} word`
+      expect(await parseQuery(query)).toMatchObject({
+        queryObject: { in: undefined, word: query }
+      })
+    })
   })
 
   describe('toSearchMessageParam', () => {
