@@ -5,9 +5,10 @@
         v-model="draftName"
         :current-name="thread.name"
         :is-editing="isEditing"
-        :is-saving="pendingAction !== null"
+        :is-saving="isSaving"
         :error-message="nameError"
-        :can-edit="canEdit"
+        :can-edit="hasEditPermission"
+        :disabled="!canEdit"
         @edit="startEditing"
         @cancel="cancelEditing"
         @save="saveName"
@@ -45,15 +46,18 @@
       title="参加BOT"
       :user-ids="botIds"
     />
-    <div v-if="canEdit" :class="$style.archive">
+    <div v-if="hasEditPermission" :class="$style.archive">
       <FormButton
         type="secondary"
         :label="thread.archived ? 'アーカイブ解除' : 'アーカイブ'"
-        :loading="pendingAction === 'archive'"
-        :disabled="pendingAction !== null || isEditing"
+        :loading="savingArchive"
+        :disabled="!canEdit || isSaving || isEditing"
         :class="$style.archiveButton"
         @click.prevent="toggleArchive"
       />
+      <p v-if="isParentArchived" :class="$style.error">
+        親チャンネルがアーカイブされているため、変更できません
+      </p>
       <p v-if="archiveError" role="alert" :class="$style.error">
         {{ archiveError }}
       </p>
@@ -62,11 +66,7 @@
 </template>
 
 <script lang="ts" setup>
-import type { PatchThreadRequest, UserPermission } from '@traptitech/traq'
-
 import { computed, ref } from 'vue'
-
-import { isAxiosError } from 'axios'
 
 import ChannelInformationSidebarEvents from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelInformationSidebar/ChannelInformationSidebarEvents.vue'
 import ChannelInformationSidebarPinned from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelInformationSidebar/ChannelInformationSidebarPinned.vue'
@@ -74,10 +74,12 @@ import ChannelInformationSidebarViewers from '/@/components/Main/MainView/Channe
 import useChannelBots from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelInformationSidebar/composables/useChannelBots'
 import SidebarContentContainer from '/@/components/Main/MainView/PrimaryViewSidebar/SidebarContentContainer.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
+import useThreadEdit, {
+  getThreadNameError,
+  threadArchiveError,
+  threadSaveUnknown
+} from '/@/composables/channels/useThreadEdit'
 import useChannelSubscribers from '/@/composables/subscription/useChannelSubscribers'
-import apis from '/@/lib/apis'
-import { useMeStore } from '/@/store/domain/me'
-import { useThreadsStore } from '/@/store/entities/threads'
 import { useUsersStore } from '/@/store/entities/users'
 import type { ChannelId, UserId } from '/@/types/entity-ids'
 
@@ -98,15 +100,9 @@ const isViewersDetailOpen = defineModel<boolean>('isViewersDetailOpen', {
   required: true
 })
 const emit = defineEmits<{ moveToPinned: []; moveToEvents: [] }>()
-const { threadsMap } = useThreadsStore()
 const { activeUsersMap } = useUsersStore()
-const { detail } = useMeStore()
-const thread = computed(() => threadsMap.value.get(props.channelId))
-// shortcut: SDKの権限列挙に未収録。EditThreadの追加後に列挙値へ置き換える。
-const canEdit = computed(
-  () =>
-    detail.value?.permissions.includes('edit_thread' as UserPermission) ?? false
-)
+const { thread, hasEditPermission, isParentArchived, canEdit, isSaving, save } =
+  useThreadEdit(() => props.channelId)
 const { subscribers, loading, loadFailed } = useChannelSubscribers(props)
 const memberIds = computed(() =>
   [...(subscribers.value ?? [])].filter(id => activeUsersMap.value.has(id))
@@ -114,51 +110,50 @@ const memberIds = computed(() =>
 const botIds = useChannelBots(props)
 const isEditing = ref(false)
 const draftName = ref('')
-const pendingAction = ref<'name' | 'archive' | null>(null)
+const savingArchive = ref(false)
 const nameError = ref<string | null>(null)
 const archiveError = ref<string | null>(null)
 
 const startEditing = () => {
-  if (!canEdit.value || pendingAction.value || !thread.value) return
+  if (!canEdit.value || isSaving.value || !thread.value) return
   draftName.value = thread.value.name
   nameError.value = null
   isEditing.value = true
 }
 const cancelEditing = () => {
-  if (pendingAction.value) return
+  if (isSaving.value) return
   isEditing.value = false
   nameError.value = null
   draftName.value = thread.value?.name ?? ''
 }
-const save = async (action: 'name' | 'archive', patch: PatchThreadRequest) => {
-  if (!canEdit.value || pendingAction.value || !thread.value) return
-  const id = props.channelId
-  pendingAction.value = action
+const saveName = async (name: string) => {
+  if (name.length === 0 || !canEdit.value || isSaving.value) return
+  if (name === thread.value?.name) {
+    cancelEditing()
+    return
+  }
   nameError.value = archiveError.value = null
   try {
-    await apis.editThread(id, patch)
-    if (action === 'name') isEditing.value = false
+    const result = await save({ name })
+    if (result === 'saved') isEditing.value = false
+    if (result === 'unknown') nameError.value = threadSaveUnknown
   } catch (error) {
-    const status = isAxiosError(error) ? error.response?.status : undefined
-    if (action === 'name') {
-      nameError.value =
-        status === 409
-          ? 'この名前はすでに使われています'
-          : '名前の保存に失敗しました。もう一度お試しください'
-    } else {
-      archiveError.value =
-        'アーカイブ状態の変更に失敗しました。もう一度お試しください'
-    }
-  } finally {
-    pendingAction.value = null
+    nameError.value = getThreadNameError(error)
   }
 }
-const saveName = (name: string) => {
-  if (name.length > 0) return save('name', { name })
-}
-const toggleArchive = () => {
-  if (!thread.value || isEditing.value) return
-  return save('archive', { archived: !thread.value.archived })
+const toggleArchive = async () => {
+  if (!thread.value || !canEdit.value || isSaving.value || isEditing.value)
+    return
+  archiveError.value = nameError.value = null
+  savingArchive.value = true
+  try {
+    const result = await save({ archived: !thread.value.archived })
+    if (result === 'unknown') archiveError.value = threadSaveUnknown
+  } catch {
+    archiveError.value = threadArchiveError
+  } finally {
+    savingArchive.value = false
+  }
 }
 </script>
 
