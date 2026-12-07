@@ -7,56 +7,151 @@
     <template #menu="{ close }">
       <ThreadHeaderToolsMenu
         :show-search="isSearchEnabled"
-        @click-item="close"
+        :has-edit-permission="hasEditPermission"
+        :is-parent-archived="isParentArchived"
+        :is-archived="thread?.archived"
+        :disable-edit="!canEdit || isSaving"
+        @open-notification="runMenuAction(close, openNotificationModal)"
+        @search="runMenuAction(close, openSearch)"
+        @copy-link="runMenuAction(close, copyLink, true)"
+        @rename="runMenuAction(close, openNameModal, true)"
+        @toggle-archive="runMenuAction(close, toggleArchive, true)"
+        @dismiss="close(true)"
       />
     </template>
   </PrimaryViewHeaderTools>
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from 'vue'
+import { ThreadSubscribeLevel } from '@traptitech/traq'
+
+import { computed } from 'vue'
 
 import PrimaryViewHeaderTools from '/@/components/Main/MainView/PrimaryViewHeader/PrimaryViewHeaderTools.vue'
+import useThreadEdit, {
+  threadArchiveError,
+  threadSaveUnknown
+} from '/@/composables/channels/useThreadEdit'
+import useThreadSubscriptionState, {
+  threadSubscriptionLevels
+} from '/@/composables/subscription/useThreadSubscriptionState'
+import useCopyText from '/@/composables/toast/useCopyText'
+import useChannelPath from '/@/composables/useChannelPath'
+import { embeddingOrigin } from '/@/lib/apis'
+import { useCommandPalette } from '/@/store/app/commandPalette'
+import { useModalStore } from '/@/store/ui/modal'
+import { useToastStore } from '/@/store/ui/toast'
+import type { ThreadChannelId } from '/@/types/entity-ids'
 
 import ThreadHeaderToolsMenu from './ThreadHeaderToolsMenu.vue'
 
+const props = defineProps<{ channelId: ThreadChannelId }>()
 const emit = defineEmits<{
   (e: 'clickMore'): void
 }>()
 
 const isSearchEnabled = window.traQConfig.enableSearch ?? false
 
-const notificationDescriptions = {
-  'notified-or-subscribed': 'チャンネルの通知設定を引き継ぐ',
-  'not-subscribed': 'なし',
-  subscribed: '未読管理',
-  notified: '通知あり'
+const { pushModal } = useModalStore()
+const { openCommandPalette } = useCommandPalette()
+const { copyText } = useCopyText()
+const { channelIdToLink } = useChannelPath()
+const { addErrorToast } = useToastStore()
+const {
+  thread,
+  hasEditPermission,
+  isParentArchived,
+  canEdit,
+  isSaving,
+  save: saveThread
+} = useThreadEdit(() => props.channelId)
+
+const runMenuAction = (
+  close: (restoreFocus?: boolean) => void,
+  action: () => void | Promise<void>,
+  restoreFocus = false
+) => {
+  close(restoreFocus)
+  void action()
 }
 
-// TODO: API 接続時に自動生成される型とスレッドの通知設定に置き換える
-const iconName = ref<keyof typeof notificationDescriptions>(
-  'notified-or-subscribed'
+const openNotificationModal = () => {
+  pushModal({
+    type: 'notification',
+    channelId: props.channelId,
+    isThread: true
+  })
+}
+
+const openSearch = () => {
+  openCommandPalette('search', {
+    initialInput: `in:#${props.channelId} `,
+    resetSearch: true
+  })
+}
+
+const copyLink = async () => {
+  const path = channelIdToLink(props.channelId)
+  if (!path) {
+    addErrorToast('スレッドリンクをコピーできませんでした')
+    return
+  }
+  await copyText(`${embeddingOrigin}${path}`, 'スレッドリンク')
+}
+
+const openNameModal = () => {
+  if (!canEdit.value || isSaving.value) return
+  pushModal({
+    type: 'thread-name',
+    channelId: props.channelId,
+    entryId: crypto.getRandomValues(new Uint32Array(4)).join('-')
+  })
+}
+
+const toggleArchive = async () => {
+  if (!thread.value || !canEdit.value || isSaving.value) return
+  try {
+    const result = await saveThread({ archived: !thread.value.archived })
+    if (result === 'unknown') addErrorToast(threadSaveUnknown)
+  } catch {
+    addErrorToast(threadArchiveError)
+  }
+}
+
+const { level, loadState, disabled, save } = useThreadSubscriptionState(
+  () => props.channelId
 )
-const notification = computed(() => ({
-  state: iconName.value,
-  iconName: iconName.value,
-  tooltip: notificationDescriptions[iconName.value]
-}))
+
+const notificationOptions = {
+  [ThreadSubscribeLevel.inherit]: {
+    iconName: 'notified-or-subscribed',
+    tooltip: '継承'
+  },
+  [ThreadSubscribeLevel.none]: { iconName: 'not-subscribed', tooltip: 'なし' },
+  [ThreadSubscribeLevel.subscribed]: {
+    iconName: 'subscribed',
+    tooltip: '未読管理'
+  },
+  [ThreadSubscribeLevel.notified]: { iconName: 'notified', tooltip: '通知あり' }
+}
+
+const notification = computed(() => {
+  const { iconName, tooltip } = notificationOptions[level.value]
+  return {
+    state: loadState.value === 'ready' ? iconName : undefined,
+    iconName,
+    tooltip:
+      loadState.value === 'loading'
+        ? '通知設定を読み込み中'
+        : loadState.value === 'error'
+          ? '通知設定を取得できませんでした'
+          : tooltip,
+    disabled: disabled.value
+  }
+})
 
 const changeNotification = () => {
-  switch (iconName.value) {
-    case 'notified-or-subscribed':
-      iconName.value = 'not-subscribed'
-      break
-    case 'not-subscribed':
-      iconName.value = 'subscribed'
-      break
-    case 'subscribed':
-      iconName.value = 'notified'
-      break
-    case 'notified':
-      iconName.value = 'notified-or-subscribed'
-      break
-  }
+  const next = threadSubscriptionLevels.indexOf(level.value) + 1
+  return save(threadSubscriptionLevels[next] ?? ThreadSubscribeLevel.inherit)
 }
 </script>

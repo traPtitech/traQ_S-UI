@@ -13,7 +13,10 @@
       </div>
     </template>
     <template v-if="!hideTools" #tools>
-      <ThreadHeaderTools @click-more="emit('clickMore')" />
+      <ThreadHeaderTools
+        :channel-id="channelId"
+        @click-more="emit('clickMore')"
+      />
     </template>
   </PrimaryViewHeader>
 </template>

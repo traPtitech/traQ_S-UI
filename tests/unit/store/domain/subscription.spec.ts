@@ -5,18 +5,27 @@ import { createPinia } from 'pinia'
 
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 
-const { fetchThreads, fetchDefaults, saveDefault, listeners } = vi.hoisted(
-  () => ({
-    fetchThreads: vi.fn(),
-    fetchDefaults: vi.fn(),
-    saveDefault: vi.fn(),
-    listeners: new Map<string, () => void>()
-  })
-)
+const {
+  fetchThread,
+  fetchThreads,
+  fetchDefaults,
+  saveThread,
+  saveDefault,
+  listeners
+} = vi.hoisted(() => ({
+  fetchThread: vi.fn(),
+  fetchThreads: vi.fn(),
+  fetchDefaults: vi.fn(),
+  saveThread: vi.fn(),
+  saveDefault: vi.fn(),
+  listeners: new Map<string, () => void>()
+}))
 
 vi.mock('/@/lib/apis', () => ({
   default: {
+    getMyThreadSubscription: fetchThread,
     getMyThreadSubscriptions: fetchThreads,
+    setMyThreadSubscription: saveThread,
     getMyThreadSubscriptionDefaults: fetchDefaults,
     setMyThreadSubscriptionDefault: saveDefault,
     getMyUnreadChannels: vi.fn().mockResolvedValue({ data: [] }),
@@ -57,18 +66,20 @@ const cases = [
   {
     fetch: fetchThreads,
     load: 'fetchThreadSubscriptions',
+    loadState: 'threadSubscriptionLoadState',
     get: 'getThreadSubscriptionLevel',
     event: 'THREAD_SUBSCRIBERS_CHANGED'
   },
   {
     fetch: fetchDefaults,
     load: 'fetchThreadSubscriptionDefaults',
+    loadState: 'threadSubscriptionDefaultLoadState',
     get: 'getThreadSubscriptionDefaultLevel',
     event: 'THREAD_DEFAULT_SUBSCRIBERS_CHANGED'
   }
 ] as const
 
-describe.each(cases)('$load', ({ fetch, load, get, event }) => {
+describe.each(cases)('$load', ({ fetch, load, loadState, get, event }) => {
   beforeEach(() => {
     vi.clearAllMocks()
     listeners.clear()
@@ -99,14 +110,11 @@ describe.each(cases)('$load', ({ fetch, load, get, event }) => {
     fetch.mockRejectedValueOnce(new Error('network'))
     const store = useSubscriptionStore(createPinia())
 
-    if (load === 'fetchThreadSubscriptions') {
-      await expect(store[load]()).rejects.toThrow('network')
-    } else {
-      await store[load]()
-      expect(store.threadSubscriptionDefaultLoadState.value).toBe('error')
-    }
+    await store[load]()
+    expect(store[loadState].value).toBe('error')
     await store[load]()
 
+    expect(store[loadState].value).toBe('ready')
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
@@ -200,6 +208,90 @@ describe('saveThreadSubscriptionDefaultLevel', () => {
     )
     await store.saveThreadSubscriptionDefaultLevel('parent', 1)
     expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(1)
+  })
+})
+
+describe('saveThreadSubscriptionLevel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    fetchThreads.mockResolvedValue({ data: [] })
+    saveThread.mockResolvedValue(undefined)
+    fetchThread.mockReset()
+  })
+
+  it('requires an initial fetch and keeps the saved level on request failure', async () => {
+    const store = useSubscriptionStore(createPinia())
+    await store.saveThreadSubscriptionLevel('thread', 1)
+    expect(saveThread).not.toHaveBeenCalled()
+
+    await store.fetchThreadSubscriptions()
+    await store.saveThreadSubscriptionLevel('thread', 0)
+    saveThread.mockRejectedValueOnce(new Error('network'))
+    await expect(
+      store.saveThreadSubscriptionLevel('thread', 1)
+    ).rejects.toThrow('network')
+    expect(store.getThreadSubscriptionLevel('thread')).toBe(0)
+    expect(store.savingThreadSubscriptions.value.has('thread')).toBe(false)
+  })
+
+  it('applies the saved level after a refresh that started before the write', async () => {
+    const store = useSubscriptionStore(createPinia())
+    await store.fetchThreadSubscriptions()
+    await store.saveThreadSubscriptionLevel('thread', 2)
+    const refresh = Promise.withResolvers<{
+      data: { channelId: string; level: number }[]
+    }>()
+    fetchThreads.mockReturnValueOnce(refresh.promise)
+    const refreshing = store.fetchThreadSubscriptions({ ignoreCache: true })
+    const saving = store.saveThreadSubscriptionLevel('thread', -1)
+    await store.saveThreadSubscriptionLevel('thread', 0)
+
+    expect(saveThread).toHaveBeenCalledExactlyOnceWith('thread', { level: 2 })
+    refresh.resolve({ data: [{ channelId: 'thread', level: 2 }] })
+    await Promise.all([refreshing, saving])
+    expect(saveThread).toHaveBeenCalledTimes(2)
+    expect(saveThread).toHaveBeenLastCalledWith('thread', { level: -1 })
+    expect(store.getThreadSubscriptionLevel('thread')).toBe(-1)
+  })
+
+  it('updates only the fetched thread and checks for unchanged saves after the read', async () => {
+    fetchThreads.mockResolvedValueOnce({
+      data: [
+        { channelId: 'thread', level: 0 },
+        { channelId: 'other', level: 2 }
+      ]
+    })
+    const store = useSubscriptionStore(createPinia())
+    await store.fetchThreadSubscriptions()
+    const result = Promise.withResolvers<{ data: { level: number } }>()
+    fetchThread.mockReturnValueOnce(result.promise)
+    const refreshing = store.fetchThreadSubscription('thread')
+    const saving = store.saveThreadSubscriptionLevel('thread', 0)
+    result.resolve({ data: { level: 1 } })
+    await Promise.all([refreshing, saving])
+
+    expect(saveThread).toHaveBeenCalledExactlyOnceWith('thread', { level: 0 })
+    expect(store.getThreadSubscriptionLevel('other')).toBe(2)
+
+    fetchThread.mockResolvedValueOnce({ data: { level: -1 } })
+    await store.fetchThreadSubscription('thread')
+    expect(store.threadSubscriptionMap.value.has('thread')).toBe(false)
+    await store.saveThreadSubscriptionLevel('thread', -1)
+    expect(saveThread).toHaveBeenCalledOnce()
+  })
+
+  it('allows editing a known thread even when the full settings fetch failed', async () => {
+    fetchThreads.mockRejectedValueOnce(new Error('network'))
+    const store = useSubscriptionStore(createPinia())
+    await store.fetchThreadSubscriptions()
+
+    fetchThread.mockResolvedValueOnce({ data: { level: -1 } })
+    await store.fetchThreadSubscription('thread')
+    expect(store.threadSubscriptionLoadState.value).toBe('error')
+    expect(store.isThreadSubscriptionLoaded('other')).toBe(false)
+    await store.saveThreadSubscriptionLevel('thread', 1)
+    await store.saveThreadSubscriptionLevel('other', 1)
+    expect(saveThread).toHaveBeenCalledExactlyOnceWith('thread', { level: 1 })
   })
 })
 
