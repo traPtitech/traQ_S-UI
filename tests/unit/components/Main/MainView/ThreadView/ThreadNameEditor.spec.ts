@@ -83,7 +83,9 @@ describe('ThreadNameEditor', () => {
   it('emits cancel without saving or clearing input and restores focus when the parent closes', async () => {
     const wrapper = mountEditor()
     await wrapper.setProps({ isEditing: true })
-    await wrapper.get('button').trigger('click')
+    const cancel = wrapper.get('button[data-type="tertiary"]')
+    expect(cancel.text()).toBe('キャンセル')
+    await cancel.trigger('click')
     expect(wrapper.emitted('cancel')).toEqual([[]])
     expect(wrapper.emitted('save')).toBeUndefined()
     expect(wrapper.get('textarea').element.value).toBe('編集中の名前')
