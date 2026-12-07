@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
 import ThreadSidebarContent from '/@/components/Main/MainView/ThreadView/ThreadSidebar/ThreadSidebarContent.vue'
+import ThreadSidebarUsers from '/@/components/Main/MainView/ThreadView/ThreadSidebar/ThreadSidebarUsers.vue'
 import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
 import type { WebSocketEvent } from '/@/lib/websocket/events'
@@ -21,7 +22,7 @@ vi.mock('/@/store/entities/users', () => ({
   })
 }))
 vi.mock('/@/composables/subscription/useChannelSubscribers', () => ({
-  default: () => ref(new Set())
+  default: () => ({ subscribers, loading, loadFailed })
 }))
 vi.mock(
   '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelInformationSidebar/composables/useChannelBots',
@@ -29,6 +30,9 @@ vi.mock(
 )
 
 const detail = ref({ permissions: ['edit_thread'] })
+const subscribers = ref<Set<string> | undefined>()
+const loading = ref(false)
+const loadFailed = ref(false)
 const firstId = '10000000-0000-4000-8000-000000000001'
 const secondId = '10000000-0000-4000-8000-000000000002'
 const thread = (id = firstId, name = '元の名前') => ({
@@ -50,6 +54,8 @@ const response = {
 }
 
 beforeEach(() => {
+  subscribers.value = new Set()
+  loading.value = loadFailed.value = false
   setActivePinia(createPinia())
   useThreadsStore().threadsMap.value.clear()
   useThreadsStore().setThread(thread())
@@ -150,6 +156,24 @@ test('cancels without a request and keeps the draft after a failed save', async 
   expect(useThreadsStore().threadsMap.value.get(firstId)?.name).toBe(
     '再試行する名前'
   )
+})
+
+test('distinguishes an initial error from a failed refresh with cached members', async () => {
+  subscribers.value = undefined
+  loading.value = true
+  const wrapper = mountSidebar()
+  const members = wrapper.getComponent(ThreadSidebarUsers)
+  expect(members.props('loading')).toBe(true)
+
+  loading.value = false
+  loadFailed.value = true
+  await flushPromises()
+  expect(members.props('loadFailed')).toBe(true)
+
+  subscribers.value = new Set()
+  await flushPromises()
+  expect(members.props('loadFailed')).toBe(false)
+  expect(members.props('userIds')).toEqual([])
 })
 
 test('disables duplicate submissions and serializes name/archive actions', async () => {

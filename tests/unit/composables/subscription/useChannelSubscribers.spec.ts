@@ -1,0 +1,125 @@
+import { reactive } from 'vue'
+
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import type { AxiosResponse } from 'axios'
+import { AxiosHeaders } from 'axios'
+import { createPinia, setActivePinia } from 'pinia'
+
+import useChannelSubscribers from '/@/composables/subscription/useChannelSubscribers'
+import apis from '/@/lib/apis'
+import { useChannelsStore } from '/@/store/entities/channels'
+import { useThreadsStore } from '/@/store/entities/threads'
+
+vi.mock('/@/lib/apis', () => ({
+  default: {
+    getChannelSubscribers: vi.fn(),
+    getChannel: vi.fn(),
+    getChannels: vi.fn(),
+    getUserDMChannel: vi.fn()
+  }
+}))
+vi.mock('/@/lib/websocket', async () => {
+  const { default: mitt } = await import('mitt')
+  return { wsListener: mitt() }
+})
+
+const parentId = 'parent'
+const threadId = 'thread'
+const channel = {
+  id: parentId,
+  name: 'parent',
+  parentId: null,
+  parentMessageId: null,
+  archived: false,
+  force: false,
+  topic: '',
+  children: []
+}
+
+const getSubscribers = vi.mocked(apis.getChannelSubscribers)
+const response = (userIds: string[]): AxiosResponse<string[]> => ({
+  data: userIds,
+  status: 200,
+  statusText: 'OK',
+  headers: {},
+  config: { headers: new AxiosHeaders() }
+})
+
+const setForced = (force: boolean) => {
+  useChannelsStore().channelsMap.value.set(parentId, { ...channel, force })
+}
+
+const mountSubscribers = (channelId = parentId) => {
+  const props = reactive({ channelId })
+  let state!: ReturnType<typeof useChannelSubscribers>
+  mount({
+    setup() {
+      state = useChannelSubscribers(props)
+      return () => null
+    }
+  })
+  return state
+}
+
+enableAutoUnmount(afterEach)
+
+beforeEach(() => {
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  useChannelsStore(pinia)
+  useThreadsStore(pinia)
+  getSubscribers.mockReset()
+})
+
+it('loads subscribers when forced notifications are disabled in the same channel', async () => {
+  setForced(true)
+  const { subscribers, reload, loadFailed } = mountSubscribers()
+  await reload()
+  expect(getSubscribers).not.toHaveBeenCalled()
+
+  getSubscribers.mockResolvedValueOnce(response(['member']))
+  setForced(false)
+  await flushPromises()
+  expect(getSubscribers).toHaveBeenCalledExactlyOnceWith(parentId)
+  expect(subscribers.value).toEqual(new Set(['member']))
+  expect(loadFailed.value).toBe(false)
+})
+
+it('discards a request from before forced notifications were enabled', async () => {
+  setForced(false)
+  const old = Promise.withResolvers<AxiosResponse<string[]>>()
+  getSubscribers.mockReturnValueOnce(old.promise)
+  const { subscribers, loading } = mountSubscribers()
+
+  setForced(true)
+  await flushPromises()
+  expect(loading.value).toBe(false)
+  getSubscribers.mockResolvedValueOnce(response(['new']))
+  setForced(false)
+  await flushPromises()
+  old.resolve(response(['old']))
+  await flushPromises()
+
+  expect(getSubscribers).toHaveBeenCalledTimes(2)
+  expect(subscribers.value).toEqual(new Set(['new']))
+})
+
+it('still reloads thread subscribers when the parent becomes forced', async () => {
+  setForced(false)
+  useThreadsStore().setThread({
+    ...channel,
+    id: threadId,
+    parentId,
+    parentMessageId: 'message'
+  })
+  getSubscribers
+    .mockResolvedValueOnce(response([]))
+    .mockResolvedValueOnce(response(['inherited']))
+  const { subscribers } = mountSubscribers(threadId)
+  await flushPromises()
+
+  setForced(true)
+  await flushPromises()
+  expect(getSubscribers.mock.calls).toEqual([[threadId], [threadId]])
+  expect(subscribers.value).toEqual(new Set(['inherited']))
+})
