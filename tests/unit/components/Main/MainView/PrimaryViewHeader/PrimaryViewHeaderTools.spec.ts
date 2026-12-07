@@ -44,7 +44,8 @@ vi.mock('/@/composables/toast/useCopyText', () => ({
 }))
 vi.mock('/@/composables/useChannelPath', () => ({
   default: () => ({
-    channelIdToLink: (id: string) => `/channels/parent/${id}`
+    channelIdToPathString: (_id: string, hashed = false) =>
+      `${hashed ? '#' : ''}parent/議題 [補足]\\共有\n*決定*`
   })
 }))
 vi.mock('/@/composables/channels/useThreadEdit', async () => {
@@ -265,7 +266,7 @@ describe('ThreadHeaderTools integration', () => {
     })
     await select('スレッドリンクをコピー')
     expect(copyText).toHaveBeenCalledWith(
-      `https://example.com/channels/parent/${threadId}`,
+      String.raw`[#parent/議題 \[補足\]\\共有 \*決定\*](https://example.com/channels/${threadId})`,
       'スレッドリンク'
     )
     await select('名前を変更')
