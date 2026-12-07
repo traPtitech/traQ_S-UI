@@ -38,12 +38,16 @@ import SearchResult from './SearchResult.vue'
 import SearchSuggestion from './SearchSuggestion.vue'
 
 const { isMobile } = useResponsive()
-const { presentation, query, closeCommandPalette } = useCommandPalette()
+const { presentation, submissionStatus, closeCommandPalette } =
+  useCommandPalette()
 
 type SupplementalViewType = 'search-result' | 'search-suggestion' | undefined
 
 const supplementalViewType = computed((): SupplementalViewType => {
-  if (presentation.value?.mode === 'search' && query.value.length > 0) {
+  if (
+    presentation.value?.mode === 'search' &&
+    submissionStatus.value !== 'idle'
+  ) {
     return 'search-result'
   }
   if (presentation.value?.mode === 'search') {

@@ -5,10 +5,7 @@ import type { Ref } from 'vue'
 import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
 import { channelIdToPathString } from '/@/lib/channel'
 import type { StoreForParser } from '/@/lib/searchMessage/parserBase'
-import {
-  createQueryParser,
-  toSearchMessageParam
-} from '/@/lib/searchMessage/queryParser'
+import { createQueryParser } from '/@/lib/searchMessage/queryParser'
 import { useMeStore } from '/@/store/domain/me'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
@@ -74,7 +71,8 @@ const getStoreForParser = ({
 
   const getCurrentChannelId = () => {
     return primaryView.value.type === 'channel' ||
-      primaryView.value.type === 'dm'
+      primaryView.value.type === 'dm' ||
+      primaryView.value.type === 'thread'
       ? primaryView.value.channelId
       : undefined
   }
@@ -90,6 +88,9 @@ const getStoreForParser = ({
   const getCurrentChannelPathOrUserName = () => {
     const channelId = getCurrentChannelId()
     if (!channelId) return undefined
+    if (primaryView.value.type === 'thread') {
+      return `#${channelId}`
+    }
 
     const path = channelIdToPath(channelId)
     if (path) return `#${path}`
@@ -107,7 +108,7 @@ const getStoreForParser = ({
     return userIdToDmChannelId(myUserId)
   }
 
-  const channelPathToId = (path: string): ChannelId | undefined =>
+  const channelPathToId = (path: string) =>
     setFallbackForNullishOrOnError(undefined).exec(() =>
       channelPathStringToId(path)
     )
@@ -147,7 +148,7 @@ const useQueryParser = () => {
     })
   )
 
-  return { parseQuery, toSearchMessageParam }
+  return { parseQuery }
 }
 
 export default useQueryParser
