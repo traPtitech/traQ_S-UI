@@ -38,6 +38,7 @@ import useThreadSubscriptionState, {
 import useCopyText from '/@/composables/toast/useCopyText'
 import useChannelPath from '/@/composables/useChannelPath'
 import { embeddingOrigin } from '/@/lib/apis'
+import { constructChannelPath } from '/@/router'
 import { useCommandPalette } from '/@/store/app/commandPalette'
 import { useModalStore } from '/@/store/ui/modal'
 import { useToastStore } from '/@/store/ui/toast'
@@ -55,7 +56,7 @@ const isSearchEnabled = window.traQConfig.enableSearch ?? false
 const { pushModal } = useModalStore()
 const { openCommandPalette } = useCommandPalette()
 const { copyText } = useCopyText()
-const { channelIdToLink } = useChannelPath()
+const { channelIdToPathString } = useChannelPath()
 const { addErrorToast } = useToastStore()
 const {
   thread,
@@ -91,12 +92,16 @@ const openSearch = () => {
 }
 
 const copyLink = async () => {
-  const path = channelIdToLink(props.channelId)
-  if (!path) {
+  const displayPath = channelIdToPathString(props.channelId, true)
+  if (!displayPath) {
     addErrorToast('スレッドリンクをコピーできませんでした')
     return
   }
-  await copyText(`${embeddingOrigin}${path}`, 'スレッドリンク')
+  const label = displayPath
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\\[\]*_`~$<>&|]/g, '\\$&')
+  const url = `${embeddingOrigin}${constructChannelPath(props.channelId)}`
+  await copyText(`[${label}](${url})`, 'スレッドリンク')
 }
 
 const openNameModal = () => {
