@@ -1,8 +1,15 @@
 <template>
   <div :class="$style.container">
-    <UserIcon :user-id="userId" />
+    <UserIcon :user-id="userId" lazy />
     <span :class="$style.name">{{ name }}</span>
-    <AToggle v-model="value" />
+    <AToggle
+      v-model="value"
+      :class="$style.toggle"
+      :disabled="disabled"
+      :aria-label="`${name}の通知設定`"
+      :tabindex="disabled ? -1 : 0"
+      @keydown.space.prevent="value = !value"
+    />
   </div>
 </template>
 
@@ -17,6 +24,7 @@ import type { UserId } from '/@/types/entity-ids'
 const props = defineProps<{
   userId: UserId
   subscribed: boolean
+  disabled: boolean
 }>()
 
 const emit = defineEmits<{
@@ -27,8 +35,8 @@ const { usersMap } = useUsersStore()
 
 const value = computed({
   get: () => props.subscribed,
-  set: _v => {
-    emit('changeNotification', props.userId, !props.subscribed)
+  set: subscribed => {
+    if (!props.disabled) emit('changeNotification', props.userId, subscribed)
   }
 })
 const name = computed(() => usersMap.value.get(props.userId)?.name ?? '')
@@ -48,5 +56,9 @@ const name = computed(() => usersMap.value.get(props.userId)?.name ?? '')
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.toggle:focus-visible {
+  outline: 2px solid $theme-accent-focus-default;
+  outline-offset: 2px;
 }
 </style>

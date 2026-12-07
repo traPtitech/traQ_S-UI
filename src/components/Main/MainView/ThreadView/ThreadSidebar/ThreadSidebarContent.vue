@@ -34,7 +34,12 @@
       @keydown.enter.prevent="emit('moveToEvents')"
       @keydown.space.prevent="emit('moveToEvents')"
     />
-    <ThreadSidebarUsers title="メンバー" :user-ids="memberIds" />
+    <ThreadSidebarUsers
+      title="メンバー"
+      :user-ids="memberIds"
+      :loading="!subscribers && loading"
+      :load-failed="!subscribers && loadFailed"
+    />
     <ThreadSidebarUsers
       v-if="botIds?.length"
       title="参加BOT"
@@ -102,9 +107,9 @@ const canEdit = computed(
   () =>
     detail.value?.permissions.includes('edit_thread' as UserPermission) ?? false
 )
-const subscribers = useChannelSubscribers(props)
+const { subscribers, loading, loadFailed } = useChannelSubscribers(props)
 const memberIds = computed(() =>
-  [...subscribers.value].filter(id => activeUsersMap.value.has(id))
+  [...(subscribers.value ?? [])].filter(id => activeUsersMap.value.has(id))
 )
 const botIds = useChannelBots(props)
 const isEditing = ref(false)
