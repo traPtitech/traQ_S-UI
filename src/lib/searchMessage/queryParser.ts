@@ -1,5 +1,6 @@
 // APIに投げる検索クエリに対する実装
 import type apis from '/@/lib/apis'
+import { isUUID } from '/@/lib/basic/uuid'
 import type {
   ChannelId,
   MessageId,
@@ -13,9 +14,9 @@ import type {
   FilterParser,
   StoreForParser
 } from './parserBase'
-import { MeToken } from './parserBase'
 import {
   HereToken,
+  MeToken,
   channelOrDmChannelParser,
   dateParser,
   makePrefixedFilterExtractor,
@@ -144,6 +145,12 @@ const parser = async (
         : undefined
     }
     case 'in': {
+      if (extracted.prefix === 'in:') {
+        const id = extracted.body.startsWith('#')
+          ? extracted.body.slice(1)
+          : extracted.body
+        if (isUUID(id)) return { type, raw: `in:#${id}`, value: id }
+      }
       const result = await channelOrDmChannelParser(store, extracted)
       return result
         ? { type, raw: rawQuery(extracted), value: result }
@@ -291,18 +298,28 @@ export const createQueryParser = (store: StoreForParser) => {
 
   return async (
     query: string
-  ): Promise<{
-    normalizedQuery: string
-    queryObject: SearchMessageQueryObject
-  }> => {
+  ): Promise<
+    | {
+        normalizedQuery: string
+        queryObject: SearchMessageQueryObject
+      }
+    | undefined
+  > => {
+    const currentChannelId = store.getCurrentChannelId()
+    const currentChannelPathOrUserName = store.getCurrentChannelPathOrUserName()
     const parseds = await Promise.all(
       splitQueryForFilters(query).map(({ text, hasQuotedText }) =>
         hasQuotedText ? text : parseQueryFragmentToFilter(text)
       )
     )
 
-    const currentChannelPathOrUserName = store.getCurrentChannelPathOrUserName()
-    const currentChannelId = store.getCurrentChannelId()
+    if (
+      !currentChannelId &&
+      parseds.some(f => typeof f !== 'string' && f.value === HereToken)
+    ) {
+      return undefined
+    }
+
     const myDmChannelId = store.getMyDmChannelId()
     const myUserName = store.getMyUserName()
     const myUserId = store.getMyUserId()
@@ -340,7 +357,9 @@ const parsedFilterToNormalizedString = (
   if (typeof f === 'string') return f
 
   if (f.type === 'in') {
-    if (f.value === HereToken) return `in:${currentChannelPathOrUserName}`
+    if (f.value === HereToken && currentChannelPathOrUserName) {
+      return `in:${currentChannelPathOrUserName}`
+    }
     if (f.value === MeToken) return `in:@${myUserName}`
   }
 

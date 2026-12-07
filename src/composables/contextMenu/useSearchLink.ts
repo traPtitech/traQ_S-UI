@@ -6,14 +6,15 @@ import { useCommandPalette } from '/@/store/app/commandPalette'
 import type { MessageId } from '/@/types/entity-ids'
 
 const useSearchLink = (messageId: Ref<MessageId>) => {
-  const { currentInput, settleQuery, resetPaging, openCommandPalette } =
-    useCommandPalette()
-  const searchLink = async () => {
+  const { submitSearch, openCommandPalette } = useCommandPalette()
+  const searchLink = () => {
     const link = `citation:${embeddingOrigin}${constructMessagesPath(messageId.value)}`
-    resetPaging()
-    currentInput.value = link
-    await settleQuery()
-    openCommandPalette('search', { focusTarget: 'palette' })
+    openCommandPalette('search', {
+      initialInput: link,
+      focusTarget: 'palette',
+      resetSearch: true
+    })
+    return submitSearch()
   }
   return { searchLink }
 }

@@ -1,14 +1,24 @@
 import type { Message } from '@traptitech/traq'
 
 import type { DeepReadonly, Ref } from 'vue'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
-import useQueryParser from '/@/composables/searchMessage/useQueryParser'
+import { isAxiosError } from 'axios'
+
 import apis from '/@/lib/apis'
 import { compareDateString } from '/@/lib/basic/date'
-import type { SearchMessageSortKey } from '/@/lib/searchMessage/queryParser'
+import {
+  type SearchMessageSortKey,
+  toSearchMessageParam
+} from '/@/lib/searchMessage/queryParser'
 import { useCommandPalette } from '/@/store/app/commandPalette'
 import { useMessagesStore } from '/@/store/entities/messages'
+
+const noCurrentChannelError =
+  'in:here はチャンネルやスレッドを開いた状態で使用してください'
+const searchTargetError =
+  '検索対象のチャンネルまたはスレッドが存在しないか、閲覧できません'
+const searchRequestError = '検索に失敗しました。もう一度やり直してください'
 
 const useSortMessages = (
   messages: Ref<DeepReadonly<Message[]>>,
@@ -37,112 +47,96 @@ const useSortMessages = (
   return { sortedMessages }
 }
 
-const usePaging = (
-  itemsPerPage: number,
-  currentPage: Ref<number>,
-  totalCount: Ref<number>
-) => {
-  /** 現在のオフセット */
-  const currentOffset = computed(() => currentPage.value * itemsPerPage)
-
-  /** 「n件目 - m件目 まで表示」に使う値、1-indexed*/
-  const showingRange = computed(() => [
-    currentOffset.value + 1,
-    currentOffset.value + 1 + itemsPerPage
-  ])
-
-  const pageCount = computed(() => Math.ceil(totalCount.value / itemsPerPage))
-
-  const jumpToPage = (page: number) => {
-    if (totalCount.value <= 0) {
-      return
-    }
-    currentPage.value = Math.max(0, Math.min(page, pageCount.value - 1))
-  }
-
-  return {
-    currentOffset,
-    showingRange,
-    pageCount,
-    jumpToPage
-  }
-}
-
 const useSearchMessages = () => {
   const limit = 20
-  const { parseQuery, toSearchMessageParam } = useQueryParser()
-  const { query, searchState, setSearchResult, resetPaging, addSearchHistory } =
-    useCommandPalette()
+  const {
+    searchRequest,
+    submissionStatus,
+    searchState,
+    setSearchResult,
+    setSearchPage,
+    setSearchSort
+  } = useCommandPalette()
   const { extendMessagesMap } = useMessagesStore()
 
   const currentSortKey = computed({
     get: () => searchState.value.currentSortKey,
-    set: sortKey => {
-      searchState.value.currentSortKey = sortKey
-    }
+    set: setSearchSort
   })
-  const currentPage = computed({
-    get: () => searchState.value.currentPage,
-    set: page => {
-      searchState.value.currentPage = page
-    }
-  })
-
-  // TODO: リファクタ
-  const executed = computed(() => searchState.value.executed)
+  const currentPage = computed(() => searchState.value.currentPage)
   const searchResult = computed(() => searchState.value.searchResult)
-  const totalCount = computed(() => searchState.value.totalCount)
-
   const { sortedMessages } = useSortMessages(searchResult, currentSortKey)
-
-  const { currentOffset, pageCount, showingRange, jumpToPage } = usePaging(
-    limit,
-    currentPage,
-    totalCount
+  const pageCount = computed(() =>
+    Math.ceil(searchState.value.totalCount / limit)
   )
-
-  const fetchingSearchResult = ref(false)
-
-  const fetchAndRenderMessagesOnCurrentPageBySearch = async (query: string) => {
-    if (query === '') {
-      resetPaging()
-      return
-    }
-
-    fetchingSearchResult.value = true
-    const { normalizedQuery, queryObject } = await parseQuery(query)
-    addSearchHistory(normalizedQuery)
-
-    const option = {
-      limit,
-      offset: currentOffset.value,
-      sort: currentSortKey.value
-    }
-    const {
-      data: { hits, totalHits }
-    } = await apis.searchMessages(...toSearchMessageParam(queryObject, option))
-    extendMessagesMap(hits)
-    fetchingSearchResult.value = false
-
-    setSearchResult(true, hits, totalHits)
+  const jumpToPage = (page: number) => {
+    if (pageCount.value)
+      setSearchPage(Math.max(0, Math.min(page, pageCount.value - 1)))
   }
 
-  return {
-    resetPaging,
+  const fetching = ref(false)
+  const apiError = ref<string>()
+  let active = true
+  onScopeDispose(() => {
+    active = false
+  })
 
-    query,
+  watch(
+    searchRequest,
+    async request => {
+      apiError.value = undefined
+      fetching.value = !!request && !searchState.value.executed
+      if (!request || !fetching.value) return
+
+      const isCurrent = () => active && request === searchRequest.value
+      try {
+        const {
+          data: { hits, totalHits }
+        } = await apis.searchMessages(
+          ...toSearchMessageParam(request.query, {
+            limit,
+            offset: request.page * limit,
+            sort: request.sort
+          })
+        )
+        if (isCurrent() && setSearchResult(request, hits, totalHits)) {
+          extendMessagesMap(hits)
+        }
+      } catch (error) {
+        if (!isCurrent()) return
+        apiError.value =
+          request.query.in &&
+          isAxiosError(error) &&
+          error.response?.status === 403
+            ? searchTargetError
+            : searchRequestError
+      } finally {
+        if (isCurrent()) fetching.value = false
+      }
+    },
+    { immediate: true }
+  )
+
+  const fetchingSearchResult = computed(
+    () => submissionStatus.value === 'parsing' || fetching.value
+  )
+  const searchError = computed(() => {
+    if (submissionStatus.value === 'no-current-channel') {
+      return noCurrentChannelError
+    }
+    if (submissionStatus.value === 'error') return searchRequestError
+    return apiError.value
+  })
+
+  return {
+    searchRequest,
     currentPage,
-    totalCount,
     currentSortKey,
     searchResult: sortedMessages,
-    executed,
-
     pageCount,
-    showingRange,
     jumpToPage,
-
     fetchingSearchResult,
-    executeSearchForCurrentPage: fetchAndRenderMessagesOnCurrentPageBySearch
+    searchError
   }
 }
 
