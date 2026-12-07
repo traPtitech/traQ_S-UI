@@ -14,6 +14,7 @@ import {
   mockThreadUnreadChannels,
   mockThreads
 } from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadList.fixtures'
+import UnreadBadge from '/@/components/UI/UnreadBadge.vue'
 import type { WebSocketEvent } from '/@/lib/websocket/events'
 import { useChannelThreadListsStore } from '/@/store/entities/channelThreadLists'
 
@@ -205,9 +206,8 @@ test('shows cached excerpts and fetches missing ones when their cards become vis
   if (!unread) throw new Error('Missing unread fixture')
   unreadChannelsMap.value.set(unread.channelId, unread)
   await flushPromises()
-  expect(card(cachedThread.id).get('h3 + div').text()).toBe(
-    String(unread.count)
-  )
+  const badge = card(cachedThread.id).getComponent(UnreadBadge)
+  expect(badge.text()).toBe(String(unread.count))
 
   await enterViewport(cachedThread.id)
   expect(fetchMessage).not.toHaveBeenCalled()
