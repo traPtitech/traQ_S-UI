@@ -168,7 +168,7 @@ watch(
 }
 
 .scroll {
-  overflow-y: scroll;
+  overflow-y: auto;
   max-height: 32px * 4.5;
 }
 

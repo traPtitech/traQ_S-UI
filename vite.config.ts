@@ -118,6 +118,7 @@ export default defineConfig(({ mode }) =>
         includeAssets: ['fonts/*.woff2'],
         injectManifest: {
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          globIgnores: ['**/node_modules/**/*', 'config.js'],
           globPatterns: [
             '**/*.{js,css,html,wasm}' /* default */,
             '**/assets/**/*.svg'
