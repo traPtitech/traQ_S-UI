@@ -80,8 +80,6 @@ export const useTraqInputAdapter = (
     if (
       !editor?.isEditable ||
       !event.clipboardData ||
-      !(event.target instanceof Node) ||
-      !editor.view.dom.contains(event.target) ||
       !(editor.state.selection instanceof AllSelection)
     ) {
       return
