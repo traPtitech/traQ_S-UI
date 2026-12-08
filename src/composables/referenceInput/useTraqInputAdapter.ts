@@ -1,6 +1,10 @@
 import { shallowRef } from 'vue'
 
-import type { ReferenceInputAdapter as EditorAdapter } from '@traq-flavored-markdown/vue-editor'
+import { AllSelection } from '@tiptap/pm/state'
+import type {
+  ReferenceInputAdapter as EditorAdapter,
+  SuggestionContext
+} from '@traq-flavored-markdown/vue-editor'
 
 import type {
   ReferenceInputAdapter,
@@ -18,6 +22,8 @@ export const useTraqInputAdapter = (
   mode: InputMode
 ) => {
   const suggestions = shallowRef<ReferenceSuggestions>()
+  let getEditor: SuggestionContext<Reference>['editor'] | undefined
+
   const adapter: EditorAdapter<Reference> = {
     markdown: host.markdown,
     label: host.label,
@@ -32,6 +38,7 @@ export const useTraqInputAdapter = (
       ...(mode === 'message' ? { fromText: host.clipboard.fromText } : {})
     },
     suggestions: context => {
+      getEditor = context.editor
       const current = host.suggestions({
         editor: context.editor,
         mode: () => mode,
@@ -66,5 +73,26 @@ export const useTraqInputAdapter = (
       }
     }
   }
-  return { adapter, suggestions }
+
+  const normalizePasteSelection = (event: ClipboardEvent) => {
+    const editor = getEditor?.()
+
+    if (
+      !editor?.isEditable ||
+      !event.clipboardData ||
+      !(event.target instanceof Node) ||
+      !editor.view.dom.contains(event.target) ||
+      !(editor.state.selection instanceof AllSelection)
+    ) {
+      return
+    }
+
+    // vue-editor 0.4.0 expects the paste range to be inside the input paragraph.
+    editor.commands.setTextSelection({
+      from: 1,
+      to: editor.state.doc.content.size - 1
+    })
+  }
+
+  return { adapter, suggestions, normalizePasteSelection }
 }
