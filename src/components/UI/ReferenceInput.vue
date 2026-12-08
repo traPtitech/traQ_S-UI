@@ -14,7 +14,6 @@
     :document-key="documentKey"
     :test-id="testId"
     :class="$style.theme"
-    @paste.capture="normalizePasteSelection"
     @keydown="emit('keydown', $event)"
     @keyup="emit('keyup', $event)"
     @before-input="emit('beforeInput', $event)"
@@ -48,6 +47,8 @@
 </template>
 <script setup lang="ts">
 import { computed, proxyRefs, ref } from 'vue'
+
+import { useEventListener } from '@vueuse/core'
 
 import {
   ReferenceInput as GenericReferenceInput,
@@ -94,6 +95,10 @@ const { adapter, suggestions, normalizePasteSelection } = useTraqInputAdapter(
 )
 const keyboardRecentlyUsed = useRecentKeyboardInput()
 const input = ref<ReferenceInputHandle>()
+const element = computed(() => input.value?.element)
+
+useEventListener(element, 'paste', normalizePasteSelection, { capture: true })
+
 defineExpose(
   proxyRefs({
     focus: (position?: 'end') => input.value?.focus(position),
@@ -102,7 +107,7 @@ defineExpose(
     insertLineBreak: (
       ...args: Parameters<ReferenceInputHandle['insertLineBreak']>
     ) => input.value?.insertLineBreak(...args),
-    element: computed(() => input.value?.element)
+    element
   }) satisfies ReferenceInputHandle
 )
 </script>
