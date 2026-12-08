@@ -1,11 +1,11 @@
 import {
   arrayLimits,
   contractValues
-} from '@traq-flavored-markdown/traq-plugin/nodes'
+} from '@traq-flavored-markdown/plugin-traq/nodes'
 import type {
   StampAnimation,
   StampSize
-} from '@traq-flavored-markdown/traq-plugin/nodes'
+} from '@traq-flavored-markdown/plugin-traq/nodes'
 
 export type AnimeEffect = StampAnimation
 export type SizeEffect = Exclude<StampSize, 'none'>

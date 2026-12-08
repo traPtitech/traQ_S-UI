@@ -1,4 +1,7 @@
-import { normalizeMessageParts } from '../message/content'
+import {
+  normalizeMessageParts,
+  planMessageReferenceReplacements
+} from '../message/content'
 import { parseInput, serializeInput } from '../references'
 import type { ReferenceCodec } from './adapter'
 
@@ -8,5 +11,5 @@ export const traqReferenceCodec: ReferenceCodec = {
     return mode === 'message' ? normalizeMessageParts(parts) : parts
   },
   serialize: serializeInput,
-  normalize: normalizeMessageParts
+  normalize: planMessageReferenceReplacements
 }

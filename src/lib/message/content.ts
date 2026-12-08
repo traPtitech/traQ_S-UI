@@ -1,5 +1,6 @@
 import type { SourceAnalysis } from '@traq-flavored-markdown/sdk/editor'
 import { endsWithResourceCard } from '@traq-flavored-markdown/sdk/renderer'
+import type { ReferenceReplacement } from '@traq-flavored-markdown/vue-editor'
 
 import { isLiteralSource } from '../markdown/analysis'
 import { markdownParser } from '../markdown/syntax'
@@ -9,11 +10,11 @@ import {
   partsToProjectedText
 } from '../references/projection'
 
-export const normalizeMessageParts = (
+export const planMessageReferenceReplacements = (
   parts: readonly InputPart[],
   analysis?: SourceAnalysis
-): InputPart[] => {
-  if (!parts.some(part => part.type === 'reference')) return [...parts]
+): ReferenceReplacement[] => {
+  if (!parts.some(part => part.type === 'reference')) return []
 
   const projectedText = partsToProjectedText(parts)
 
@@ -25,19 +26,39 @@ export const normalizeMessageParts = (
     .filter(isLiteralSource)
     .sort((a, b) => a.from - b.from)
 
+  const replacements: ReferenceReplacement[] = []
   let offset = 0
-  let index = 0
+  let rangeIndex = 0
 
-  return parts.map(part => {
-    while ((ranges[index]?.to ?? Infinity) <= offset) index++
-    const range = ranges[index]
-    const literal = range && range.from <= offset && offset < range.to
+  for (const [index, part] of parts.entries()) {
+    while ((ranges[rangeIndex]?.to ?? Infinity) <= offset) rangeIndex++
+    const range = ranges[rangeIndex]
+
+    if (
+      part.type === 'reference' &&
+      range &&
+      range.from <= offset &&
+      offset < range.to
+    ) {
+      replacements.push({ index, text: part.reference.raw })
+    }
+
     offset += part.type === 'text' ? part.text.length : 1
+  }
 
-    return literal && part.type === 'reference'
-      ? { type: 'text', text: part.reference.raw }
-      : part
-  })
+  return replacements
+}
+
+export const normalizeMessageParts = (
+  parts: readonly InputPart[]
+): InputPart[] => {
+  const normalized = [...parts]
+
+  for (const { index, text } of planMessageReferenceReplacements(parts)) {
+    normalized[index] = { type: 'text', text }
+  }
+
+  return normalized
 }
 
 export const normalizeMessageSource = (source: string) =>

@@ -2,7 +2,10 @@ import type { Ref } from 'vue'
 
 import type { Editor } from '@tiptap/core'
 import type { SourceAnalysis } from '@traq-flavored-markdown/sdk/editor'
-import type { MarkdownServices } from '@traq-flavored-markdown/vue-editor'
+import type {
+  MarkdownServices,
+  ReferenceReplacement
+} from '@traq-flavored-markdown/vue-editor'
 
 import type { InputMode, InputPart, Reference } from '../references'
 import type {
@@ -38,8 +41,10 @@ export interface ReferenceSuggestions {
 export interface ReferenceCodec {
   parse(source: string, mode: InputMode): InputPart[]
   serialize(parts: readonly InputPart[]): string
-  /** Preserve part order/count; a reference may become literal text. */
-  normalize(parts: readonly InputPart[], analysis?: SourceAnalysis): InputPart[]
+  normalize(
+    parts: readonly InputPart[],
+    analysis?: SourceAnalysis
+  ): readonly ReferenceReplacement[]
 }
 
 /** Host integration, fixed for the lifetime of one mounted input. */

@@ -1,5 +1,5 @@
 @use 'sass:meta';
-@include meta.load-css('@traq-flavored-markdown/traq-plugin/styles/stamp');
+@include meta.load-css('@traq-flavored-markdown/plugin-traq/styles/stamp');
 
 html[data-eco-mode='true'] .emoji-effect {
   &,
