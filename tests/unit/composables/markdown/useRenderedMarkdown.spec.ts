@@ -5,7 +5,11 @@ import { flushPromises } from '@vue/test-utils'
 import { useRenderedMarkdown } from '/@/composables/markdown/useRenderedMarkdown'
 import type { MarkdownRenderResult } from '/@/lib/markdown/types'
 
-const renderer = vi.hoisted(() => ({ render: vi.fn(), renderInline: vi.fn() }))
+const renderer = vi.hoisted(() => ({
+  render: vi.fn(),
+  renderInline: vi.fn(),
+  renderCondensedIfReady: vi.fn()
+}))
 vi.mock('/@/lib/markdown/markdown', () => renderer)
 
 const result = (text: string): MarkdownRenderResult => ({
@@ -17,6 +21,7 @@ const result = (text: string): MarkdownRenderResult => ({
 beforeEach(() => {
   renderer.render.mockReset()
   renderer.renderInline.mockReset()
+  renderer.renderCondensedIfReady.mockReset()
 })
 
 it('publishes only the latest render and notification', async () => {

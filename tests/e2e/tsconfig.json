@@ -8,7 +8,6 @@
     "./**/*.ts",
     "../../src/types/**/*.ts",
     "../../config.d.ts",
-    "../../playwright.config.ts",
-    "../../playwright.editor.config.ts"
+    "../../playwright*.config.ts"
   ]
 }

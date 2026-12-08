@@ -1,6 +1,12 @@
 // APIに投げる検索クエリに対する実装
 import type apis from '/@/lib/apis'
-import { encodeReference, parseInput } from '/@/lib/references'
+import {
+  type InputPart,
+  type Reference,
+  encodeReference,
+  parseInput
+} from '/@/lib/references'
+import { referencePlaceholder } from '/@/lib/references/projection'
 import type {
   ChannelId,
   MessageId,
@@ -344,6 +350,88 @@ const filterOrStringToSearchMessageQuery = (
   }
 }
 
+const isEscapableInQuote = (char: string | undefined) =>
+  char === '"' || char === '\\'
+
+const findClosingQuote = (query: string, start: number) => {
+  for (let index = start; index < query.length; index += 1) {
+    if (query[index] === '"') return index
+    if (query[index] === '\\' && isEscapableInQuote(query[index + 1])) {
+      index += 1
+    }
+  }
+
+  return -1
+}
+
+type QueryFragment =
+  { text: string; hasQuotedText: boolean } | { reference: Reference }
+
+const splitQueryForFilters = (parts: readonly InputPart[]) => {
+  const references = new Map<number, Reference>()
+  let query = ''
+
+  for (const part of parts) {
+    if (part.type === 'reference') {
+      references.set(query.length, part.reference)
+      query += referencePlaceholder
+    } else {
+      query += part.text
+    }
+  }
+
+  const fragments: QueryFragment[] = []
+  let start = 0
+  let hasQuotedText = false
+
+  const finishFragment = (end: number) => {
+    if (start < end) {
+      const text = query
+        .slice(start, end)
+        .replaceAll(
+          referencePlaceholder,
+          (placeholder, offset: number) =>
+            references.get(start + offset)?.raw ?? placeholder
+        )
+
+      fragments.push({ text, hasQuotedText })
+    }
+
+    hasQuotedText = false
+  }
+
+  for (let index = 0; index < query.length; index += 1) {
+    const char = query[index]
+    const reference = references.get(index)
+
+    if (reference) {
+      finishFragment(index)
+      fragments.push({ reference })
+      start = index + 1
+    } else if (char === '\\' && isEscapableInQuote(query[index + 1])) {
+      index += 1
+    } else if (char === ' ') {
+      finishFragment(index)
+      start = index + 1
+    } else if (char === '"') {
+      const end = findClosingQuote(query, index + 1)
+
+      if (end > index + 1) {
+        hasQuotedText = true
+        index = end
+      } else {
+        // 空の引用と片方だけの引用符は検索語の区切りにする
+        finishFragment(index)
+        if (end !== -1) index = end
+        start = index + 1
+      }
+    }
+  }
+
+  finishFragment(query.length)
+  return fragments
+}
+
 export type ResolvedSearchQuery = {
   serializedQuery: string
   queryObject: SearchMessageQueryObject
@@ -362,33 +450,29 @@ export const createQueryParser = (store: StoreForParser) => {
       userName: store.getMyUserName()
     }
 
-    const fragments: Array<string | Filter> = parseInput(
-      query,
-      'search'
-    ).flatMap<string | Filter>(part => {
-      if (part.type === 'text') return part.text.split(' ').filter(Boolean)
-
-      const reference = part.reference
-      const base = { value: reference.id, raw: reference.raw }
-
-      switch (reference.type) {
-        case 'search-in':
-          return [{ ...base, type: 'in', kind: reference.kind }]
-        case 'search-from':
-          return [{ ...base, type: 'from', kind: reference.kind }]
-        case 'search-to':
-          return [{ ...base, type: 'to', kind: reference.kind }]
-        default:
-          return []
-      }
-    })
-
+    const fragments = splitQueryForFilters(parseInput(query, 'search'))
     const parsedFragments = await Promise.all(
-      fragments.map(fragment =>
-        typeof fragment === 'string'
-          ? parseQueryFragmentToFilter(fragment)
-          : fragment
-      )
+      fragments.map(async (fragment): Promise<string | Filter> => {
+        if ('text' in fragment) {
+          return fragment.hasQuotedText
+            ? fragment.text
+            : parseQueryFragmentToFilter(fragment.text)
+        }
+
+        const { reference } = fragment
+        const base = { value: reference.id, raw: reference.raw }
+
+        switch (reference.type) {
+          case 'search-in':
+            return { ...base, type: 'in', kind: reference.kind }
+          case 'search-from':
+            return { ...base, type: 'from', kind: reference.kind }
+          case 'search-to':
+            return { ...base, type: 'to', kind: reference.kind }
+          default:
+            return ''
+        }
+      })
     )
 
     const resolved = parsedFragments.map(fragment =>

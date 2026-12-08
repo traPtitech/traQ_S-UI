@@ -7,7 +7,11 @@ import {
   watch
 } from 'vue'
 
-import { render, renderInline } from '/@/lib/markdown/markdown'
+import {
+  render,
+  renderCondensedIfReady,
+  renderInline
+} from '/@/lib/markdown/markdown'
 import type { MarkdownRenderResult } from '/@/lib/markdown/types'
 
 export const useRenderedMarkdown = (
@@ -33,7 +37,9 @@ export const useRenderedMarkdown = (
       error.value = undefined
 
       try {
-        const result = await (inline ? renderInline(text) : render(text))
+        const result = inline
+          ? (renderCondensedIfReady(text) ?? (await renderInline(text)))
+          : await render(text)
         if (!active) return
 
         rendered.value = result
