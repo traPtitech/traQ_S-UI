@@ -18,6 +18,8 @@ let parser: Parser
 let extractor: Extractor
 let renderers: ReturnType<typeof messageRenderers>
 let loading: Promise<void> | undefined
+let initialization: Promise<void> | undefined
+let isReady = false
 
 const toRenderResult = (
   result: ReturnType<ReturnType<typeof messageRenderers>['standard']['render']>
@@ -71,20 +73,26 @@ const loadMarkdown = () =>
     throw error
   }))
 
-const waitForMarkdownReady = () => {
-  const { usersMapInitialFetchPromise } = useUsersStore()
-  const { userGroupsMapInitialFetchPromise } = useGroupsStore()
-  const { bothChannelsMapInitialFetchPromise } = useChannelsStore()
-  const { stampsMapInitialFetchPromise } = useStampsStore()
+const waitForMarkdownReady = () =>
+  (initialization ??= (async () => {
+    const { usersMapInitialFetchPromise } = useUsersStore()
+    const { userGroupsMapInitialFetchPromise } = useGroupsStore()
+    const { bothChannelsMapInitialFetchPromise } = useChannelsStore()
+    const { stampsMapInitialFetchPromise } = useStampsStore()
 
-  return Promise.all([
-    usersMapInitialFetchPromise,
-    userGroupsMapInitialFetchPromise,
-    bothChannelsMapInitialFetchPromise,
-    stampsMapInitialFetchPromise,
-    loadMarkdown()
-  ])
-}
+    await Promise.all([
+      usersMapInitialFetchPromise,
+      userGroupsMapInitialFetchPromise,
+      bothChannelsMapInitialFetchPromise,
+      stampsMapInitialFetchPromise,
+      loadMarkdown()
+    ])
+
+    isReady = true
+  })().catch(error => {
+    initialization = undefined
+    throw error
+  }))
 
 export const parse = async (text: string) => {
   await waitForMarkdownReady()
@@ -98,10 +106,25 @@ export const render = (text: string) =>
     return toRenderResult(renderers.standard.render(document))
   })
 
+const renderCondensedNow = (text: string) =>
+  toRenderResult(renderers.condensed.render(parser.parse(text)))
+
+export const renderCondensedIfReady = (text: string) => {
+  if (!isReady) return
+
+  try {
+    return renderCondensedNow(text)
+  } catch {
+    // Let the asynchronous path handle rendering errors and return a fallback.
+    return undefined
+  }
+}
+
 export const renderCondensed = (text: string) =>
   withFallback(fallbackRender(text), async () => {
-    const document = await parse(text)
-    return toRenderResult(renderers.condensed.render(document))
+    await waitForMarkdownReady()
+
+    return renderCondensedNow(text)
   })
 
 export const renderInline = renderCondensed

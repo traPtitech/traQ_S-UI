@@ -1,3 +1,5 @@
+import 'katex/contrib/mhchem'
+
 export {
   loadRuntime,
   presets,
