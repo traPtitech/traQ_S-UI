@@ -60,7 +60,7 @@ const makeAdapter = () => {
           )
           .join('')
       ),
-      normalize: vi.fn((parts: readonly InputPart[]) => [...parts])
+      normalize: vi.fn(() => [])
     },
     clipboard: { read: vi.fn(() => undefined), write: vi.fn() },
     suggestions: vi.fn(() => controller)
@@ -104,10 +104,14 @@ it('uses host reference serialization, clipboard and suggestions without initial
     expect.any(Array),
     'message'
   )
+
+  const pasteData = { getData: vi.fn(() => 'replacement') }
   const paste = new Event('paste', { bubbles: true, cancelable: true })
-  Object.defineProperty(paste, 'clipboardData', { value: data })
+  Object.defineProperty(paste, 'clipboardData', { value: pasteData })
   editor.view.dom.dispatchEvent(paste)
-  expect(adapter.clipboard.read).toHaveBeenCalledWith(data, 'message')
+  expect(adapter.clipboard.read).toHaveBeenCalledWith(pasteData, 'message')
+  expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['replacement'])
+
   editor.view.dom.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
   )

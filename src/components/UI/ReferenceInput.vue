@@ -14,6 +14,7 @@
     :document-key="documentKey"
     :test-id="testId"
     :class="$style.theme"
+    @paste.capture="normalizePasteSelection"
     @keydown="emit('keydown', $event)"
     @keyup="emit('keyup', $event)"
     @before-input="emit('beforeInput', $event)"
@@ -87,7 +88,7 @@ const emit = defineEmits<{
   blur: []
   layoutChange: []
 }>()
-const { adapter, suggestions } = useTraqInputAdapter(
+const { adapter, suggestions, normalizePasteSelection } = useTraqInputAdapter(
   props.adapter ?? useTraqReferenceInput(),
   props.mode
 )

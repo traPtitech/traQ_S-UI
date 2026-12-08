@@ -1,7 +1,7 @@
 @use 'sass:meta';
 @use '@traq-flavored-markdown/sdk/styles/markdown';
-@use '@traq-flavored-markdown/traq-plugin/styles/base';
-@use '@traq-flavored-markdown/extensions-plugin/styles/base' as extensions;
+@use '@traq-flavored-markdown/plugin-traq/styles/base';
+@use '@traq-flavored-markdown/plugin-extensions/styles/base' as extensions;
 
 .markdown-inline-body {
   --tfm-stamp-large-size: var(--tfm-stamp-normal-size, 24px);
