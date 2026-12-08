@@ -127,6 +127,7 @@ export default defineConfig(({ mode }) => ({
       injectManifest: {
         // Keep the shared Markdown Wasm available offline (about 2.3 MiB).
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        globIgnores: ['**/node_modules/**/*', 'config.js'],
         globPatterns: [
           '**/*.{js,css,html,wasm}' /* default */,
           '**/assets/**/*.svg'

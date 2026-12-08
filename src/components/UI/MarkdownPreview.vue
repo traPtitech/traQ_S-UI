@@ -18,10 +18,14 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, ref, watchEffect } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 import useMarkdownInternalHandler from '/@/composables/markdown/useMarkdownInternalHandler'
-import { render, renderCondensed } from '/@/lib/markdown/markdown'
+import {
+  render,
+  renderCondensed,
+  renderCondensedIfReady
+} from '/@/lib/markdown/markdown'
 import type { MarkdownRenderResult } from '/@/lib/markdown/types'
 
 const props = withDefaults(
@@ -42,15 +46,27 @@ const emit = defineEmits<{
 }>()
 
 const rendered = ref<MarkdownRenderResult>()
-watchEffect(async () => {
-  if (props.inline) {
-    rendered.value = await renderCondensed(props.content)
-  } else {
-    rendered.value = await render(props.content)
-  }
-  await nextTick()
-  emit('render')
-})
+watch(
+  () => [props.inline, props.content] as const,
+  async ([inline, content], _previous, onCleanup) => {
+    let cancelled = false
+    onCleanup(() => {
+      cancelled = true
+    })
+
+    const result = inline
+      ? (renderCondensedIfReady(content) ?? (await renderCondensed(content)))
+      : await render(content)
+
+    if (cancelled) return
+
+    rendered.value = result
+    await nextTick()
+    if (!cancelled) emit('render')
+  },
+  { immediate: true }
+)
+
 const renderedContent = computed(() => rendered.value?.renderedText)
 
 const { onClick } = useMarkdownInternalHandler(() =>
