@@ -61,7 +61,6 @@ for (const device of ['iPad Pro 11', 'Desktop Safari']) {
           `inserts one newline per Enter with Markdown ${markdown}, software events ${software}`,
           { tag: ['@synthetic-input', '@webkit', '@tablet'] },
           async ({ page, input, load, selectEditorOffsets }) => {
-            await page.clock.install()
             await load({ text: 'hello', markdown })
             await selectEditorOffsets(5)
 
@@ -91,7 +90,6 @@ for (const device of ['iPad Pro 11', 'Desktop Safari']) {
         `keeps Markdown list continuation for ${inputType}`,
         { tag: ['@synthetic-input', '@webkit', '@tablet'] },
         async ({ page, input, load, selectEditorOffsets }) => {
-          await page.clock.install()
           await load({ text: '- item', markdown: true })
           await selectEditorOffsets(6)
 
@@ -111,7 +109,6 @@ for (const device of ['iPad Pro 11', 'Desktop Safari']) {
       'confirms a stamp without inserting a delayed newline',
       { tag: ['@synthetic-input', '@webkit', '@tablet'] },
       async ({ page, input, load }) => {
-        await page.clock.install()
         await load({ text: '', markdown: true })
         await input.pressSequentially(':ok')
         const menu = page.getByRole('grid', { name: '入力候補' })

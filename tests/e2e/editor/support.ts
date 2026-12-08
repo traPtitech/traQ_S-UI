@@ -23,8 +23,8 @@ export const test = base.extend<{
       const errors: string[] = []
       page.on('pageerror', error => errors.push(error.message))
 
-      // IME の経過時間を止めずに、機能フラグの期限を固定する。
-      await page.clock.setSystemTime(new Date('2026-11-03T00:00:00Z'))
+      // 機能フラグが有効な時刻からテストを始め、IME のタイマーも操作できるようにする。
+      await page.clock.install({ time: new Date('2026-11-03T00:00:00Z') })
 
       await page.route('**/api/v3/**', async route => {
         const path = new URL(route.request().url()).pathname
