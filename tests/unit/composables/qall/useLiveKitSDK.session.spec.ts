@@ -30,6 +30,9 @@ const fake = vi.hoisted(() => {
     stop() {
       this.stopped = true
     }
+    get mediaStreamTrack() {
+      return { readyState: this.stopped ? 'ended' : 'live' }
+    }
     mute = vi.fn(async () => undefined)
     unmute = vi.fn(async () => undefined)
   }
@@ -72,12 +75,14 @@ const fake = vi.hoisted(() => {
         )
         return publication
       }),
-      unpublishTrack: vi.fn(async (track: FakeTrack) => {
+      // LiveKitと同じく、止めるときは通知の前に止める
+      unpublishTrack: vi.fn(async (track: FakeTrack, stop?: boolean) => {
         if (!track.sid) return
         const publication = this.localParticipant.trackPublications.get(
           track.sid
         )
         if (!publication) return
+        if (stop !== false) track.stop()
         this.localParticipant.trackPublications.delete(track.sid)
         log.push(`${this.name}.unpublish ${track.kind}`)
         this.emit(
@@ -97,6 +102,17 @@ const fake = vi.hoisted(() => {
     }
     emit(event: string, ...args: unknown[]) {
       this.handlers.get(event)?.forEach(handler => handler(...args))
+    }
+    /** 再接続でLiveKitがするように、止めずに外して同じトラックを公開し直す */
+    async republishAllTracks() {
+      const tracks = Array.from(
+        this.localParticipant.trackPublications.values(),
+        p => (p as { track: FakeTrack }).track
+      )
+      for (const track of tracks) {
+        await this.localParticipant.unpublishTrack(track, false)
+        await this.localParticipant.publishTrack(track)
+      }
     }
     prepareConnection = vi.fn(async () => undefined)
     async connect() {
@@ -142,7 +158,28 @@ const fake = vi.hoisted(() => {
     }
   }
 
-  return { log, FakeTrack, FakeRoom, FakeMixer, FakeAudioContext }
+  class FakeProcessor {
+    static instances: FakeProcessor[] = []
+    stopped = false
+    constructor() {
+      FakeProcessor.instances.push(this)
+    }
+    async startProcessing() {
+      return {}
+    }
+    stopProcessing() {
+      this.stopped = true
+    }
+  }
+
+  return {
+    log,
+    FakeTrack,
+    FakeRoom,
+    FakeMixer,
+    FakeAudioContext,
+    FakeProcessor
+  }
 })
 
 vi.mock('livekit-client', async importOriginal => {
@@ -164,15 +201,7 @@ vi.mock('livekit-client', async importOriginal => {
   }
 })
 vi.mock('@shiguredo/virtual-background', () => ({
-  VirtualBackgroundProcessor: class {
-    stopped = false
-    async startProcessing() {
-      return {}
-    }
-    stopProcessing() {
-      this.stopped = true
-    }
-  }
+  VirtualBackgroundProcessor: fake.FakeProcessor
 }))
 vi.mock('/@/lib/apis', () => ({
   default: {
@@ -244,6 +273,7 @@ describe('useLiveKitSDK sessions', () => {
     fake.FakeRoom.instances.length = 0
     fake.FakeMixer.instances.length = 0
     fake.FakeAudioContext.instances.length = 0
+    fake.FakeProcessor.instances.length = 0
     fake.log.length = 0
     vi.clearAllMocks()
     getUserMedia.mockReset()
@@ -330,9 +360,10 @@ describe('useLiveKitSDK sessions', () => {
       expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(2)
     )
 
-    const stopping = sdk.stopScreenShare()
+    // 属性の更新が返ってこなくても、止めた時点で音声も止まる
+    await sdk.stopScreenShare()
+    expect(audio.stopped).toBe(true)
     attribute.resolve()
-    await stopping
     await expect(starting).resolves.toBe(false)
 
     expect(audio.sid).toBeDefined()
@@ -486,5 +517,111 @@ describe('useLiveKitSDK sessions', () => {
     expect(addInfoToast).not.toHaveBeenCalledWith(
       '発言権限が付与されました。マイクをオンにすると話せます'
     )
+  })
+
+  it('keeps the media of tracks LiveKit republishes after a reconnect', async () => {
+    await sdk.joinRoom('a')
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.addCameraTrack(undefined, 'original')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const processor = at(fake.FakeProcessor.instances, 0)
+    const { localParticipant } = room(0)
+    const micTrack = Array.from(localParticipant.trackPublications.values())
+      .map(p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track)
+      .find(t => t.kind === 'audio' && t.source === Track.Source.Microphone)
+
+    await room(0).republishAllTracks()
+
+    expect(processor.stopped).toBe(false)
+    expect(cameraTrack.stopped).toBe(false)
+    await sdk.toggleMicTrack()
+    expect(micTrack?.mute).toHaveBeenCalledOnce()
+
+    await sdk.stopCamera()
+    expect(processor.stopped).toBe(true)
+    expect(cameraTrack.stopped).toBe(true)
+    await sdk.stopScreenShare()
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(
+      Array.from(localParticipant.trackPublications.values()).map(
+        p => (p as { source: string }).source
+      )
+    ).toEqual([Track.Source.Microphone])
+  })
+
+  it('does not report a fallback microphone that is not used', async () => {
+    rtcSettings.audioInputDeviceId.value = 'missing'
+    const fallback = defer<unknown>()
+    getUserMedia.mockImplementation(
+      async (constraints: { audio: MediaTrackConstraints }) => {
+        if (constraints.audio.deviceId) {
+          throw new DOMException('missing', 'OverconstrainedError')
+        }
+        return fallback.promise
+      }
+    )
+    try {
+      const joining = sdk.joinRoom('a')
+      await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+      await sdk.leaveRoom()
+      fallback.resolve(microphone())
+      await expect(joining).resolves.toBe(false)
+      expect(addInfoToast).not.toHaveBeenCalled()
+
+      getUserMedia.mockImplementation(
+        async (constraints: { audio: MediaTrackConstraints }) => {
+          if (constraints.audio.deviceId) {
+            throw new DOMException('missing', 'OverconstrainedError')
+          }
+          return microphone()
+        }
+      )
+      await sdk.joinRoom('b')
+      expect(addInfoToast).toHaveBeenCalledOnce()
+    } finally {
+      rtcSettings.audioInputDeviceId.value = ''
+    }
+  })
+
+  it('reports a denied camera when the background is a screen', async () => {
+    await sdk.joinRoom('a')
+    const screen = new fake.FakeTrack('video')
+    getDisplayMedia.mockResolvedValue({ getTracks: () => [screen] })
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) => {
+        if (constraints.video)
+          throw new DOMException('denied', 'NotAllowedError')
+        return microphone()
+      }
+    )
+
+    await expect(sdk.addCameraTrack(undefined, 'screen')).resolves.toBe(false)
+
+    expect(screen.stopped).toBe(true)
+    expect(toast.addErrorToast).toHaveBeenCalled()
+  })
+
+  it('stays silent when the screen picker for the background is closed', async () => {
+    await sdk.joinRoom('a')
+    getDisplayMedia.mockRejectedValue(
+      new DOMException('closed', 'NotAllowedError')
+    )
+
+    await expect(sdk.addCameraTrack(undefined, 'screen')).resolves.toBe(false)
+
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 })

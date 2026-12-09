@@ -110,7 +110,11 @@ function handleLocalTrackUnpublished(
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
   screenShareTrackSidMap.value.delete(publication.trackSid)
-  session.value?.forgetPublication(publication.trackSid)
+  // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
+  const track = publication.track && toRaw(publication.track)
+  if (track?.mediaStreamTrack.readyState === 'ended') {
+    session.value?.forgetTrack(track)
+  }
 }
 
 const parseIsWebinar = (metadata: string | undefined) => {
@@ -428,7 +432,7 @@ const applyAudioOutputDevice = (
   return operation
 }
 
-const getMicrophoneStream = async (target: CallSession) => {
+const getMicrophoneStream = async () => {
   const { audioInputDeviceId, noiseSuppression } = rtcSettings
   const constraints = (deviceId: string): MediaTrackConstraints => ({
     ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
@@ -439,9 +443,10 @@ const getMicrophoneStream = async (target: CallSession) => {
 
   const deviceId = audioInputDeviceId.value
   try {
-    return await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: constraints(deviceId)
     })
+    return { stream, usedFallback: false }
   } catch (e) {
     const name = (e as { name?: unknown } | null)?.name
     const isDeviceMissing =
@@ -452,10 +457,7 @@ const getMicrophoneStream = async (target: CallSession) => {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: constraints('')
   })
-  if (target.markNotified('missingMicrophone')) {
-    addInfoToast('設定されたマイクが見つからないため、既定のマイクを使用します')
-  }
-  return stream
+  return { stream, usedFallback: true }
 }
 
 /**
@@ -493,7 +495,8 @@ const addMicTrack = async ({
     if (!target || !canStillPublish()) return false
 
     context = new AudioContext()
-    stream = await getMicrophoneStream(target)
+    const { stream: acquired, usedFallback } = await getMicrophoneStream()
+    stream = acquired
     if (!canStillPublish()) {
       discard()
       return false
@@ -559,6 +562,12 @@ const addMicTrack = async ({
       return false
     }
     target.adoptMicrophone({ context, stream, track: livekitAudioTrack })
+    // 使わなかった代わりのマイクは知らせない
+    if (usedFallback && target.markNotified('missingMicrophone')) {
+      addInfoToast(
+        '設定されたマイクが見つからないため、既定のマイクを使用します'
+      )
+    }
     isMicOn.value = !startMuted
     return true
   } catch (e) {
@@ -711,9 +720,20 @@ const acquireCamera = async (
   try {
     // 画面選択はクリック直後でないと開けないので、カメラの許可より先に始める
     if (backgroundType === 'screen') {
-      media.backgroundImageSrc = await navigator.mediaDevices.getDisplayMedia({
-        video: true
-      })
+      try {
+        media.backgroundImageSrc = await navigator.mediaDevices.getDisplayMedia(
+          { video: true }
+        )
+      } catch (e) {
+        // 画面選択を閉じただけなら知らせない
+        if (
+          e instanceof DOMException &&
+          (e.name === 'NotAllowedError' || e.name === 'AbortError')
+        ) {
+          return undefined
+        }
+        throw e
+      }
       if (isCancelled()) {
         stopCameraMedia(media)
         return undefined
@@ -797,14 +817,6 @@ const acquireCamera = async (
   } catch (e) {
     stopCameraMedia(media)
     if (isCancelled()) return undefined
-    if (
-      e instanceof DOMException &&
-      (e.name === 'NotAllowedError' || e.name === 'AbortError') &&
-      backgroundType === 'screen' &&
-      !media.track
-    ) {
-      return undefined
-    }
     // eslint-disable-next-line no-console
     console.error(e)
     addErrorToast('カメラの共有に失敗しました')
@@ -839,7 +851,7 @@ const publishCamera = async (
     stopCameraMedia(media)
     return false
   }
-  target.cameraProcessors.set(media.localTrack.sid, {
+  target.cameraProcessors.set(media.localTrack, {
     processor: media.processor,
     track: media.track,
     backgroundImageSrc: media.backgroundImageSrc,
@@ -911,12 +923,15 @@ const publishScreenShare = async (
   const publishedTracks: LocalTrack[] = []
   const videoTrack = localTracks.find(t => t.kind === Track.Kind.Video)
   const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
+  // 停止が属性の反映を待たずに音声も止められるよう、公開前から一組で持つ
+  if (videoTrack && audioTrack)
+    screenShareAudioTracks.set(videoTrack, audioTrack)
   const shouldAbort = () =>
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
   const abort = async () => {
-    if (videoTrack?.sid) screenShareAudioTracks.delete(videoTrack.sid)
+    if (videoTrack) screenShareAudioTracks.delete(videoTrack)
     for (const t of publishedTracks) {
       await withdrawTrack(localParticipant, t)
     }
@@ -943,7 +958,6 @@ const publishScreenShare = async (
     const videoSid = videoTrack?.sid
     const audioSid = audioTrack?.sid
     if (audioTrack && audioSid && videoSid) {
-      screenShareAudioTracks.set(videoSid, audioTrack)
       await localParticipant.setAttributes({ [videoSid]: audioSid })
       if (shouldAbort()) {
         await abort()
@@ -1018,21 +1032,17 @@ const unpublishVideo = async (
   const track = localpublication.track && toRaw(localpublication.track)
   if (!track) return
   const { localParticipant } = target.room
-  const { screenShareAudioTracks } = target
   const videoSid = localpublication.trackSid
-  target.stopCameraProcessor(videoSid)
+  target.stopCameraProcessor(track)
+  const audioTrack = target.screenShareAudioTracks.get(track)
+  target.screenShareAudioTracks.delete(track)
 
-  const audioSid = localParticipant.attributes[videoSid]
-  const audioTrack =
-    (audioSid
-      ? localParticipant.trackPublications.get(audioSid)?.track
-      : undefined) ?? screenShareAudioTracks.get(videoSid)
-  screenShareAudioTracks.delete(videoSid)
+  const hasAttribute = !!localParticipant.attributes[videoSid]
   await localParticipant.unpublishTrack(track, true)
   if (audioTrack) {
-    await localParticipant.unpublishTrack(toRaw(audioTrack), true)
+    await localParticipant.unpublishTrack(audioTrack, true)
   }
-  if (audioSid) {
+  if (hasAttribute) {
     await localParticipant.setAttributes({ [videoSid]: '' })
   }
 }
