@@ -31,6 +31,8 @@ import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
+import { CallSession } from './callSession'
+
 const virtualBackgroundAssetsPath =
   'https://cdn.jsdelivr.net/npm/@shiguredo/virtual-background@latest/dist'
 type QallEventMap = {
@@ -56,24 +58,12 @@ export type TrackInfo = (
   identity: string
 }
 
-type CameraProcessor = {
-  processor: VirtualBackgroundProcessor
-  track: MediaStreamVideoTrack
-  backgroundImageSrc?: MediaStream
-  disposeBackground?: () => void
-}
-
-const room = shallowRef<Room>()
-const audioContext = ref<AudioContext>()
+const session = shallowRef<CallSession>()
+const room = computed(() => session.value?.room)
 const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
 const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
-const cameraProcessorMap: Ref<Map<string, CameraProcessor>> = ref(new Map())
 const screenShareTrackSidMap = ref<Map<string, string>>(new Map())
-const mixer = ref<AudioStreamMixer>()
-const mixerAudioContext = ref<ExtendedAudioContext>()
-const audioTrackId = ref<string>()
 const participantIdentities = ref<string[]>([])
-let microphoneStream: MediaStream | undefined
 
 const updateParticipantIdentities = () => {
   const current = room.value
@@ -118,8 +108,7 @@ function handleLocalTrackUnpublished(
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
   screenShareTrackSidMap.value.delete(publication.trackSid)
-  screenShareAudioTracks.delete(publication.trackSid)
-  stopCameraProcessor(publication.trackSid)
+  session.value?.forgetPublication(publication.trackSid)
 }
 
 function handleLocalTrackPublished(
@@ -142,7 +131,7 @@ function handleActiveSpeakerChange(speakers: Participant[]) {
 }
 
 function handleDisconnect() {
-  releaseLocalMedia()
+  session.value?.releaseLocalMedia()
 }
 
 function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
@@ -173,19 +162,19 @@ function handleParticipantAttributesChanged(
 function handleParticipantConnected(participant: Participant) {
   updateParticipantIdentities()
   if (isSoundboardIdentity(participant.identity)) return
-  mixer.value?.playFileSource('qall_joined')
+  session.value?.mixer?.playFileSource('qall_joined')
 }
 
 function handleParticipantDisconnected(participant: Participant) {
   updateParticipantIdentities()
   if (isSoundboardIdentity(participant.identity)) return
-  mixer.value?.playFileSource('qall_left')
+  session.value?.mixer?.playFileSource('qall_left')
 }
 
 const whileCurrent =
-  <A extends unknown[]>(target: Room, handler: (...args: A) => void) =>
+  <A extends unknown[]>(target: CallSession, handler: (...args: A) => void) =>
   (...args: A) => {
-    if (room.value === target) handler(...args)
+    if (session.value === target) handler(...args)
   }
 
 /**
@@ -195,11 +184,12 @@ const joinRoom = async (
   roomName: string,
   isWebinar: boolean = false
 ): Promise<boolean> => {
-  notifiedMissingMicrophone = false
-  notifiedSpeakerProblems.clear()
-  const newRoom = new Room({ dynacast: true, adaptiveStream: true })
-  room.value = newRoom
-  const isCurrent = () => room.value === newRoom
+  const newSession = new CallSession(
+    new Room({ dynacast: true, adaptiveStream: true })
+  )
+  const newRoom = newSession.room
+  void replaceSession(newSession, { silent: true })
+  const isCurrent = () => session.value === newSession
   try {
     const endpoint = (await apis.getQallEndpoints()).data.endpoint
     const token = (await apis.getLiveKitToken(roomName, isWebinar)).data.token
@@ -213,42 +203,44 @@ const joinRoom = async (
     newRoom
       .on(
         RoomEvent.TrackSubscribed,
-        whileCurrent(newRoom, handleTrackSubscribed)
+        whileCurrent(newSession, handleTrackSubscribed)
       )
       .on(
         RoomEvent.TrackUnsubscribed,
-        whileCurrent(newRoom, handleTrackUnsubscribed)
+        whileCurrent(newSession, handleTrackUnsubscribed)
       )
       .on(
         RoomEvent.ActiveSpeakersChanged,
-        whileCurrent(newRoom, handleActiveSpeakerChange)
+        whileCurrent(newSession, handleActiveSpeakerChange)
       )
-      .on(RoomEvent.Disconnected, whileCurrent(newRoom, handleDisconnect))
+      .on(RoomEvent.Disconnected, whileCurrent(newSession, handleDisconnect))
       .on(
         RoomEvent.LocalTrackUnpublished,
-        whileCurrent(newRoom, handleLocalTrackUnpublished)
+        whileCurrent(newSession, handleLocalTrackUnpublished)
       )
       .on(
         RoomEvent.LocalTrackPublished,
-        whileCurrent(newRoom, handleLocalTrackPublished)
+        whileCurrent(newSession, handleLocalTrackPublished)
       )
-      .on(RoomEvent.DataReceived, whileCurrent(newRoom, handleDataReceived))
+      .on(RoomEvent.DataReceived, whileCurrent(newSession, handleDataReceived))
       .on(
         RoomEvent.ParticipantAttributesChanged,
-        whileCurrent(newRoom, handleParticipantAttributesChanged)
+        whileCurrent(newSession, handleParticipantAttributesChanged)
       )
       .on(
         RoomEvent.ParticipantConnected,
-        whileCurrent(newRoom, handleParticipantConnected)
+        whileCurrent(newSession, handleParticipantConnected)
       )
       .on(
         RoomEvent.ParticipantDisconnected,
-        whileCurrent(newRoom, handleParticipantDisconnected)
+        whileCurrent(newSession, handleParticipantDisconnected)
       )
 
     // connect to room
+    if (!isCurrent()) return false
     await newRoom.connect(endpoint, token)
     if (!isCurrent()) {
+      // 接続中に閉じられた場合、close()の切断は接続前に済んでいる
       await newRoom.disconnect()
       return false
     }
@@ -271,15 +263,15 @@ const joinRoom = async (
       mixerContext,
       rtcSettings.masterVolume.value
     )
-    mixerAudioContext.value = mixerContext
-    mixer.value = newMixer
-    void applyAudioOutputDevice(mixerContext)
+    newSession.mixerContext = mixerContext
+    newSession.mixer = newMixer
+    void applyAudioOutputDevice(mixerContext, newSession)
     await newMixer.initializePromise
     if (!isCurrent()) return false
     await newMixer.playFileSource('qall_start')
   } catch (e) {
     if (!isCurrent()) {
-      await newRoom.disconnect()
+      await newSession.close({ silent: true })
       return false
     }
     await leaveRoom({ silent: true })
@@ -296,65 +288,55 @@ const handleBeforeUnload = () => {
 }
 
 watch(rtcSettings.masterVolume, v => {
-  mixer.value?.setMasterVolume(v)
+  session.value?.mixer?.setMasterVolume(v)
 })
 watch(rtcSettings.audioOutputDeviceId, () => {
-  if (mixerAudioContext.value) {
-    void applyAudioOutputDevice(mixerAudioContext.value)
+  const current = session.value
+  if (current?.mixerContext) {
+    void applyAudioOutputDevice(current.mixerContext, current)
   }
 })
 const screenShareTracks = computed(() =>
   Array.from(screenShareTrackSidMap.value.entries())
 )
 
-async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
-  // 待っている間に次の通話に参加しても、この通話の後片付けが触れないよう先に切り離す
-  const leavingRoom = room.value
-  const leavingMixer = mixer.value
-  const leavingMicContext = audioContext.value
-  const leavingMixerContext = mixerAudioContext.value
-  room.value = undefined
-  mixer.value = undefined
-  audioContext.value = undefined
-  mixerAudioContext.value = undefined
-  if (leavingRoom) releasePendingMedia(leavingRoom)
-  releaseLocalMedia()
+/**
+ * 通話の表示状態を空に戻す。通話中だけ意味を持つ全体の状態は、ここで必ず戻す
+ */
+const resetCallView = () => {
+  speakerIdentities.value = []
   tracksMap.value.clear()
   screenShareTrackSidMap.value.clear()
+  isMicOn.value = false
   participantIdentities.value = []
+}
+
+/**
+ * sessionを置き換える唯一の場所。退出音を待つ間に次の通話へ参加しても触れないよう、先に切り離してから閉じる
+ */
+const replaceSession = async (
+  next: CallSession | undefined,
+  { silent }: { silent: boolean }
+) => {
+  const previous = session.value
+  session.value = next
+  resetCallView()
   window.removeEventListener('beforeunload', handleBeforeUnload)
-
-  await leavingRoom?.disconnect()
-  if (!silent) {
-    await leavingMixer?.playFileSource('qall_end')
-  }
-  await leavingMicContext?.close().catch(() => undefined)
-  if (leavingMixerContext) {
-    setTimeout(() => {
-      leavingMixerContext.close().catch(e => {
-        // eslint-disable-next-line no-console
-        console.warn('[Qall] failed to close the audio context', e)
-      })
-    }, 2000)
-  }
+  await previous?.close({ silent })
 }
 
-const stopMicrophoneStream = () => {
-  microphoneStream?.getTracks().forEach(track => track.stop())
-  microphoneStream = undefined
+async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
+  await replaceSession(undefined, { silent })
 }
 
-const releaseLocalMedia = () => {
-  stopMicrophoneStream()
-  Array.from(cameraProcessorMap.value.keys()).forEach(stopCameraProcessor)
-  screenShareAudioTracks.clear()
-}
-
-const notifiedSpeakerProblems = new Set<'fallback' | 'failed'>()
-
-const notifySpeakerProblem = (problem: 'fallback' | 'failed') => {
-  if (notifiedSpeakerProblems.has(problem)) return
-  notifiedSpeakerProblems.add(problem)
+const notifySpeakerProblem = (
+  owner: CallSession,
+  problem: 'fallback' | 'failed'
+) => {
+  const isFirst = owner.markNotified(
+    problem === 'fallback' ? 'speakerFallback' : 'speakerFailed'
+  )
+  if (!isFirst) return
   addInfoToast(
     problem === 'fallback'
       ? '設定されたスピーカーが使えないため、既定のスピーカーから再生します'
@@ -364,7 +346,13 @@ const notifySpeakerProblem = (problem: 'fallback' | 'failed') => {
 
 const sinkOperations = new WeakMap<AudioContext, Promise<void>>()
 
-const applyAudioOutputDevice = (context: AudioContext) => {
+/**
+ * @param owner 通知を出す通話。呼び出し時点の通話に固定し、終わった通話の結果は知らせない
+ */
+const applyAudioOutputDevice = (
+  context: AudioContext,
+  owner: CallSession | undefined = session.value
+) => {
   const apply = async () => {
     const deviceId = rtcSettings.audioOutputDeviceId.value
     const result = await setAudioContextSinkId(context, deviceId)
@@ -372,7 +360,8 @@ const applyAudioOutputDevice = (context: AudioContext) => {
     if (rtcSettings.audioOutputDeviceId.value !== deviceId) return
     const fallback = await setAudioContextSinkId(context, '')
     if (rtcSettings.audioOutputDeviceId.value !== deviceId) return
-    notifySpeakerProblem(fallback === 'applied' ? 'fallback' : 'failed')
+    if (!owner || owner.isClosed) return
+    notifySpeakerProblem(owner, fallback === 'applied' ? 'fallback' : 'failed')
   }
   const operation = (sinkOperations.get(context) ?? Promise.resolve()).then(
     apply
@@ -381,9 +370,7 @@ const applyAudioOutputDevice = (context: AudioContext) => {
   return operation
 }
 
-let notifiedMissingMicrophone = false
-
-const getMicrophoneStream = async () => {
+const getMicrophoneStream = async (target: CallSession) => {
   const { audioInputDeviceId, noiseSuppression } = rtcSettings
   const constraints = (deviceId: string): MediaTrackConstraints => ({
     ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
@@ -407,38 +394,35 @@ const getMicrophoneStream = async () => {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: constraints('')
   })
-  if (!notifiedMissingMicrophone) {
-    notifiedMissingMicrophone = true
+  if (target.markNotified('missingMicrophone')) {
     addInfoToast('設定されたマイクが見つからないため、既定のマイクを使用します')
   }
   return stream
 }
 
 const addMicTrack = async () => {
-  let stream: MediaStream | undefined
-  const targetRoom = room.value
+  const target = session.value
   let context: AudioContext | undefined
-  const isCurrent = () =>
-    !!targetRoom && room.value === targetRoom && audioContext.value === context
+  let stream: MediaStream | undefined
+  let livekitAudioTrack: LocalAudioTrack | undefined
+  // 公開してsessionが引き取るまでは、ここで持つ。
+  // contextを閉じて終わったトラックをLiveKitが取り直さないよう、先にトラックを止める
   const discard = () => {
+    livekitAudioTrack?.stop()
     stream?.getTracks().forEach(track => track.stop())
-    if (context && audioContext.value !== context) {
-      context.close().catch(() => undefined)
-    }
+    context?.close().catch(() => undefined)
   }
+  const releaseHold = target?.hold(discard) ?? ((): void => undefined)
+  const isCurrent = () => !!target && !target.isClosed
 
   const { noiseSuppression, noiseGateThreshold } = rtcSettings
   try {
-    if (!targetRoom?.localParticipant?.permissions?.canPublish) {
+    if (!target?.room.localParticipant?.permissions?.canPublish) {
       throw new Error('権限がありません')
     }
 
-    if (!audioContext.value) {
-      audioContext.value = new AudioContext()
-    }
-    context = audioContext.value
-
-    stream = await getMicrophoneStream()
+    context = new AudioContext()
+    stream = await getMicrophoneStream(target)
     if (!isCurrent()) {
       discard()
       return
@@ -481,7 +465,7 @@ const addMicTrack = async () => {
       throw new Error('Failed to get audio track')
     }
 
-    const livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, false)
+    livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, false)
     livekitAudioTrack.source = Track.Source.Microphone
 
     if (!isCurrent()) {
@@ -489,34 +473,24 @@ const addMicTrack = async () => {
       return
     }
     // Publish the processed stream
-    await targetRoom.localParticipant.publishTrack(livekitAudioTrack, {
+    await target.room.localParticipant.publishTrack(livekitAudioTrack, {
       audioPreset: AudioPresets.speech,
       forceStereo: true,
       red: false,
       dtx: false
     })
     if (!isCurrent()) {
-      await withdrawTrack(targetRoom.localParticipant, livekitAudioTrack)
+      await withdrawTrack(target.room.localParticipant, livekitAudioTrack)
       discard()
       return
     }
-    audioTrackId.value = audioTrack.id
-    stopMicrophoneStream()
-    microphoneStream = stream
+    target.adoptMicrophone({ context, stream, track: livekitAudioTrack })
     isMicOn.value = true
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
-    // Cleanup
-    stream?.getTracks().forEach(track => track.stop())
-    if (!isCurrent()) {
-      discard()
-      return
-    }
-    if (context) {
-      audioContext.value = undefined
-      await context.close()
-    }
+    discard()
+    if (!isCurrent()) return
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       addErrorToast(
         'マイクの使用が許可されていません。ブラウザの設定を確認してください'
@@ -524,21 +498,24 @@ const addMicTrack = async () => {
     } else {
       addErrorToast('マイクの共有に失敗しました')
     }
+  } finally {
+    releaseHold()
   }
 }
-const removeMicTrack = async () => {
+const toggleMicTrack = async () => {
+  const target = session.value
+  if (!target) {
+    addErrorToast('ルームが存在しません')
+    return
+  }
+  const micTrack = target.micTrack
+  if (!micTrack) return
+  if (!isMicOn.value) {
+    await micTrack.unmute()
+    return
+  }
   try {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return
-    }
-    for (const [_trackSid, trackInfo] of tracksMap.value) {
-      if (trackInfo.isRemote) continue
-      if (trackInfo.trackPublication?.track?.id === audioTrackId.value) {
-        await trackInfo.trackPublication?.track?.mute()
-      }
-    }
-    // await room.value.localParticipant.setMicrophoneEnabled(false)
+    await micTrack.mute()
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
@@ -546,69 +523,10 @@ const removeMicTrack = async () => {
   }
 }
 
-const toggleMicTrack = async () => {
-  if (!room.value) {
-    addErrorToast('ルームが存在しません')
-    return
-  }
-  if (isMicOn.value) {
-    await removeMicTrack()
-  } else {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return
-    }
-    for (const [_trackSid, trackInfo] of tracksMap.value) {
-      if (trackInfo.isRemote) continue
-      if (trackInfo.trackPublication?.track?.id === audioTrackId.value) {
-        await trackInfo.trackPublication?.track?.unmute()
-      }
-    }
-  }
-}
-
-const videoOperations = new WeakMap<Room, Promise<unknown>>()
-
-const runVideoOperation = <T>(
-  targetRoom: Room,
-  operation: () => Promise<T>
-): Promise<T> => {
-  const result = (videoOperations.get(targetRoom) ?? Promise.resolve()).then(
-    operation
-  )
-  videoOperations.set(
-    targetRoom,
-    result.catch(() => undefined)
-  )
-  return result
-}
-
-const pendingMediaCleanups = new WeakMap<Room, Set<() => void>>()
-
-const holdPendingMedia = (targetRoom: Room, cleanup: () => void) => {
-  const cleanups = pendingMediaCleanups.get(targetRoom) ?? new Set()
-  pendingMediaCleanups.set(targetRoom, cleanups)
-  cleanups.add(cleanup)
-  return () => {
-    cleanups.delete(cleanup)
-  }
-}
-
-const releasePendingMedia = (targetRoom: Room) => {
-  const cleanups = pendingMediaCleanups.get(targetRoom)
-  pendingMediaCleanups.delete(targetRoom)
-  cleanups?.forEach(cleanup => cleanup())
-}
-
-const cameraStartingRoom = shallowRef<Room>()
-const screenShareStartingRoom = shallowRef<Room>()
-const isCameraStarting = computed(
-  () => !!room.value && cameraStartingRoom.value === room.value
-)
+const isCameraStarting = computed(() => session.value?.starting.camera ?? false)
 const isScreenShareStarting = computed(
-  () => !!room.value && screenShareStartingRoom.value === room.value
+  () => session.value?.starting.screenShare ?? false
 )
-const videoStartGenerations = { camera: 0, screenShare: 0 }
 
 const isScreenShareSource = (source: Track.Source) =>
   source === Track.Source.ScreenShare
@@ -633,16 +551,17 @@ const withdrawTrack = (participant: LocalParticipant, track: LocalTrack) =>
     console.warn('[Qall] failed to withdraw a track', e)
   })
 
-const roomForVideo = () => {
-  if (!room.value) {
+const sessionForVideo = () => {
+  const current = session.value
+  if (!current) {
     addErrorToast('ルームが存在しません')
     return undefined
   }
-  if (!room.value.localParticipant?.permissions?.canPublish) {
+  if (!current.room.localParticipant?.permissions?.canPublish) {
     addErrorToast('権限がありません')
     return undefined
   }
-  return room.value
+  return current
 }
 
 type CameraMedia = {
@@ -818,15 +737,15 @@ const acquireCamera = async (
 }
 
 const publishCamera = async (
-  targetRoom: Room,
+  target: CallSession,
   media: CameraMedia,
   isCancelled: () => boolean
 ) => {
-  if (room.value !== targetRoom || isCancelled()) {
+  if (isCancelled()) {
     stopCameraMedia(media)
     return false
   }
-  const { localParticipant } = targetRoom
+  const { localParticipant } = target.room
   try {
     await localParticipant.publishTrack(media.localTrack, { simulcast: true })
   } catch (e) {
@@ -834,17 +753,17 @@ const publishCamera = async (
     console.error(e)
     await withdrawTrack(localParticipant, media.localTrack)
     stopCameraMedia(media)
-    if (room.value === targetRoom) {
+    if (!target.isClosed) {
       addErrorToast('カメラの共有に失敗しました')
     }
     return false
   }
-  if (room.value !== targetRoom || isCancelled() || !media.localTrack.sid) {
+  if (isCancelled() || !media.localTrack.sid) {
     await withdrawTrack(localParticipant, media.localTrack)
     stopCameraMedia(media)
     return false
   }
-  cameraProcessorMap.value.set(media.localTrack.sid, {
+  target.cameraProcessors.set(media.localTrack.sid, {
     processor: media.processor,
     track: media.track,
     backgroundImageSrc: media.backgroundImageSrc,
@@ -859,16 +778,12 @@ const addCameraTrack = async (
   backgroundFile?: File
 ): Promise<boolean> => {
   if (isCameraStarting.value) return false
-  const targetRoom = roomForVideo()
-  if (!targetRoom) return false
-  cameraStartingRoom.value = targetRoom
-  const generation = videoStartGenerations.camera
-  const isCancelled = () =>
-    generation !== videoStartGenerations.camera || room.value !== targetRoom
+  const target = sessionForVideo()
+  if (!target) return false
+  target.starting.camera = true
+  const isCancelled = target.startVideo('camera')
   const pending: Partial<CameraMedia> = {}
-  const releaseHold = holdPendingMedia(targetRoom, () =>
-    stopCameraMedia(pending)
-  )
+  const releaseHold = target.hold(() => stopCameraMedia(pending))
   try {
     const media = await acquireCamera(
       pending,
@@ -878,14 +793,12 @@ const addCameraTrack = async (
       backgroundFile
     )
     if (!media) return false
-    return await runVideoOperation(targetRoom, () =>
-      publishCamera(targetRoom, media, isCancelled)
+    return await target.runVideoOperation(() =>
+      publishCamera(target, media, isCancelled)
     )
   } finally {
     releaseHold()
-    if (cameraStartingRoom.value === targetRoom) {
-      cameraStartingRoom.value = undefined
-    }
+    target.starting.camera = false
   }
 }
 
@@ -912,19 +825,17 @@ const drawVideoToCanvas = (video: HTMLVideoElement) => {
   }
 }
 
-const screenShareAudioTracks = new Map<string, LocalTrack>()
-
 const publishScreenShare = async (
-  targetRoom: Room,
+  target: CallSession,
   localTracks: LocalTrack[],
   isCancelled: () => boolean
 ) => {
-  const { localParticipant } = targetRoom
+  const { localParticipant } = target.room
+  const { screenShareAudioTracks } = target
   const publishedTracks: LocalTrack[] = []
   const videoTrack = localTracks.find(t => t.kind === Track.Kind.Video)
   const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
   const shouldAbort = () =>
-    room.value !== targetRoom ||
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
@@ -972,7 +883,7 @@ const publishScreenShare = async (
     // eslint-disable-next-line no-console
     console.error(e)
     await abort()
-    if (room.value === targetRoom) {
+    if (!target.isClosed) {
       addErrorToast('スクリーン共有に失敗しました')
     }
     return false
@@ -981,15 +892,13 @@ const publishScreenShare = async (
 
 const addScreenShareTrack = async (): Promise<boolean> => {
   if (isScreenShareStarting.value) return false
-  const targetRoom = roomForVideo()
-  if (!targetRoom) return false
-  screenShareStartingRoom.value = targetRoom
-  const generation = videoStartGenerations.screenShare
-  const isCancelled = () =>
-    generation !== videoStartGenerations.screenShare ||
-    room.value !== targetRoom
+  const target = sessionForVideo()
+  if (!target) return false
+  target.starting.screenShare = true
+  const isCancelled = target.startVideo('screenShare')
+  let localTracks: LocalTrack[] = []
+  const releaseHold = target.hold(() => localTracks.forEach(t => t.stop()))
   try {
-    let localTracks: LocalTrack[]
     try {
       localTracks = await createLocalScreenTracks({
         audio: {
@@ -1016,41 +925,31 @@ const addScreenShareTrack = async (): Promise<boolean> => {
       localTracks.forEach(t => t.stop())
       return false
     }
-    return await runVideoOperation(targetRoom, () =>
-      publishScreenShare(targetRoom, localTracks, isCancelled)
+    const acquired = localTracks
+    return await target.runVideoOperation(() =>
+      publishScreenShare(target, acquired, isCancelled)
     )
   } finally {
-    if (screenShareStartingRoom.value === targetRoom) {
-      screenShareStartingRoom.value = undefined
-    }
+    releaseHold()
+    target.starting.screenShare = false
   }
 }
 
-const stopCameraProcessor = (trackSid: string) => {
-  const cameraProcessor = cameraProcessorMap.value.get(trackSid)
-  if (!cameraProcessor) return
-  cameraProcessor.processor.stopProcessing()
-  cameraProcessor.track.stop()
-  cameraProcessor.backgroundImageSrc?.getTracks().forEach(track => track.stop())
-  cameraProcessor.disposeBackground?.()
-  cameraProcessorMap.value.delete(trackSid)
-}
-
 const unpublishVideo = async (
-  targetRoom: Room,
+  target: CallSession,
   localpublication: LocalTrackPublication
 ) => {
   const track = localpublication.track && toRaw(localpublication.track)
   if (!track) return
-  const { localParticipant } = targetRoom
+  const { localParticipant } = target.room
+  const { screenShareAudioTracks } = target
   const videoSid = localpublication.trackSid
-  stopCameraProcessor(videoSid)
+  target.stopCameraProcessor(videoSid)
 
   const audioSid = localParticipant.attributes[videoSid]
-  const audioInfo = audioSid ? tracksMap.value.get(audioSid) : undefined
   const audioTrack =
-    (audioInfo && !audioInfo.isRemote
-      ? audioInfo.trackPublication?.track
+    (audioSid
+      ? localParticipant.trackPublications.get(audioSid)?.track
       : undefined) ?? screenShareAudioTracks.get(videoSid)
   screenShareAudioTracks.delete(videoSid)
   await localParticipant.unpublishTrack(track, true)
@@ -1062,11 +961,11 @@ const unpublishVideo = async (
   }
 }
 
-const runVideoStop = async (stop: (targetRoom: Room) => Promise<void>) => {
-  const targetRoom = room.value
-  if (!targetRoom) return
+const runVideoStop = async (stop: (target: CallSession) => Promise<void>) => {
+  const target = session.value
+  if (!target) return
   try {
-    await stop(targetRoom)
+    await stop(target)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
@@ -1075,24 +974,28 @@ const runVideoStop = async (stop: (targetRoom: Room) => Promise<void>) => {
 }
 
 const removeVideoTrack = (localpublication: LocalTrackPublication) =>
-  runVideoStop(targetRoom => unpublishVideo(targetRoom, localpublication))
+  runVideoStop(target => unpublishVideo(target, localpublication))
 
 const stopVideoSources = (isScreenShare: boolean) =>
-  runVideoStop(async targetRoom => {
-    const targets = localVideoPublications.value.filter(
-      p => isScreenShareSource(p.source) === isScreenShare
+  runVideoStop(async target => {
+    const publications = Array.from(
+      target.room.localParticipant.trackPublications.values()
+    ).filter(
+      p =>
+        p.kind === Track.Kind.Video &&
+        isScreenShareSource(p.source) === isScreenShare
     )
-    for (const publication of targets) {
-      await unpublishVideo(targetRoom, publication)
+    for (const publication of publications) {
+      await unpublishVideo(target, publication)
     }
   })
 
 const stopCamera = () => {
-  videoStartGenerations.camera++
+  session.value?.cancelVideoStarts('camera')
   return stopVideoSources(false)
 }
 const stopScreenShare = () => {
-  videoStartGenerations.screenShare++
+  session.value?.cancelVideoStarts('screenShare')
   return stopVideoSources(true)
 }
 

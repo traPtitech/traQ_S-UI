@@ -1,0 +1,428 @@
+import type * as LiveKit from 'livekit-client'
+import { RoomEvent, Track } from 'livekit-client'
+
+type Deferred<T> = {
+  promise: Promise<T>
+  resolve: (value: T) => void
+}
+const defer = <T = void>(): Deferred<T> => {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>(r => {
+    resolve = r
+  })
+  return { promise, resolve }
+}
+
+const fake = vi.hoisted(() => {
+  type Handler = (...args: unknown[]) => void
+  const log: string[] = []
+  let sidCounter = 0
+
+  class FakeTrack {
+    kind: string
+    source: string
+    sid?: string
+    stopped = false
+    constructor(kind: string, source = 'unknown') {
+      this.kind = kind
+      this.source = source
+    }
+    stop() {
+      this.stopped = true
+    }
+    mute = vi.fn(async () => undefined)
+    unmute = vi.fn(async () => undefined)
+  }
+
+  class FakeRoom {
+    static instances: FakeRoom[] = []
+    readonly name = `room${FakeRoom.instances.length + 1}`
+    handlers = new Map<string, Handler[]>()
+    connecting = Promise.resolve()
+    remoteParticipants = new Map()
+    metadata = ''
+    setAttributesGate: Promise<void> | undefined
+    localParticipant = {
+      identity: 'me_device',
+      permissions: { canPublish: true },
+      attributes: {} as Record<string, string>,
+      trackPublications: new Map<string, unknown>(),
+      setAttributes: vi.fn(async (attributes: Record<string, string>) => {
+        await this.setAttributesGate
+        log.push(`${this.name}.setAttributes ${JSON.stringify(attributes)}`)
+      }),
+      publishTrack: vi.fn(async (track: FakeTrack) => {
+        track.sid = `TR_${++sidCounter}`
+        const publication = {
+          trackSid: track.sid,
+          track,
+          kind: track.kind,
+          source: track.source
+        }
+        this.localParticipant.trackPublications.set(track.sid, publication)
+        log.push(`${this.name}.publish ${track.kind}`)
+        this.emit(
+          RoomEvent.LocalTrackPublished,
+          publication,
+          this.localParticipant
+        )
+        return publication
+      }),
+      unpublishTrack: vi.fn(async (track: FakeTrack) => {
+        if (!track.sid) return
+        const publication = this.localParticipant.trackPublications.get(
+          track.sid
+        )
+        if (!publication) return
+        this.localParticipant.trackPublications.delete(track.sid)
+        log.push(`${this.name}.unpublish ${track.kind}`)
+        this.emit(
+          RoomEvent.LocalTrackUnpublished,
+          publication,
+          this.localParticipant
+        )
+      }),
+      publishData: vi.fn(async () => undefined)
+    }
+    constructor() {
+      FakeRoom.instances.push(this)
+    }
+    on(event: string, handler: Handler) {
+      this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler])
+      return this
+    }
+    emit(event: string, ...args: unknown[]) {
+      this.handlers.get(event)?.forEach(handler => handler(...args))
+    }
+    prepareConnection = vi.fn(async () => undefined)
+    async connect() {
+      await this.connecting
+      log.push(`${this.name}.connected`)
+    }
+    async disconnect() {
+      log.push(`${this.name}.disconnect`)
+    }
+  }
+
+  class FakeMixer {
+    static instances: FakeMixer[] = []
+    endSound: Promise<void> | undefined
+    played: string[] = []
+    initializePromise = Promise.resolve()
+    constructor() {
+      FakeMixer.instances.push(this)
+    }
+    async playFileSource(key: string) {
+      this.played.push(key)
+      if (key === 'qall_end') await this.endSound
+    }
+    setMasterVolume = vi.fn()
+  }
+
+  class FakeAudioContext {
+    static instances: FakeAudioContext[] = []
+    closed = false
+    constructor() {
+      FakeAudioContext.instances.push(this)
+    }
+    async close() {
+      this.closed = true
+    }
+    createMediaStreamSource() {
+      return { connect: () => undefined }
+    }
+    createMediaStreamDestination() {
+      return {
+        stream: { getAudioTracks: () => [new FakeTrack('audio', 'microphone')] }
+      }
+    }
+  }
+
+  return { log, FakeTrack, FakeRoom, FakeMixer, FakeAudioContext }
+})
+
+vi.mock('livekit-client', async importOriginal => {
+  const actual = await importOriginal<typeof LiveKit>()
+  return {
+    ...actual,
+    Room: fake.FakeRoom,
+    LocalAudioTrack: class extends fake.FakeTrack {
+      constructor() {
+        super('audio')
+      }
+    },
+    LocalVideoTrack: class extends fake.FakeTrack {
+      constructor() {
+        super('video')
+      }
+    },
+    createLocalScreenTracks: vi.fn()
+  }
+})
+vi.mock('@shiguredo/virtual-background', () => ({
+  VirtualBackgroundProcessor: class {
+    stopped = false
+    async startProcessing() {
+      return {}
+    }
+    stopProcessing() {
+      this.stopped = true
+    }
+  }
+}))
+vi.mock('/@/lib/apis', () => ({
+  default: {
+    getQallEndpoints: async () => ({ data: { endpoint: 'wss://example' } }),
+    getLiveKitToken: async () => ({ data: { token: 'token' } })
+  }
+}))
+vi.mock('/@/lib/dom/browser', () => ({ checkAudioWorkletSupport: () => false }))
+vi.mock('/@/lib/qall/audio', () => ({
+  setAudioContextSinkId: vi.fn(async () => 'applied')
+}))
+vi.mock('/@/lib/qall/livekitLogger', () => ({
+  configureLiveKitLogger: () => undefined
+}))
+vi.mock('/@/lib/webrtc/AudioStreamMixer', () => ({ default: fake.FakeMixer }))
+vi.mock('/@/lib/webrtc/ExtendedAudioContext', () => ({
+  default: fake.FakeAudioContext
+}))
+vi.mock('/@/store/app/rtcSettings', async () => {
+  const { ref } = await import('vue')
+  const settings = {
+    audioInputDeviceId: ref(''),
+    audioOutputDeviceId: ref(''),
+    noiseSuppression: ref('none'),
+    noiseGateThreshold: ref(-100),
+    masterVolume: ref(1)
+  }
+  return { useRtcSettings: () => settings }
+})
+const toast = vi.hoisted(() => ({
+  addErrorToast: vi.fn(),
+  addInfoToast: vi.fn()
+}))
+vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
+
+const { createLocalScreenTracks } = await import('livekit-client')
+const { setAudioContextSinkId } = await import('/@/lib/qall/audio')
+const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+const rtcSettings = useRtcSettings()
+const { addInfoToast } = toast
+const { useLiveKitSDK } = await import('/@/composables/qall/useLiveKitSDK')
+const sdk = useLiveKitSDK()
+
+const getUserMedia = vi.fn()
+const getDisplayMedia = vi.fn()
+
+const microphone = () => ({
+  getTracks: () => [new fake.FakeTrack('audio')],
+  getAudioTracks: () => [new fake.FakeTrack('audio')]
+})
+
+const at = <T>(items: T[], index: number) => {
+  const item = items.at(index)
+  if (!item) throw new Error(`item ${index} is not created`)
+  return item
+}
+const room = (index: number) => at(fake.FakeRoom.instances, index)
+
+describe('useLiveKitSDK sessions', () => {
+  beforeAll(() => {
+    vi.stubGlobal('AudioContext', fake.FakeAudioContext)
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia, getDisplayMedia }
+    })
+  })
+
+  beforeEach(() => {
+    fake.FakeRoom.instances.length = 0
+    fake.FakeMixer.instances.length = 0
+    fake.FakeAudioContext.instances.length = 0
+    fake.log.length = 0
+    vi.clearAllMocks()
+    getUserMedia.mockReset()
+    getUserMedia.mockImplementation(async () => microphone())
+  })
+
+  afterEach(async () => {
+    await sdk.leaveRoom({ silent: true })
+  })
+
+  it('disconnects a room that finished connecting after the leave', async () => {
+    const connecting = defer()
+    const joining = sdk.joinRoom('channel')
+    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
+    room(0).connecting = connecting.promise
+
+    await sdk.leaveRoom()
+    connecting.resolve()
+
+    await expect(joining).resolves.toBe(false)
+    expect(fake.log.at(-1)).toBe('room1.disconnect')
+  })
+
+  it('does not let an old leave touch the next call', async () => {
+    await expect(sdk.joinRoom('a')).resolves.toBe(true)
+    const mixerA = at(fake.FakeMixer.instances, 0)
+    const endSound = defer()
+    mixerA.endSound = endSound.promise
+
+    const leaving = sdk.leaveRoom()
+    await expect(sdk.joinRoom('b')).resolves.toBe(true)
+    const roomB = room(1)
+    const mixerB = at(fake.FakeMixer.instances, 1)
+    const tracksOfB = new Map(sdk.tracksMap.value)
+    expect(tracksOfB.size).toBeGreaterThan(0)
+
+    room(0).emit(RoomEvent.ParticipantConnected, { identity: 'other_device' })
+    endSound.resolve()
+    await leaving
+
+    expect(fake.log).not.toContain(`${roomB.name}.disconnect`)
+    expect(sdk.tracksMap.value).toEqual(tracksOfB)
+    expect(mixerB.played).not.toContain('qall_joined')
+    const contextsOfB = fake.FakeAudioContext.instances.slice(-2)
+    expect(contextsOfB.every(c => !c.closed)).toBe(true)
+  })
+
+  it('keeps a pending camera start to the call it began in', async () => {
+    await sdk.joinRoom('a')
+    const camera = defer<{ getVideoTracks: () => unknown[] }>()
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video ? camera.promise : microphone()
+    )
+    const starting = sdk.addCameraTrack(undefined, 'original')
+    expect(sdk.isCameraStarting.value).toBe(true)
+
+    await sdk.leaveRoom()
+    await sdk.joinRoom('b')
+    expect(sdk.isCameraStarting.value).toBe(false)
+
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    camera.resolve({ getVideoTracks: () => [cameraTrack] })
+    await expect(starting).resolves.toBe(false)
+
+    expect(cameraTrack.stopped).toBe(true)
+    expect(fake.log.filter(l => l.endsWith('publish video'))).toEqual([])
+  })
+
+  it('stops the screen share audio stopped before its attribute is set', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    const attribute = defer()
+    room(0).setAttributesGate = attribute.promise
+
+    const starting = sdk.addScreenShareTrack()
+    await vi.waitFor(() => expect(sdk.isScreenSharing.value).toBe(true))
+    await vi.waitFor(() =>
+      expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(2)
+    )
+
+    const stopping = sdk.stopScreenShare()
+    attribute.resolve()
+    await stopping
+    await expect(starting).resolves.toBe(false)
+
+    expect(audio.sid).toBeDefined()
+    expect(
+      room(0).localParticipant.trackPublications.has(audio.sid ?? '')
+    ).toBe(false)
+    expect(fake.log).toContain(
+      `room1.setAttributes ${JSON.stringify({ [video.sid ?? '']: '' })}`
+    )
+  })
+
+  it('releases the media of a camera that is on when leaving', async () => {
+    await sdk.joinRoom('a')
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await expect(sdk.addCameraTrack(undefined, 'original')).resolves.toBe(true)
+    expect(sdk.isCameraOn.value).toBe(true)
+
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      await sdk.leaveRoom()
+      vi.runAllTimers()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(cameraTrack.stopped).toBe(true)
+    expect(sdk.isCameraOn.value).toBe(false)
+    expect(fake.FakeAudioContext.instances.every(c => c.closed)).toBe(true)
+  })
+
+  it('releases a microphone still being acquired when leaving', async () => {
+    const microphoneTrack = new fake.FakeTrack('audio')
+    const acquiring = defer<unknown>()
+    getUserMedia.mockImplementation(async () => acquiring.promise)
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
+
+    await sdk.leaveRoom()
+    expect(fake.FakeAudioContext.instances).toHaveLength(1)
+    expect(fake.FakeAudioContext.instances[0]?.closed).toBe(true)
+    acquiring.resolve({
+      getTracks: () => [microphoneTrack],
+      getAudioTracks: () => [microphoneTrack]
+    })
+
+    await expect(joining).resolves.toBe(false)
+    expect(microphoneTrack.stopped).toBe(true)
+    expect(fake.FakeAudioContext.instances.every(c => c.closed)).toBe(true)
+    expect(fake.log.filter(l => l.endsWith('publish audio'))).toEqual([])
+  })
+
+  it('mutes the microphone of the current call', async () => {
+    await sdk.joinRoom('a')
+    const micPublication = Array.from(
+      room(0).localParticipant.trackPublications.values()
+    )[0] as { track: InstanceType<typeof fake.FakeTrack> }
+    const { mute, unmute } = micPublication.track
+    expect(sdk.isMicOn.value).toBe(true)
+
+    await sdk.toggleMicTrack()
+    expect(mute).toHaveBeenCalledOnce()
+    sdk.isMicOn.value = false
+    await sdk.toggleMicTrack()
+    expect(unmute).toHaveBeenCalledOnce()
+  })
+
+  it('does not report the speaker of a call that has ended', async () => {
+    await sdk.joinRoom('a')
+    const mixerContextA: unknown = at(fake.FakeAudioContext.instances, -1)
+    const result = defer<'applied' | 'failed'>()
+    vi.mocked(setAudioContextSinkId).mockImplementation(async context =>
+      context === mixerContextA ? result.promise : 'applied'
+    )
+    rtcSettings.audioOutputDeviceId.value = 'missing'
+    await Promise.resolve()
+
+    await sdk.leaveRoom()
+    await sdk.joinRoom('b')
+    result.resolve('failed')
+    await vi.waitFor(() =>
+      expect(vi.mocked(setAudioContextSinkId)).toHaveBeenCalledWith(
+        mixerContextA,
+        ''
+      )
+    )
+    await new Promise(r => setTimeout(r, 0))
+
+    expect(addInfoToast).not.toHaveBeenCalled()
+    rtcSettings.audioOutputDeviceId.value = ''
+  })
+})

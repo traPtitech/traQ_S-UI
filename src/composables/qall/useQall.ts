@@ -105,13 +105,13 @@ export const useQall = () => {
 
     joiningPromise = attemptJoin()
   }
+  // 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
   const leaveQall = async () => {
     callingChannel.value = ''
-    await leaveRoom()
     isSubView.value = false
     selectedTrack.value = undefined
-    isMicOn.value = false
     clearParticipantVolumes()
+    await leaveRoom()
   }
 
   return {
