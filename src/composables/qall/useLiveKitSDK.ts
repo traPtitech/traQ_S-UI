@@ -695,18 +695,27 @@ const toggleMicTrack = async () => {
     return
   }
   const micTrack = target.micTrack
+  // マイクを用意できていないうちは、表示だけ切り替えない
   if (!micTrack) return
-  if (!isMicOn.value) {
-    await micTrack.unmute()
-    return
-  }
+  const muting = !micTrack.isMuted
   try {
-    await micTrack.mute()
+    if (muting) {
+      await micTrack.mute()
+    } else {
+      await micTrack.unmute()
+    }
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
-    addErrorToast('マイクのミュートに失敗しました')
+    if (target.isClosed) return
+    addErrorToast(
+      muting
+        ? 'マイクのミュートに失敗しました'
+        : 'マイクのミュートの解除に失敗しました'
+    )
   }
+  if (target.isClosed || target.micTrack !== micTrack) return
+  isMicOn.value = !micTrack.isMuted
 }
 
 const isCameraStarting = computed(() => session.value?.starting.camera ?? false)

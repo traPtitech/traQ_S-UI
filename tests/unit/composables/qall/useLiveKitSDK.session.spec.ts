@@ -66,8 +66,13 @@ const fake = vi.hoisted(() => {
     get mediaStreamTrack() {
       return { readyState: this.stopped ? 'ended' : 'live' }
     }
-    mute = vi.fn(async () => undefined)
-    unmute = vi.fn(async () => undefined)
+    isMuted = false
+    mute = vi.fn(async () => {
+      this.isMuted = true
+    })
+    unmute = vi.fn(async () => {
+      this.isMuted = false
+    })
     restartTrack = vi.fn(async () => undefined)
   }
 
@@ -688,9 +693,34 @@ describe('useLiveKitSDK sessions', () => {
 
     await sdk.toggleMicTrack()
     expect(mute).toHaveBeenCalledOnce()
-    sdk.isMicOn.value = false
+    expect(sdk.isMicOn.value).toBe(false)
     await sdk.toggleMicTrack()
     expect(unmute).toHaveBeenCalledOnce()
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('shows the microphone as it is when muting fails', async () => {
+    await sdk.joinRoom('a')
+    const micPublication = Array.from(
+      room(0).localParticipant.trackPublications.values()
+    )[0] as { track: InstanceType<typeof fake.FakeTrack> }
+    micPublication.track.mute.mockRejectedValueOnce(new Error('failed'))
+
+    await sdk.toggleMicTrack()
+
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(toast.addErrorToast).toHaveBeenCalledOnce()
+  })
+
+  it('does not turn the microphone on before it exists', async () => {
+    getUserMedia.mockRejectedValue(
+      new DOMException('denied', 'NotAllowedError')
+    )
+    await sdk.joinRoom('a')
+
+    await sdk.toggleMicTrack()
+
+    expect(sdk.isMicOn.value).toBe(false)
   })
 
   it('does not report the speaker of a call that has ended', async () => {
