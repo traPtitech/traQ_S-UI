@@ -434,10 +434,13 @@ const addMicTrack = async ({
     stream?.getTracks().forEach(track => track.stop())
     void context?.close()
   }
+  const startRoom = room.value
   const canStillPublish = () =>
     isCurrent() &&
-    !!room.value?.localParticipant?.permissions?.canPublish &&
-    !room.value.localParticipant.getTrackPublication(Track.Source.Microphone)
+    !!startRoom &&
+    room.value === startRoom &&
+    !!startRoom.localParticipant?.permissions?.canPublish &&
+    !startRoom.localParticipant.getTrackPublication(Track.Source.Microphone)
 
   const { noiseSuppression, noiseGateThreshold } = rtcSettings
   try {
@@ -493,11 +496,11 @@ const addMicTrack = async ({
     if (startMuted) {
       await livekitAudioTrack.mute()
     }
-    if (!canStillPublish() || !room.value) {
+    if (!canStillPublish() || !startRoom) {
       cleanUp()
       return false
     }
-    const publishingRoom = room.value
+    const publishingRoom = startRoom
     // Publish the processed stream
     await publishingRoom.localParticipant.publishTrack(livekitAudioTrack, {
       audioPreset: AudioPresets.speech,
