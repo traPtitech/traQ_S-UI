@@ -20,6 +20,13 @@ const {
   leaveRoom,
   addScreenShareTrack,
   removeVideoTrack,
+  stopCamera,
+  stopScreenShare,
+  isCameraOn,
+  isScreenSharing,
+  isCameraStarting,
+  isScreenShareStarting,
+  participantIdentities,
   addCameraTrack,
   setLocalTrackMute,
   publishData,
@@ -64,9 +71,6 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
-const isCameraOn = ref(false)
-const isScreenSharing = ref(false)
-
 const selectedTrack = ref<TrackInfo>()
 
 export const useQall = () => {
@@ -106,8 +110,6 @@ export const useQall = () => {
     isSubView.value = false
     selectedTrack.value = undefined
     isMicOn.value = false
-    isCameraOn.value = false
-    isScreenSharing.value = false
     clearParticipantVolumes()
   }
 
@@ -120,6 +122,8 @@ export const useQall = () => {
     addScreenShareTrack,
     addCameraTrack,
     removeVideoTrack,
+    stopCamera,
+    stopScreenShare,
     publishData,
     setSpeakerMute,
     toggleMicMute: toggleMicTrack,
@@ -131,6 +135,9 @@ export const useQall = () => {
     isMicOn,
     isCameraOn,
     isScreenSharing,
+    isCameraStarting,
+    isScreenShareStarting,
+    participantIdentities,
     speakerIdentities,
     selectedTrack
   }

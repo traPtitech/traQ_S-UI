@@ -7,7 +7,7 @@ import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import { isSoundboardIdentity } from '/@/lib/qall/identity'
+import { deviceLabelOf, isSoundboardIdentity } from '/@/lib/qall/identity'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 
@@ -29,13 +29,17 @@ const {
   leaveQall,
   addScreenShareTrack,
   addCameraTrack,
-  removeVideoTrack,
+  stopCamera,
+  stopScreenShare,
   publishData,
   toggleMicMute,
   qallMitt,
   isMicOn,
   isCameraOn,
   isScreenSharing,
+  isCameraStarting,
+  isScreenShareStarting,
+  participantIdentities,
   isSubView
 } = useQall()
 
@@ -57,46 +61,20 @@ const toggleAudio = async () => {
 }
 
 const toggleVideo = async () => {
-  try {
-    if (!isCameraOn.value) {
-      isCameraOn.value = await addCameraTrack(selectedVideoInput.value)
-    } else {
-      for (const trackInfo of tracksMap.value.values()) {
-        if (
-          !trackInfo.isRemote &&
-          trackInfo.trackPublication?.kind === 'video' &&
-          !trackInfo.trackPublication.source?.includes('screen')
-        ) {
-          await removeVideoTrack(trackInfo.trackPublication)
-        }
-      }
-      isCameraOn.value = false
-    }
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Failed to toggle video:', err)
+  if (isCameraStarting.value) return
+  if (isCameraOn.value) {
+    await stopCamera()
+  } else {
+    await addCameraTrack(selectedVideoInput.value)
   }
 }
 
 const toggleScreen = async () => {
-  try {
-    if (!isScreenSharing.value) {
-      isScreenSharing.value = await addScreenShareTrack()
-    } else {
-      for (const trackInfo of tracksMap.value.values()) {
-        if (
-          !trackInfo.isRemote &&
-          trackInfo.trackPublication?.kind === 'video' &&
-          trackInfo.trackPublication.source?.includes('screen')
-        ) {
-          await removeVideoTrack(trackInfo.trackPublication)
-        }
-      }
-      isScreenSharing.value = false
-    }
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Failed to toggle screen sharing:', err)
+  if (isScreenShareStarting.value) return
+  if (isScreenSharing.value) {
+    await stopScreenShare()
+  } else {
+    await addScreenShareTrack()
   }
 }
 
@@ -152,21 +130,11 @@ const filteredParticipants = computed(() => {
     entries.push({ user, trackInfo })
   }
 
-  const identitiesByUser = new Map<string, string[]>()
-  for (const { user, trackInfo } of entries) {
-    identitiesByUser.set(user.id, [
-      ...(identitiesByUser.get(user.id) ?? []),
-      trackInfo.identity
-    ])
-  }
-  return entries.map(({ user, trackInfo }) => {
-    const identities = identitiesByUser.get(user.id) ?? []
-    if (identities.length <= 1) {
-      return { user, trackInfo, deviceLabel: undefined }
-    }
-    const index = identities.toSorted().indexOf(trackInfo.identity) + 1
-    return { user, trackInfo, deviceLabel: `端末${index}` }
-  })
+  return entries.map(({ user, trackInfo }) => ({
+    user,
+    trackInfo,
+    deviceLabel: deviceLabelOf(trackInfo.identity, participantIdentities.value)
+  }))
 })
 
 const handleBackgroundSave = (data: {
@@ -239,7 +207,6 @@ const toggleDanmaku = () => {
               <DetailButton @click="showShareScreenSettingDetail = true" />
               <ScreenShareDetailSetting
                 :open="showShareScreenSettingDetail"
-                @add="isScreenSharing = true"
                 @close="showShareScreenSettingDetail = false"
               />
             </div>
@@ -255,7 +222,6 @@ const toggleDanmaku = () => {
                 :open="showCameraDetailSetting"
                 :video-inputs="videoInputs"
                 @save="handleBackgroundSave"
-                @add="isCameraOn = true"
                 @close="showCameraDetailSetting = false"
               />
             </div>

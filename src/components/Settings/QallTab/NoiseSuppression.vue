@@ -40,8 +40,8 @@
 <script lang="ts" setup>
 import FormRadio from '/@/components/UI/FormRadio.vue'
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
-import type { NoiseSuppressionType } from '/@/lib/webrtc/LocalStreamManager'
-import { isNoiseSuppressionType } from '/@/lib/webrtc/LocalStreamManager'
+import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
+import { isNoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
 
 const noiseSuppressionValue = defineModel<NoiseSuppressionType>({
   required: true

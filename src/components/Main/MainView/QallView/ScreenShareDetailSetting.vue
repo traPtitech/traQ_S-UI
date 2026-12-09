@@ -8,7 +8,6 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'add'): void
   (e: 'close'): void
 }>()
 
@@ -16,9 +15,7 @@ const { addScreenShareTrack } = useQall()
 
 const handleScreenShare = async () => {
   emit('close')
-  if (await addScreenShareTrack()) {
-    emit('add')
-  }
+  await addScreenShareTrack()
 }
 
 const handleClose = () => {
