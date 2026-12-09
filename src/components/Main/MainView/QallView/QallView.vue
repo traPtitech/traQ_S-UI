@@ -68,19 +68,17 @@ const toggleAudio = async () => {
 }
 
 const toggleVideo = async () => {
-  if (isCameraStarting.value) return
   if (isCameraOn.value) {
     await stopCamera()
-  } else {
+  } else if (!isCameraStarting.value) {
     await addCameraTrack(selectedVideoInput.value)
   }
 }
 
 const toggleScreen = async () => {
-  if (isScreenShareStarting.value) return
   if (isScreenSharing.value) {
     await stopScreenShare()
-  } else {
+  } else if (!isScreenShareStarting.value) {
     await addScreenShareTrack()
   }
 }

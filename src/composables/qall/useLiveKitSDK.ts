@@ -371,6 +371,7 @@ const applyAudioOutputDevice = (context: AudioContext) => {
     if (result !== 'failed' || deviceId === '') return
     if (rtcSettings.audioOutputDeviceId.value !== deviceId) return
     const fallback = await setAudioContextSinkId(context, '')
+    if (rtcSettings.audioOutputDeviceId.value !== deviceId) return
     notifySpeakerProblem(fallback === 'applied' ? 'fallback' : 'failed')
   }
   const operation = (sinkOperations.get(context) ?? Promise.resolve()).then(
@@ -588,6 +589,7 @@ const runVideoOperation = <T>(operation: () => Promise<T>): Promise<T> => {
 
 const isCameraStarting = ref(false)
 const isScreenShareStarting = ref(false)
+const videoStartGenerations = { camera: 0, screenShare: 0 }
 
 const isScreenShareSource = (source: Track.Source) =>
   source === Track.Source.ScreenShare
@@ -643,6 +645,26 @@ const stopCameraMedia = ({
   localTrack?.stop()
 }
 
+const waitForVideo = (video: HTMLVideoElement) =>
+  new Promise<HTMLVideoElement>((resolve, reject) => {
+    video.addEventListener(
+      'loadedmetadata',
+      () => {
+        video.play().catch(e => {
+          // eslint-disable-next-line no-console
+          console.warn('[Qall] failed to play the background video', e)
+        })
+        resolve(video)
+      },
+      { once: true }
+    )
+    video.addEventListener(
+      'error',
+      () => reject(video.error ?? new Error('Failed to load the video')),
+      { once: true }
+    )
+  })
+
 const acquireCamera = async (
   videoInputDevice: MediaDeviceInfo | undefined,
   backgroundType: 'original' | 'blur' | 'file' | 'screen' | undefined,
@@ -681,16 +703,11 @@ const acquireCamera = async (
         }
       } else if (backgroundFile.type.startsWith('video/')) {
         //動画のとき
-        const videoElement = await new Promise<HTMLVideoElement>(resolve => {
-          const video = document.createElement('video')
-          video.addEventListener('loadedmetadata', () => {
-            video.play()
-            resolve(video)
-          })
-          video.src = URL.createObjectURL(blob)
-          video.muted = true
-          video.loop = true
-        })
+        const video = document.createElement('video')
+        video.src = URL.createObjectURL(blob)
+        video.muted = true
+        video.loop = true
+        const videoElement = await waitForVideo(video)
         const canvas = drawVideoToCanvas(videoElement)
         options = {
           backgroundImage: canvas
@@ -701,18 +718,11 @@ const acquireCamera = async (
         video: true
       })
       media.backgroundImageSrc = backgroundImageSrc
-      const videoElement = await new Promise<HTMLVideoElement>(resolve => {
-        const video = document.createElement('video')
-        video.addEventListener('loadedmetadata', () => {
-          video.play()
-          resolve(video)
-        })
-        if (backgroundImageSrc) {
-          video.srcObject = backgroundImageSrc
-          video.autoplay = true
-          video.muted = true
-        }
-      })
+      const video = document.createElement('video')
+      video.srcObject = backgroundImageSrc
+      video.autoplay = true
+      video.muted = true
+      const videoElement = await waitForVideo(video)
 
       const canvas = drawVideoToCanvas(videoElement)
       options = {
@@ -732,8 +742,12 @@ const acquireCamera = async (
   }
 }
 
-const publishCamera = async (targetRoom: Room, media: CameraMedia) => {
-  if (room.value !== targetRoom) {
+const publishCamera = async (
+  targetRoom: Room,
+  media: CameraMedia,
+  isCancelled: () => boolean
+) => {
+  if (room.value !== targetRoom || isCancelled()) {
     stopCameraMedia(media)
     return false
   }
@@ -750,7 +764,7 @@ const publishCamera = async (targetRoom: Room, media: CameraMedia) => {
     }
     return false
   }
-  if (room.value !== targetRoom || !media.localTrack.sid) {
+  if (room.value !== targetRoom || isCancelled() || !media.localTrack.sid) {
     await withdrawTrack(localParticipant, media.localTrack)
     stopCameraMedia(media)
     return false
@@ -772,6 +786,8 @@ const addCameraTrack = async (
   const targetRoom = roomForVideo()
   if (!targetRoom) return false
   isCameraStarting.value = true
+  const generation = videoStartGenerations.camera
+  const isCancelled = () => generation !== videoStartGenerations.camera
   try {
     const media = await acquireCamera(
       videoInputDevice,
@@ -779,7 +795,9 @@ const addCameraTrack = async (
       backgroundFile
     )
     if (!media) return false
-    return await runVideoOperation(() => publishCamera(targetRoom, media))
+    return await runVideoOperation(() =>
+      publishCamera(targetRoom, media, isCancelled)
+    )
   } finally {
     isCameraStarting.value = false
   }
@@ -801,7 +819,8 @@ const drawVideoToCanvas = (video: HTMLVideoElement) => {
 
 const publishScreenShare = async (
   targetRoom: Room,
-  localTracks: LocalTrack[]
+  localTracks: LocalTrack[],
+  isCancelled: () => boolean
 ) => {
   const { localParticipant } = targetRoom
   const publishedTracks: LocalTrack[] = []
@@ -815,7 +834,7 @@ const publishScreenShare = async (
 
   try {
     for (const t of localTracks) {
-      if (room.value !== targetRoom) return await abort()
+      if (room.value !== targetRoom || isCancelled()) return await abort()
       if (t.kind === Track.Kind.Video) {
         await localParticipant.publishTrack(t, { simulcast: true })
       } else {
@@ -827,7 +846,7 @@ const publishScreenShare = async (
       }
       publishedTracks.push(t)
     }
-    if (room.value !== targetRoom) return await abort()
+    if (room.value !== targetRoom || isCancelled()) return await abort()
 
     const videoSid = localTracks.find(t => t.kind === Track.Kind.Video)?.sid
     const audioSid = localTracks.find(t => t.kind === Track.Kind.Audio)?.sid
@@ -852,6 +871,8 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   const targetRoom = roomForVideo()
   if (!targetRoom) return false
   isScreenShareStarting.value = true
+  const generation = videoStartGenerations.screenShare
+  const isCancelled = () => generation !== videoStartGenerations.screenShare
   try {
     let localTracks: LocalTrack[]
     try {
@@ -877,7 +898,7 @@ const addScreenShareTrack = async (): Promise<boolean> => {
       return false
     }
     return await runVideoOperation(() =>
-      publishScreenShare(targetRoom, localTracks)
+      publishScreenShare(targetRoom, localTracks, isCancelled)
     )
   } finally {
     isScreenShareStarting.value = false
@@ -946,8 +967,14 @@ const stopVideoSources = (isScreenShare: boolean) =>
     }
   })
 
-const stopCamera = () => stopVideoSources(false)
-const stopScreenShare = () => stopVideoSources(true)
+const stopCamera = () => {
+  videoStartGenerations.camera++
+  return stopVideoSources(false)
+}
+const stopScreenShare = () => {
+  videoStartGenerations.screenShare++
+  return stopVideoSources(true)
+}
 
 const setLocalTrackMute = async (track: LocalTrack, muted: boolean) => {
   if (muted) {
