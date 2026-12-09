@@ -167,6 +167,12 @@ function handleLocalTrackPublished(
 ) {
   // when local tracks are ended, update UI to remove them from rendering
   if (!publication.track) return
+  // 止めた後にLiveKitが公開し直してきたトラックは、映らないので取り下げる
+  const track = toRaw(publication.track)
+  if (track.mediaStreamTrack.readyState === 'ended') {
+    void withdrawTrack(participant, track)
+    return
+  }
   tracksMap.value.set(publication.trackSid, {
     isRemote: false,
     trackPublication: publication,
@@ -631,11 +637,16 @@ const localVideoPublications = computed(() =>
       : []
   )
 )
-const isCameraOn = computed(() =>
-  localVideoPublications.value.some(p => !isScreenShareSource(p.source))
+// 再接続で公開し直せなかった映像も、止めるまではオンとして見せる
+const isCameraOn = computed(
+  () =>
+    localVideoPublications.value.some(p => !isScreenShareSource(p.source)) ||
+    (session.value?.cameraProcessors.size ?? 0) > 0
 )
-const isScreenSharing = computed(() =>
-  localVideoPublications.value.some(p => isScreenShareSource(p.source))
+const isScreenSharing = computed(
+  () =>
+    localVideoPublications.value.some(p => isScreenShareSource(p.source)) ||
+    (session.value?.screenShares.size ?? 0) > 0
 )
 
 const withdrawTrack = (participant: LocalParticipant, track: LocalTrack) =>
@@ -927,19 +938,16 @@ const publishScreenShare = async (
   isCancelled: () => boolean
 ) => {
   const { localParticipant } = target.room
-  const { screenShareAudioTracks } = target
+  const { screenShares } = target
   const publishedTracks: LocalTrack[] = []
   const videoTrack = localTracks.find(t => t.kind === Track.Kind.Video)
   const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
-  // 停止が属性の反映を待たずに音声も止められるよう、公開前から一組で持つ
-  if (videoTrack && audioTrack)
-    screenShareAudioTracks.set(videoTrack, audioTrack)
   const shouldAbort = () =>
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
   const abort = async () => {
-    if (videoTrack) screenShareAudioTracks.delete(videoTrack)
+    if (videoTrack) screenShares.delete(videoTrack)
     for (const t of publishedTracks) {
       await withdrawTrack(localParticipant, t)
     }
@@ -962,6 +970,8 @@ const publishScreenShare = async (
       publishedTracks.push(t)
     }
     if (shouldAbort()) return await abort()
+    // 停止が属性の反映を待たずに音声も止められるよう、公開できたら一組で持つ
+    if (videoTrack) screenShares.set(videoTrack, audioTrack)
 
     const videoSid = videoTrack?.sid
     const audioSid = audioTrack?.sid
@@ -1042,8 +1052,8 @@ const unpublishVideo = async (
   const { localParticipant } = target.room
   const videoSid = localpublication.trackSid
   target.stopCameraProcessor(track)
-  const audioTrack = target.screenShareAudioTracks.get(track)
-  target.screenShareAudioTracks.delete(track)
+  const audioTrack = target.screenShares.get(track)
+  target.screenShares.delete(track)
 
   const hasAttribute = !!localParticipant.attributes[videoSid]
   await localParticipant.unpublishTrack(track, true)
@@ -1082,6 +1092,7 @@ const stopVideoSources = (isScreenShare: boolean) =>
     for (const publication of publications) {
       await unpublishVideo(target, publication)
     }
+    target.stopUnpublishedVideo(isScreenShare ? 'screenShare' : 'camera')
   })
 
 /**

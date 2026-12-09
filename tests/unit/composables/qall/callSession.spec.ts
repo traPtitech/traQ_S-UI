@@ -58,7 +58,7 @@ describe('CallSession', () => {
     session.mixer = mixer as unknown as AudioStreamMixer
     const camera = createCameraProcessor()
     session.cameraProcessors.set({} as never, camera.cameraProcessor)
-    session.screenShareAudioTracks.set({} as never, {} as never)
+    session.screenShares.set({} as never, {} as never)
     const pending = vi.fn()
     session.hold(pending)
 
@@ -73,7 +73,7 @@ describe('CallSession', () => {
     expect(camera.backgroundTrack.stop).toHaveBeenCalledOnce()
     expect(camera.processor.disposeBackground).toHaveBeenCalledOnce()
     expect(session.cameraProcessors.size).toBe(0)
-    expect(session.screenShareAudioTracks.size).toBe(0)
+    expect(session.screenShares.size).toBe(0)
     expect(disconnect).toHaveBeenCalledOnce()
     expect(mixer.playFileSource).toHaveBeenCalledWith('qall_end')
     expect(micContext.close).toHaveBeenCalledOnce()
@@ -182,13 +182,13 @@ describe('CallSession', () => {
     const video = {} as never
     const mic = {} as never
     session.cameraProcessors.set(video, camera.cameraProcessor)
-    session.screenShareAudioTracks.set(video, {} as never)
+    session.screenShares.set(video, {} as never)
     session.micTrack = mic
 
     session.forgetTrack(video)
     expect(session.cameraProcessors.size).toBe(0)
     expect(camera.processor.track.stop).toHaveBeenCalledOnce()
-    expect(session.screenShareAudioTracks.size).toBe(0)
+    expect(session.screenShares.size).toBe(0)
     expect(session.micTrack).toBeDefined()
 
     const rawMicrophone = createTrack()
@@ -198,6 +198,28 @@ describe('CallSession', () => {
     session.forgetTrack(mic)
     expect(session.micTrack).toBeUndefined()
     expect(rawMicrophone.stop).toHaveBeenCalledOnce()
+  })
+
+  it('stops the video it owns but no longer publishes', () => {
+    const { room } = createRoom()
+    const session = new CallSession(room)
+    const camera = createCameraProcessor()
+    const cameraTrack = createTrack()
+    session.cameraProcessors.set(cameraTrack as never, camera.cameraProcessor)
+    const screen = createTrack()
+    const screenAudio = createTrack()
+    session.screenShares.set(screen as never, screenAudio as never)
+
+    session.stopUnpublishedVideo('camera')
+    expect(cameraTrack.stop).toHaveBeenCalledOnce()
+    expect(camera.processor.processor.stopProcessing).toHaveBeenCalledOnce()
+    expect(session.cameraProcessors.size).toBe(0)
+    expect(screen.stop).not.toHaveBeenCalled()
+
+    session.stopUnpublishedVideo('screenShare')
+    expect(screen.stop).toHaveBeenCalledOnce()
+    expect(screenAudio.stop).toHaveBeenCalledOnce()
+    expect(session.screenShares.size).toBe(0)
   })
 
   it('reaches every field from close', () => {
