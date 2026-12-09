@@ -2,18 +2,16 @@
   <transition name="zoom" appear>
     <!-- https://github.com/vuejs/rfcs/blob/master/active-rfcs/0017-transition-as-root.md -->
     <div v-if="shouldShow" :class="$style.container">
-      <div :class="$style.content">
-        <AuthenticateModal>
-          <LoginForm
-            v-if="type === 'login'"
-            :external-login="externalLogin"
-            :sign-up-allowed="signUpAllowed"
-          />
-          <RegistrationForm v-if="type === 'registration'" />
-          <ConsentForm v-if="type === 'consent'" />
-        </AuthenticateModal>
-        <OssLicensesLink />
-      </div>
+      <AuthenticateModal :class="$style.card">
+        <LoginForm
+          v-if="type === 'login'"
+          :external-login="externalLogin"
+          :sign-up-allowed="signUpAllowed"
+        />
+        <RegistrationForm v-if="type === 'registration'" />
+        <ConsentForm v-if="type === 'consent'" />
+      </AuthenticateModal>
+      <OssLicensesLink :class="$style.licenses" />
     </div>
   </transition>
 </template>
@@ -59,20 +57,27 @@ const shouldShow = computed(
 
 <style lang="scss" module>
 .container {
-  width: 100vw;
-  height: 100vh;
-  display: flex;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  // 画面が低いときは上下の余白を詰め、フォームとリンクの高さを確保する。
+  grid-template: minmax(0, 1fr) auto 1fr / minmax(0, 1fr);
+  justify-items: center;
   overflow: auto;
-  padding: 48px 24px;
+  padding-inline: 24px;
   scrollbar-gutter: stable;
 }
 
-.content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin: auto;
+.card {
+  grid-row: 2;
+}
+
+.licenses {
+  grid-row: 3;
+  align-self: start;
+}
+
+.container .licenses:focus-visible {
+  outline-offset: -2px;
 }
 </style>
