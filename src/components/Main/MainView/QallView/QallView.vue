@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { User } from '@traptitech/traq'
 
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { Track } from 'livekit-client'
 
@@ -176,6 +176,13 @@ const handleBackgroundSave = (data: {
 
 const showCameraDetailSetting = ref(false)
 const showShareScreenSettingDetail = ref(false)
+// 発言権限がなくなったら、発言用のパネルは閉じる。付け直したときに開いたまま出てこないように
+watch(canPublish, can => {
+  if (can) return
+  showSoundBoard.value = false
+  showCameraDetailSetting.value = false
+  showShareScreenSettingDetail.value = false
+})
 
 const showDanmaku = ref(true)
 const toggleDanmaku = () => {
