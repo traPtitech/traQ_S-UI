@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { reactive, shallowReactive } from 'vue'
 
 import type { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
 import type { LocalAudioTrack, LocalTrack, Room } from 'livekit-client'
@@ -32,11 +32,16 @@ export class CallSession {
   micStream?: MediaStream
   micTrack?: LocalAudioTrack
   /**
-   * 公開中のトラックごとの資源。再接続でSIDが変わっても引けるよう、トラックそのものをキーにする
+   * 公開できたカメラと画面共有。再接続でSIDが変わっても引けるよう、トラックそのものをキーにする。
+   * 公開し直せなかったものも止めるまで持ち、表示と停止はここも見る
    */
-  readonly cameraProcessors = new Map<LocalTrack, CameraProcessor>()
-  /** 属性の反映を待たずに止められるよう、画面共有の映像トラックから音声トラックを引く */
-  readonly screenShareAudioTracks = new Map<LocalTrack, LocalTrack>()
+  readonly cameraProcessors = shallowReactive(
+    new Map<LocalTrack, CameraProcessor>()
+  )
+  /** 画面共有の映像トラックから、同じ共有の音声トラックを引く */
+  readonly screenShares = shallowReactive(
+    new Map<LocalTrack, LocalTrack | undefined>()
+  )
   readonly starting = reactive<Record<VideoKind, boolean>>({
     camera: false,
     screenShare: false
@@ -113,7 +118,7 @@ export class CallSession {
    * 止まったトラックに結びついた資源を手放す
    */
   forgetTrack(track: LocalTrack) {
-    this.screenShareAudioTracks.delete(track)
+    this.screenShares.delete(track)
     this.stopCameraProcessor(track)
     if (this.micTrack === track) {
       this.micTrack = undefined
@@ -139,6 +144,24 @@ export class CallSession {
     this.micTrack = microphone.track
   }
 
+  /**
+   * 持っているのに公開されていない映像を止める。公開中のものは取り下げてから呼ぶ
+   */
+  stopUnpublishedVideo(kind: VideoKind) {
+    if (kind === 'camera') {
+      Array.from(this.cameraProcessors.keys()).forEach(track => {
+        track.stop()
+        this.stopCameraProcessor(track)
+      })
+      return
+    }
+    this.screenShares.forEach((audio, video) => {
+      video.stop()
+      audio?.stop()
+    })
+    this.screenShares.clear()
+  }
+
   stopMicrophone() {
     this.micStream?.getTracks().forEach(track => track.stop())
     this.micStream = undefined
@@ -149,7 +172,7 @@ export class CallSession {
     Array.from(this.cameraProcessors.keys()).forEach(track =>
       this.stopCameraProcessor(track)
     )
-    this.screenShareAudioTracks.clear()
+    this.screenShares.clear()
     this.micTrack = undefined
   }
 

@@ -500,6 +500,80 @@ describe('useLiveKitSDK sessions', () => {
     ).toEqual([Track.Source.Microphone])
   })
 
+  it('keeps showing and can stop video LiveKit could not republish', async () => {
+    await sdk.joinRoom('a')
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.addCameraTrack(undefined, 'original')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const processor = at(fake.FakeProcessor.instances, 0)
+    const { localParticipant } = room(0)
+    const videoTracks = Array.from(
+      localParticipant.trackPublications.values(),
+      p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
+    ).filter(t => t.kind === 'video' || t === audio)
+
+    // 公開し直しに失敗すると、止めずに外したままになる
+    for (const track of videoTracks) {
+      await localParticipant.unpublishTrack(track, false)
+    }
+    expect(sdk.isCameraOn.value).toBe(true)
+    expect(sdk.isScreenSharing.value).toBe(true)
+
+    await sdk.stopCamera()
+    expect(sdk.isCameraOn.value).toBe(false)
+    expect(processor.stopped).toBe(true)
+    expect(cameraTrack.stopped).toBe(true)
+    await sdk.stopScreenShare()
+    expect(sdk.isScreenSharing.value).toBe(false)
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('withdraws a stopped track that LiveKit republishes', async () => {
+    await sdk.joinRoom('a')
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.addCameraTrack(undefined, 'original')
+    const { localParticipant } = room(0)
+    const published = Array.from(
+      localParticipant.trackPublications.values(),
+      p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
+    ).find(t => t.kind === 'video')
+    if (!published) throw new Error('camera is not published')
+
+    // 公開し直しの途中で止めると、止まったトラックが公開される
+    await localParticipant.unpublishTrack(published, false)
+    await sdk.stopCamera()
+    await localParticipant.publishTrack(published)
+
+    await vi.waitFor(() =>
+      expect(
+        Array.from(localParticipant.trackPublications.values()).some(
+          p => (p as { kind: string }).kind === 'video'
+        )
+      ).toBe(false)
+    )
+    expect(sdk.isCameraOn.value).toBe(false)
+  })
+
   it('does not report a fallback microphone that is not used', async () => {
     rtcSettings.audioInputDeviceId.value = 'missing'
     const fallback = defer<unknown>()
