@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { normalizePath } from 'vite'
 import type { Plugin } from 'vite'
 
+import { generateEmbeddedNotices } from './gen-embedded-licenses.ts'
+
 const packageDirectory = /^.*\/node_modules\/(?:@[^/]+\/)?[^/?]+/
 const noticeFileName = /^(notice|copyright|patents)(?:[._-]|$)/i
 const utf8Bom = '\uFEFF'
@@ -93,16 +95,28 @@ export function dependencyLicenses(
             source: page
           })
 
+          const supplementalNotices = readFileSync(
+            new URL('./licenses/NOTICE.txt', import.meta.url),
+            'utf8'
+          ).trimEnd()
+
+          const notices = [supplementalNotices, generateEmbeddedNotices()]
+            .filter(Boolean)
+            .join('\n\n')
+
           const documents = [
-            ['NOTICE.txt', new URL('./licenses/NOTICE.txt', import.meta.url)],
-            ['LICENSE.txt', new URL('../LICENSE', import.meta.url)]
+            ['NOTICE.txt', `${notices}\n`],
+            [
+              'LICENSE.txt',
+              readFileSync(new URL('../LICENSE', import.meta.url), 'utf8')
+            ]
           ] as const
 
           for (const [name, source] of documents) {
             this.emitFile({
               type: 'asset',
               fileName: `${directory}/${name}`,
-              source: withUtf8Bom(readFileSync(source, 'utf8'))
+              source: withUtf8Bom(source)
             })
           }
         }
