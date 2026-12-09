@@ -2,15 +2,18 @@
   <transition name="zoom" appear>
     <!-- https://github.com/vuejs/rfcs/blob/master/active-rfcs/0017-transition-as-root.md -->
     <div v-if="shouldShow" :class="$style.container">
-      <AuthenticateModal>
-        <LoginForm
-          v-if="type === 'login'"
-          :external-login="externalLogin"
-          :sign-up-allowed="signUpAllowed"
-        />
-        <RegistrationForm v-if="type === 'registration'" />
-        <ConsentForm v-if="type === 'consent'" />
-      </AuthenticateModal>
+      <div :class="$style.content">
+        <AuthenticateModal>
+          <LoginForm
+            v-if="type === 'login'"
+            :external-login="externalLogin"
+            :sign-up-allowed="signUpAllowed"
+          />
+          <RegistrationForm v-if="type === 'registration'" />
+          <ConsentForm v-if="type === 'consent'" />
+        </AuthenticateModal>
+        <OssLicensesLink />
+      </div>
     </div>
   </transition>
 </template>
@@ -18,6 +21,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
 
+import OssLicensesLink from '/@/components/UI/OssLicensesLink.vue'
 import useVersion from '/@/composables/useVersion'
 import { RouteName } from '/@/router'
 import type { PageType } from '/@/views/AuthPage.vue'
@@ -61,5 +65,14 @@ const shouldShow = computed(
   overflow: auto;
   padding: 48px 24px;
   scrollbar-gutter: stable;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: auto;
 }
 </style>
