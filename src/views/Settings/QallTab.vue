@@ -122,6 +122,7 @@ import { computed, reactive, ref } from 'vue'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
+import { useToastStore } from '/@/store/ui/toast'
 
 const useDevicesInfo = () => {
   const { ensureDeviceIds, selectAvailableAudioInput } = useRtcSettings()
@@ -143,9 +144,15 @@ const useDevicesInfo = () => {
     return inputs.length > 0 && inputs.every(d => d.label === '')
   })
 
+  const { addErrorToast } = useToastStore()
   const requestPermission = async () => {
     await ensureDeviceIds()
     await fetchDeviceList()
+    if (needsPermission.value) {
+      addErrorToast(
+        'マイクの使用が許可されていません。ブラウザの設定を確認してください'
+      )
+    }
   }
 
   fetchDeviceList().then(() => {

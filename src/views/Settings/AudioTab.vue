@@ -29,6 +29,7 @@
             v-model="audioName"
             type="text"
             placeholder="音声ファイルの名前を入力"
+            :maxlength="soundNameMaxLength"
             required
           />
         </div>
@@ -76,12 +77,17 @@ import type { SoundboardItem } from '@traptitech/traq'
 
 import { onMounted, ref, useTemplateRef } from 'vue'
 
+import { isAxiosError } from 'axios'
+
 import AStamp from '/@/components/UI/AStamp.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 import apis from '/@/lib/apis'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 // UI imports
 import { useToastStore } from '/@/store/ui/toast'
+
+/** サーバーが受け付ける名前の長さ */
+const soundNameMaxLength = 32
 
 // UI・状態
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -120,7 +126,9 @@ const handleFileSelect = (event: Event) => {
   if (!file) return
 
   selectedFile.value = file
-  audioName.value = file.name.replace(/\.[^/.]+$/, '')
+  audioName.value = Array.from(file.name.replace(/\.[^/.]+$/, ''))
+    .slice(0, soundNameMaxLength)
+    .join('')
 }
 
 /**
@@ -148,7 +156,9 @@ const handleUpload = async () => {
     // eslint-disable-next-line no-console
     console.error('[Soundboard] failed to upload', e)
     addErrorToast(
-      'アップロードに失敗しました (30秒以内の mp3 / wav / ogg に対応しています)'
+      isAxiosError(e) && e.response?.status === 400
+        ? 'アップロードできない音声です (30秒以内の mp3 / wav / ogg に対応しています)'
+        : 'アップロードに失敗しました'
     )
   }
 }
