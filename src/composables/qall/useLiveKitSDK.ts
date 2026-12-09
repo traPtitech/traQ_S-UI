@@ -1169,14 +1169,16 @@ const releaseVideo = async (target: CallSession) => {
   const publications = Array.from(
     target.room.localParticipant.trackPublications.values()
   ).filter(p => p.kind === Track.Kind.Video)
-  for (const publication of publications) {
-    await unpublishVideo(target, publication).catch(e => {
+  // 手元で全部止めてから取り下げる
+  const withdrawals = publications.map(p =>
+    unpublishVideo(target, p).catch(e => {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to stop the video', e)
     })
-  }
+  )
   target.stopUnpublishedVideo('camera')
   target.stopUnpublishedVideo('screenShare')
+  await Promise.all(withdrawals)
 }
 
 const stopCamera = () => {

@@ -541,6 +541,33 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
+  it('stops the screen share locally before withdrawing it on revoke', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    const unpublish = localParticipant.unpublishTrack.getMockImplementation()
+    const withdrawing = defer()
+    localParticipant.unpublishTrack.mockImplementation(async (track, stop) => {
+      await withdrawing.promise
+      await unpublish?.(track, stop)
+    })
+
+    setCanPublish(0, false)
+
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    withdrawing.resolve()
+    await vi.waitFor(() =>
+      expect(localParticipant.trackPublications.size).toBe(0)
+    )
+  })
+
   it('stops video LiveKit could not republish when speaking is revoked', async () => {
     const cameraTrack = new fake.FakeTrack('video', 'camera')
     getUserMedia.mockImplementation(
