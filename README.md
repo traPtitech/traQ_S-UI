@@ -1,4 +1,4 @@
-# traQ-S_UI - traP Internal Messenger Application
+# traQ_S-UI - traP Internal Messenger Application
 
 [![GitHub release](https://img.shields.io/github/release/traPtitech/traQ_S-UI.svg)](https://GitHub.com/traPtitech/traQ_S-UI/releases/)
 ![CI](https://github.com/traPtitech/traQ_S-UI/workflows/CI/badge.svg)
