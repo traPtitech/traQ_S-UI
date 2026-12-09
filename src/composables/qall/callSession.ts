@@ -31,9 +31,12 @@ export class CallSession {
   micContext?: AudioContext
   micStream?: MediaStream
   micTrack?: LocalAudioTrack
-  readonly cameraProcessors = new Map<string, CameraProcessor>()
-  /** 属性の反映を待たずに止められるよう、画面共有の映像SIDから音声トラックを引く */
-  readonly screenShareAudioTracks = new Map<string, LocalTrack>()
+  /**
+   * 公開中のトラックごとの資源。再接続でSIDが変わっても引けるよう、トラックそのものをキーにする
+   */
+  readonly cameraProcessors = new Map<LocalTrack, CameraProcessor>()
+  /** 属性の反映を待たずに止められるよう、画面共有の映像トラックから音声トラックを引く */
+  readonly screenShareAudioTracks = new Map<LocalTrack, LocalTrack>()
   readonly starting = reactive<Record<VideoKind, boolean>>({
     camera: false,
     screenShare: false
@@ -96,10 +99,10 @@ export class CallSession {
     this.startGenerations[kind]++
   }
 
-  stopCameraProcessor(trackSid: string) {
-    const cameraProcessor = this.cameraProcessors.get(trackSid)
+  stopCameraProcessor(track: LocalTrack) {
+    const cameraProcessor = this.cameraProcessors.get(track)
     if (!cameraProcessor) return
-    this.cameraProcessors.delete(trackSid)
+    this.cameraProcessors.delete(track)
     cameraProcessor.processor.stopProcessing()
     cameraProcessor.track.stop()
     cameraProcessor.backgroundImageSrc?.getTracks().forEach(t => t.stop())
@@ -107,12 +110,12 @@ export class CallSession {
   }
 
   /**
-   * 公開をやめたトラックに結びついた資源を手放す
+   * 止まったトラックに結びついた資源を手放す
    */
-  forgetPublication(trackSid: string) {
-    this.screenShareAudioTracks.delete(trackSid)
-    this.stopCameraProcessor(trackSid)
-    if (this.micTrack?.sid === trackSid) this.micTrack = undefined
+  forgetTrack(track: LocalTrack) {
+    this.screenShareAudioTracks.delete(track)
+    this.stopCameraProcessor(track)
+    if (this.micTrack === track) this.micTrack = undefined
   }
 
   /**
@@ -140,8 +143,8 @@ export class CallSession {
 
   releaseLocalMedia() {
     this.stopMicrophone()
-    Array.from(this.cameraProcessors.keys()).forEach(sid =>
-      this.stopCameraProcessor(sid)
+    Array.from(this.cameraProcessors.keys()).forEach(track =>
+      this.stopCameraProcessor(track)
     )
     this.screenShareAudioTracks.clear()
     this.micTrack = undefined

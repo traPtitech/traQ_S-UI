@@ -57,8 +57,8 @@ describe('CallSession', () => {
     const mixer = { playFileSource: vi.fn(async () => undefined) }
     session.mixer = mixer as unknown as AudioStreamMixer
     const camera = createCameraProcessor()
-    session.cameraProcessors.set('video', camera.cameraProcessor)
-    session.screenShareAudioTracks.set('screen', {} as never)
+    session.cameraProcessors.set({} as never, camera.cameraProcessor)
+    session.screenShareAudioTracks.set({} as never, {} as never)
     const pending = vi.fn()
     session.hold(pending)
 
@@ -175,21 +175,23 @@ describe('CallSession', () => {
     ).toBe(true)
   })
 
-  it('forgets the resources tied to an unpublished track', () => {
+  it('forgets the resources tied to a stopped track', () => {
     const { room } = createRoom()
     const session = new CallSession(room)
     const camera = createCameraProcessor()
-    session.cameraProcessors.set('video', camera.cameraProcessor)
-    session.screenShareAudioTracks.set('video', {} as never)
-    session.micTrack = { sid: 'mic' } as never
+    const video = {} as never
+    const mic = {} as never
+    session.cameraProcessors.set(video, camera.cameraProcessor)
+    session.screenShareAudioTracks.set(video, {} as never)
+    session.micTrack = mic
 
-    session.forgetPublication('video')
+    session.forgetTrack(video)
     expect(session.cameraProcessors.size).toBe(0)
     expect(camera.processor.track.stop).toHaveBeenCalledOnce()
     expect(session.screenShareAudioTracks.size).toBe(0)
     expect(session.micTrack).toBeDefined()
 
-    session.forgetPublication('mic')
+    session.forgetTrack(mic)
     expect(session.micTrack).toBeUndefined()
   })
 
