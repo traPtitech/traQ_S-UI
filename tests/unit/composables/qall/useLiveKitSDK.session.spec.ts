@@ -1274,6 +1274,10 @@ describe('useLiveKitSDK with injected failures', () => {
         fake.FakeProcessor.instances.every(p => p.stopped)
       )
       expectThat('stopCamera turns the camera off', !sdk.isCameraOn.value)
+      expectThat(
+        'stopCamera ends the camera start',
+        !sdk.isCameraStarting.value
+      )
 
       await step(() => sdk.addCameraTrack(undefined, 'original'))
       await step(() => sdk.stopScreenShare())
@@ -1284,6 +1288,10 @@ describe('useLiveKitSDK with injected failures', () => {
       expectThat(
         'stopScreenShare turns sharing off',
         !sdk.isScreenSharing.value
+      )
+      expectThat(
+        'stopScreenShare ends the screen share start',
+        !sdk.isScreenShareStarting.value
       )
       // 消す更新そのものが失敗したときは残りうる
       const clearingFailed =
