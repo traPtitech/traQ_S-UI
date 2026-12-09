@@ -151,6 +151,7 @@ async function handleParticipantPermissionsChanged(
     isMicOn.value = false
     addInfoToast('発言権限がなくなりました')
     void target.releaseMicrophone()
+    void releaseVideo(target)
     return
   }
   const isCancelled = target.startMicrophone()
@@ -1082,6 +1083,24 @@ const stopVideoSources = (isScreenShare: boolean) =>
       await unpublishVideo(target, publication)
     }
   })
+
+/**
+ * 発言権限がなくなったとき、開始中のものも含めて映像を止める。
+ * サーバーがすでに取り下げていることもあるので、失敗は知らせない
+ */
+const releaseVideo = async (target: CallSession) => {
+  target.cancelVideoStarts('camera')
+  target.cancelVideoStarts('screenShare')
+  const publications = Array.from(
+    target.room.localParticipant.trackPublications.values()
+  ).filter(p => p.kind === Track.Kind.Video)
+  for (const publication of publications) {
+    await unpublishVideo(target, publication).catch(e => {
+      // eslint-disable-next-line no-console
+      console.warn('[Qall] failed to stop the video', e)
+    })
+  }
+}
 
 const stopCamera = () => {
   session.value?.cancelVideoStarts('camera')

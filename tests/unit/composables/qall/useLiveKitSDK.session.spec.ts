@@ -492,6 +492,39 @@ describe('useLiveKitSDK sessions', () => {
     expect(room(0).localParticipant.trackPublications.size).toBe(0)
   })
 
+  it('stops the video when the speaking permission is revoked', async () => {
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.joinRoom('a')
+    await sdk.addCameraTrack(undefined, 'blur')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const processor = at(fake.FakeProcessor.instances, 0)
+
+    setCanPublish(0, false)
+
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+    expect(processor.stopped).toBe(true)
+    expect(cameraTrack.stopped).toBe(true)
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(sdk.isCameraOn.value).toBe(false)
+    expect(sdk.isScreenSharing.value).toBe(false)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
   it('does not publish a microphone revoked while it is acquired', async () => {
     await sdk.joinRoom('a')
     setCanPublish(0, false)
