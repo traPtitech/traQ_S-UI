@@ -11,7 +11,7 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
-const { addScreenShareTrack } = useQall()
+const { addScreenShareTrack, isScreenShareStarting } = useQall()
 
 const handleScreenShare = async () => {
   emit('close')
@@ -32,6 +32,7 @@ const handleClose = () => {
           <FormButton
             label="画面共有を追加"
             type="primary"
+            :disabled="isScreenShareStarting"
             @click="handleScreenShare"
           />
         </div>

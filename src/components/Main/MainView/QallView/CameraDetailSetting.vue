@@ -27,7 +27,7 @@ const backgroundImage = ref<File | undefined>()
 const selectedCamera = ref('')
 const selectedVideoInput = ref<MediaDeviceInfo>()
 
-const { addCameraTrack } = useQall()
+const { addCameraTrack, isCameraStarting } = useQall()
 
 watch(selectedCamera, () => {
   handleSave()
@@ -171,6 +171,7 @@ const handleClose = () => {
           <FormButton
             label="カメラを追加"
             type="primary"
+            :disabled="isCameraStarting"
             @click="handleAddCameraTrack"
           />
         </div>
