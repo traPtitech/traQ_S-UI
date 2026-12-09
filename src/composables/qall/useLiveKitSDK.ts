@@ -60,6 +60,7 @@ type CameraProcessor = {
   processor: VirtualBackgroundProcessor
   track: MediaStreamVideoTrack
   backgroundImageSrc?: MediaStream
+  disposeBackground?: () => void
 }
 
 const room = shallowRef<Room>()
@@ -228,75 +229,127 @@ function handleParticipantDisconnected(participant: Participant) {
   mixer.value?.playFileSource('qall_left')
 }
 
-const joinRoom = async (roomName: string, asWebinar: boolean = false) => {
+const whileCurrent =
+  <A extends unknown[]>(target: Room, handler: (...args: A) => void) =>
+  (...args: A) => {
+    if (room.value === target) handler(...args)
+  }
+
+/**
+ * @returns 参加できたか。参加の途中で退出した場合はfalse
+ */
+const joinRoom = async (
+  roomName: string,
+  asWebinar: boolean = false
+): Promise<boolean> => {
   notifiedMissingMicrophone = false
   notifiedSpeakerProblems.clear()
+  const newRoom = new Room({ dynacast: true, adaptiveStream: true })
+  room.value = newRoom
+  const isCurrent = () => room.value === newRoom
   try {
     const endpoint = (await apis.getQallEndpoints()).data.endpoint
     const token = (await apis.getLiveKitToken(roomName, asWebinar)).data.token
+    if (!isCurrent()) return false
 
     // pre-warm connection, this can be called as early as your page is loaded
     //room.prepareConnection("https://livekit-test.trap.show:39357", token);
-    room.value = new Room({ dynacast: true, adaptiveStream: true })
-    await room.value.prepareConnection(endpoint, token)
+    await newRoom.prepareConnection(endpoint, token)
 
     // set up event listeners
-    room.value
-      .on(RoomEvent.TrackSubscribed, handleTrackSubscribed)
-      .on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed)
-      .on(RoomEvent.ActiveSpeakersChanged, handleActiveSpeakerChange)
-      .on(RoomEvent.Disconnected, handleDisconnect)
-      .on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished)
-      .on(RoomEvent.LocalTrackPublished, handleLocalTrackPublished)
-      .on(RoomEvent.DataReceived, handleDataReceived)
+    newRoom
+      .on(
+        RoomEvent.TrackSubscribed,
+        whileCurrent(newRoom, handleTrackSubscribed)
+      )
+      .on(
+        RoomEvent.TrackUnsubscribed,
+        whileCurrent(newRoom, handleTrackUnsubscribed)
+      )
+      .on(
+        RoomEvent.ActiveSpeakersChanged,
+        whileCurrent(newRoom, handleActiveSpeakerChange)
+      )
+      .on(RoomEvent.Disconnected, whileCurrent(newRoom, handleDisconnect))
+      .on(
+        RoomEvent.LocalTrackUnpublished,
+        whileCurrent(newRoom, handleLocalTrackUnpublished)
+      )
+      .on(
+        RoomEvent.LocalTrackPublished,
+        whileCurrent(newRoom, handleLocalTrackPublished)
+      )
+      .on(RoomEvent.DataReceived, whileCurrent(newRoom, handleDataReceived))
       .on(
         RoomEvent.ParticipantAttributesChanged,
-        handleParticipantAttributesChanged
+        whileCurrent(newRoom, handleParticipantAttributesChanged)
       )
-      .on(RoomEvent.ParticipantConnected, handleParticipantConnected)
-      .on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
+      .on(
+        RoomEvent.ParticipantConnected,
+        whileCurrent(newRoom, handleParticipantConnected)
+      )
+      .on(
+        RoomEvent.ParticipantDisconnected,
+        whileCurrent(newRoom, handleParticipantDisconnected)
+      )
       .on(
         RoomEvent.ParticipantPermissionsChanged,
-        handleParticipantPermissionsChanged
+        whileCurrent(newRoom, handleParticipantPermissionsChanged)
       )
-      .on(RoomEvent.RoomMetadataChanged, handleRoomMetadataChanged)
+      .on(
+        RoomEvent.RoomMetadataChanged,
+        whileCurrent(newRoom, handleRoomMetadataChanged)
+      )
 
     // connect to room
-    await room.value.connect(endpoint, token)
+    await newRoom.connect(endpoint, token)
+    if (!isCurrent()) {
+      await newRoom.disconnect()
+      return false
+    }
     canPublish.value =
-      room.value.localParticipant?.permissions?.canPublish ?? false
-    isWebinar.value = parseIsWebinar(room.value.metadata)
+      newRoom.localParticipant?.permissions?.canPublish ?? false
+    isWebinar.value = parseIsWebinar(newRoom.metadata)
     updateParticipantIdentities()
 
-    if (room.value.localParticipant?.permissions?.canPublish) {
+    if (newRoom.localParticipant?.permissions?.canPublish) {
       const generation = permissionGeneration
       await addMicTrack({
         isCurrent: () => generation === permissionGeneration
       })
     }
 
-    await room.value.localParticipant.setAttributes({})
-    room.value.remoteParticipants.forEach(participant => {
+    await newRoom.localParticipant.setAttributes({})
+    if (!isCurrent()) return false
+    newRoom.remoteParticipants.forEach(participant => {
       Object.entries(participant.attributes).forEach(([videoSid, audioSid]) =>
         setScreenShareAudio(videoSid, audioSid)
       )
     })
 
     const mixerContext = new ExtendedAudioContext()
-    mixerAudioContext.value = mixerContext
-    void applyAudioOutputDevice(mixerContext)
-    mixer.value = new AudioStreamMixer(
+    const newMixer = new AudioStreamMixer(
       mixerContext,
       rtcSettings.masterVolume.value
     )
-    await mixer.value.initializePromise
-    await mixer.value.playFileSource('qall_start')
+    mixerAudioContext.value = mixerContext
+    mixer.value = newMixer
+    void applyAudioOutputDevice(mixerContext)
+    await newMixer.initializePromise
+    if (!isCurrent()) return false
+    await newMixer.playFileSource('qall_start')
   } catch (e) {
+    if (!isCurrent()) {
+      await newRoom.disconnect()
+      return false
+    }
     await leaveRoom({ silent: true })
     throw e
   }
+  if (!isCurrent()) return false
 
   window.addEventListener('beforeunload', handleBeforeUnload)
+  return true
 }
 
 const handleBeforeUnload = () => {
@@ -316,34 +369,34 @@ const screenShareTracks = computed(() =>
 )
 
 async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
-  // Leave the room by calling 'disconnect' method over the Room object
-  videoOperation = Promise.resolve()
-  await room.value?.disconnect()
-  releaseLocalMedia()
-  if (!silent) {
-    await mixer.value?.playFileSource('qall_end')
-  }
-
+  // 待っている間に次の通話に参加しても、この通話の後片付けが触れないよう先に切り離す
+  const leavingRoom = room.value
+  const leavingMixer = mixer.value
+  const leavingMixerContext = mixerAudioContext.value
+  room.value = undefined
+  mixer.value = undefined
   canPublish.value = false
   isWebinar.value = false
-  const closingMixerContext = mixerAudioContext.value
   mixerAudioContext.value = undefined
-  if (closingMixerContext) {
+  if (leavingRoom) releasePendingMedia(leavingRoom)
+  releaseLocalMedia()
+  tracksMap.value.clear()
+  screenShareTrackSidMap.value.clear()
+  participantIdentities.value = []
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+
+  await leavingRoom?.disconnect()
+  if (!silent) {
+    await leavingMixer?.playFileSource('qall_end')
+  }
+  if (leavingMixerContext) {
     setTimeout(() => {
-      closingMixerContext.close().catch(e => {
+      leavingMixerContext.close().catch(e => {
         // eslint-disable-next-line no-console
         console.warn('[Qall] failed to close the audio context', e)
       })
     }, 2000)
   }
-
-  // Empty all variables
-  room.value = undefined
-  tracksMap.value.clear()
-  screenShareTrackSidMap.value.clear()
-  participantIdentities.value = []
-  mixer.value = undefined
-  window.removeEventListener('beforeunload', handleBeforeUnload)
 }
 
 const releaseLocalMedia = () => {
@@ -532,7 +585,7 @@ const addMicTrack = async ({
     // eslint-disable-next-line no-console
     console.error(e)
     cleanUp()
-    if (!isCurrent()) return false
+    if (!isCurrent() || room.value !== startRoom) return false
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       addErrorToast(
         'マイクの使用が許可されていません。ブラウザの設定を確認してください'
@@ -584,16 +637,47 @@ const toggleMicTrack = async () => {
   }
 }
 
-let videoOperation: Promise<unknown> = Promise.resolve()
+const videoOperations = new WeakMap<Room, Promise<unknown>>()
 
-const runVideoOperation = <T>(operation: () => Promise<T>): Promise<T> => {
-  const result = videoOperation.then(operation)
-  videoOperation = result.catch(() => undefined)
+const runVideoOperation = <T>(
+  targetRoom: Room,
+  operation: () => Promise<T>
+): Promise<T> => {
+  const result = (videoOperations.get(targetRoom) ?? Promise.resolve()).then(
+    operation
+  )
+  videoOperations.set(
+    targetRoom,
+    result.catch(() => undefined)
+  )
   return result
 }
 
-const isCameraStarting = ref(false)
-const isScreenShareStarting = ref(false)
+const pendingMediaCleanups = new WeakMap<Room, Set<() => void>>()
+
+const holdPendingMedia = (targetRoom: Room, cleanup: () => void) => {
+  const cleanups = pendingMediaCleanups.get(targetRoom) ?? new Set()
+  pendingMediaCleanups.set(targetRoom, cleanups)
+  cleanups.add(cleanup)
+  return () => {
+    cleanups.delete(cleanup)
+  }
+}
+
+const releasePendingMedia = (targetRoom: Room) => {
+  const cleanups = pendingMediaCleanups.get(targetRoom)
+  pendingMediaCleanups.delete(targetRoom)
+  cleanups?.forEach(cleanup => cleanup())
+}
+
+const cameraStartingRoom = shallowRef<Room>()
+const screenShareStartingRoom = shallowRef<Room>()
+const isCameraStarting = computed(
+  () => !!room.value && cameraStartingRoom.value === room.value
+)
+const isScreenShareStarting = computed(
+  () => !!room.value && screenShareStartingRoom.value === room.value
+)
 const videoStartGenerations = { camera: 0, screenShare: 0 }
 
 const isScreenShareSource = (source: Track.Source) =>
@@ -635,6 +719,7 @@ type CameraMedia = {
   track: MediaStreamVideoTrack
   processor: VirtualBackgroundProcessor
   backgroundImageSrc?: MediaStream
+  disposeBackground?: () => void
   localTrack: LocalVideoTrack
 }
 
@@ -642,11 +727,13 @@ const stopCameraMedia = ({
   track,
   processor,
   backgroundImageSrc,
+  disposeBackground,
   localTrack
 }: Partial<CameraMedia>) => {
   processor?.stopProcessing()
   track?.stop()
   backgroundImageSrc?.getTracks().forEach(t => t.stop())
+  disposeBackground?.()
   localTrack?.stop()
 }
 
@@ -670,27 +757,61 @@ const waitForVideo = (video: HTMLVideoElement) =>
     )
   })
 
+const createVideoBackground = async (
+  media: Partial<CameraMedia>,
+  video: HTMLVideoElement,
+  release?: () => void
+) => {
+  const background: { drawing?: ReturnType<typeof drawVideoToCanvas> } = {}
+  media.disposeBackground = () => {
+    background.drawing?.dispose()
+    video.pause()
+    video.removeAttribute('src')
+    video.srcObject = null
+    video.load()
+    release?.()
+  }
+  await waitForVideo(video)
+  background.drawing = drawVideoToCanvas(video)
+  return background.drawing?.canvas
+}
+
 const acquireCamera = async (
+  media: Partial<CameraMedia>,
+  isCancelled: () => boolean,
   videoInputDevice: MediaDeviceInfo | undefined,
   backgroundType: 'original' | 'blur' | 'file' | 'screen' | undefined,
   backgroundFile: File | undefined
 ): Promise<CameraMedia | undefined> => {
-  const media: Partial<CameraMedia> = {}
   try {
+    // 画面選択はクリック直後でないと開けないので、カメラの許可より先に始める
+    if (backgroundType === 'screen') {
+      media.backgroundImageSrc = await navigator.mediaDevices.getDisplayMedia({
+        video: true
+      })
+      if (isCancelled()) {
+        stopCameraMedia(media)
+        return undefined
+      }
+    }
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { deviceId: videoInputDevice?.deviceId }
     })
     const track = stream.getVideoTracks()[0]
+    media.track = track
+    if (isCancelled()) {
+      stopCameraMedia(media)
+      return undefined
+    }
     if (!track) {
+      stopCameraMedia(media)
       addErrorToast('映像が取得できませんでした')
       return undefined
     }
-    media.track = track
     const processor = new VirtualBackgroundProcessor(
       virtualBackgroundAssetsPath
     )
     media.processor = processor
-    let backgroundImageSrc: MediaStream | undefined
     let options = {}
 
     if (backgroundType === 'blur') {
@@ -703,45 +824,64 @@ const acquireCamera = async (
       if (backgroundFile.type.startsWith('image/')) {
         //画像のとき
         const imageBitmap = await createImageBitmap(blob)
+        media.disposeBackground = () => imageBitmap.close()
         options = {
           backgroundImage: imageBitmap
         }
       } else if (backgroundFile.type.startsWith('video/')) {
         //動画のとき
+        const url = URL.createObjectURL(blob)
         const video = document.createElement('video')
-        video.src = URL.createObjectURL(blob)
+        video.src = url
         video.muted = true
         video.loop = true
-        const videoElement = await waitForVideo(video)
-        const canvas = drawVideoToCanvas(videoElement)
         options = {
-          backgroundImage: canvas
+          backgroundImage: await createVideoBackground(media, video, () =>
+            URL.revokeObjectURL(url)
+          )
         }
       }
-    } else if (backgroundType === 'screen') {
-      backgroundImageSrc = await navigator.mediaDevices.getDisplayMedia({
-        video: true
-      })
-      media.backgroundImageSrc = backgroundImageSrc
+    } else if (backgroundType === 'screen' && media.backgroundImageSrc) {
       const video = document.createElement('video')
-      video.srcObject = backgroundImageSrc
+      video.srcObject = media.backgroundImageSrc
       video.autoplay = true
       video.muted = true
-      const videoElement = await waitForVideo(video)
-
-      const canvas = drawVideoToCanvas(videoElement)
       options = {
-        backgroundImage: canvas
+        backgroundImage: await createVideoBackground(media, video)
       }
+    }
+    if (isCancelled()) {
+      stopCameraMedia(media)
+      return undefined
     }
     const processedTrack = await processor.startProcessing(track, options)
     const localTrack = new LocalVideoTrack(processedTrack)
     localTrack.source = Track.Source.Camera
-    return { track, processor, backgroundImageSrc, localTrack }
+    media.localTrack = localTrack
+    if (isCancelled()) {
+      stopCameraMedia(media)
+      return undefined
+    }
+    return {
+      track,
+      processor,
+      backgroundImageSrc: media.backgroundImageSrc,
+      disposeBackground: media.disposeBackground,
+      localTrack
+    }
   } catch (e) {
+    stopCameraMedia(media)
+    if (isCancelled()) return undefined
+    if (
+      e instanceof DOMException &&
+      (e.name === 'NotAllowedError' || e.name === 'AbortError') &&
+      backgroundType === 'screen' &&
+      !media.track
+    ) {
+      return undefined
+    }
     // eslint-disable-next-line no-console
     console.error(e)
-    stopCameraMedia(media)
     addErrorToast('カメラの共有に失敗しました')
     return undefined
   }
@@ -777,7 +917,8 @@ const publishCamera = async (
   cameraProcessorMap.value.set(media.localTrack.sid, {
     processor: media.processor,
     track: media.track,
-    backgroundImageSrc: media.backgroundImageSrc
+    backgroundImageSrc: media.backgroundImageSrc,
+    disposeBackground: media.disposeBackground
   })
   return true
 }
@@ -790,21 +931,31 @@ const addCameraTrack = async (
   if (isCameraStarting.value) return false
   const targetRoom = roomForVideo()
   if (!targetRoom) return false
-  isCameraStarting.value = true
+  cameraStartingRoom.value = targetRoom
   const generation = videoStartGenerations.camera
-  const isCancelled = () => generation !== videoStartGenerations.camera
+  const isCancelled = () =>
+    generation !== videoStartGenerations.camera || room.value !== targetRoom
+  const pending: Partial<CameraMedia> = {}
+  const releaseHold = holdPendingMedia(targetRoom, () =>
+    stopCameraMedia(pending)
+  )
   try {
     const media = await acquireCamera(
+      pending,
+      isCancelled,
       videoInputDevice,
       backgroundType,
       backgroundFile
     )
     if (!media) return false
-    return await runVideoOperation(() =>
+    return await runVideoOperation(targetRoom, () =>
       publishCamera(targetRoom, media, isCancelled)
     )
   } finally {
-    isCameraStarting.value = false
+    releaseHold()
+    if (cameraStartingRoom.value === targetRoom) {
+      cameraStartingRoom.value = undefined
+    }
   }
 }
 
@@ -814,12 +965,21 @@ const drawVideoToCanvas = (video: HTMLVideoElement) => {
     desynchronized: true
   })
   if (!canvasCtx) return
+  let frame = 0
+  let disposed = false
   const updateCanvas = () => {
+    if (disposed) return
     canvasCtx.drawImage(video, 0, 0)
-    requestAnimationFrame(updateCanvas)
+    frame = requestAnimationFrame(updateCanvas)
   }
   updateCanvas()
-  return canvas
+  return {
+    canvas,
+    dispose: () => {
+      disposed = true
+      cancelAnimationFrame(frame)
+    }
+  }
 }
 
 const screenShareAudioTracks = new Map<string, LocalTrack>()
@@ -893,9 +1053,11 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   if (isScreenShareStarting.value) return false
   const targetRoom = roomForVideo()
   if (!targetRoom) return false
-  isScreenShareStarting.value = true
+  screenShareStartingRoom.value = targetRoom
   const generation = videoStartGenerations.screenShare
-  const isCancelled = () => generation !== videoStartGenerations.screenShare
+  const isCancelled = () =>
+    generation !== videoStartGenerations.screenShare ||
+    room.value !== targetRoom
   try {
     let localTracks: LocalTrack[]
     try {
@@ -920,11 +1082,17 @@ const addScreenShareTrack = async (): Promise<boolean> => {
       addErrorToast('スクリーン共有に失敗しました')
       return false
     }
-    return await runVideoOperation(() =>
+    if (isCancelled()) {
+      localTracks.forEach(t => t.stop())
+      return false
+    }
+    return await runVideoOperation(targetRoom, () =>
       publishScreenShare(targetRoom, localTracks, isCancelled)
     )
   } finally {
-    isScreenShareStarting.value = false
+    if (screenShareStartingRoom.value === targetRoom) {
+      screenShareStartingRoom.value = undefined
+    }
   }
 }
 
@@ -934,6 +1102,7 @@ const stopCameraProcessor = (trackSid: string) => {
   cameraProcessor.processor.stopProcessing()
   cameraProcessor.track.stop()
   cameraProcessor.backgroundImageSrc?.getTracks().forEach(track => track.stop())
+  cameraProcessor.disposeBackground?.()
   cameraProcessorMap.value.delete(trackSid)
 }
 

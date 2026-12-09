@@ -131,8 +131,9 @@ export const useQall = () => {
           addErrorToast('接続に失敗しました')
           return
         }
-        await joinRoom(channelName, isWebinar)
-        callingChannel.value = channelName
+        if (await joinRoom(channelName, isWebinar)) {
+          callingChannel.value = channelName
+        }
       } catch (e) {
         // eslint-disable-next-line no-console
         console.error('[Qall] failed to join', e)
