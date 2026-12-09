@@ -104,6 +104,7 @@ export class CallSession {
    * isCancelledは取り消されたかを返し、finishは開始を終えたら呼ぶ
    */
   startVideo(kind: VideoKind, stopPending: () => void) {
+    this.starting[kind] = true
     const generation = this.startGenerations[kind]
     const release = this.hold(stopPending)
     const stopNow = () => {
@@ -111,17 +112,21 @@ export class CallSession {
       stopPending()
     }
     this.pendingStarts[kind].add(stopNow)
+    const isCancelled = () =>
+      this.closed || generation !== this.startGenerations[kind]
     return {
-      isCancelled: () =>
-        this.closed || generation !== this.startGenerations[kind],
+      isCancelled,
       finish: () => {
         release()
         this.pendingStarts[kind].delete(stopNow)
+        // 取り消した開始は、取り消した時点で表示を戻している
+        if (!isCancelled()) this.starting[kind] = false
       }
     }
   }
 
   cancelVideoStarts(kind: VideoKind) {
+    this.starting[kind] = false
     this.startGenerations[kind]++
     const pending = Array.from(this.pendingStarts[kind])
     this.pendingStarts[kind].clear()

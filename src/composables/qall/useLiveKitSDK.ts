@@ -959,7 +959,6 @@ const addCameraTrack = async (
   if (isCameraStarting.value) return false
   const target = sessionForVideo()
   if (!target) return false
-  target.starting.camera = true
   const pending: Partial<CameraMedia> = {}
   const { isCancelled, finish } = target.startVideo('camera', () =>
     stopCameraMedia(pending)
@@ -978,7 +977,6 @@ const addCameraTrack = async (
     )
   } finally {
     finish()
-    target.starting.camera = false
   }
 }
 
@@ -1076,7 +1074,6 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   if (isScreenShareStarting.value) return false
   const target = sessionForVideo()
   if (!target) return false
-  target.starting.screenShare = true
   let localTracks: LocalTrack[] = []
   const { isCancelled, finish } = target.startVideo('screenShare', () =>
     localTracks.forEach(t => t.stop())
@@ -1101,7 +1098,7 @@ const addScreenShareTrack = async (): Promise<boolean> => {
       }
       // eslint-disable-next-line no-console
       console.error(e)
-      addErrorToast('スクリーン共有に失敗しました')
+      if (!isCancelled()) addErrorToast('スクリーン共有に失敗しました')
       return false
     }
     if (isCancelled()) {
@@ -1114,7 +1111,6 @@ const addScreenShareTrack = async (): Promise<boolean> => {
     )
   } finally {
     finish()
-    target.starting.screenShare = false
   }
 }
 
