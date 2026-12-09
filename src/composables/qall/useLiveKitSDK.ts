@@ -179,6 +179,8 @@ function handleLocalTrackPublished(
     userName: userIdFromIdentity(participant.identity),
     identity: participant.identity
   })
+  const current = session.value
+  if (current) void resendScreenShareAttribute(current, track)
 }
 
 function handleActiveSpeakerChange(speakers: Participant[]) {
@@ -548,7 +550,8 @@ const addMicTrack = async ({
       throw new Error('Failed to get audio track')
     }
 
-    livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, false)
+    // 再接続でLiveKitがマイクを取り直すと加工を通らなくなるので、自前のトラックとして渡す
+    livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, true)
     livekitAudioTrack.source = Track.Source.Microphone
 
     if (startMuted) {
@@ -654,6 +657,72 @@ const withdrawTrack = (participant: LocalParticipant, track: LocalTrack) =>
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to withdraw a track', e)
   })
+
+/**
+ * 手元で止めたトラックの公開を取り下げる。どれかが失敗しても残りを試してから投げる
+ */
+const withdrawTracks = async (
+  participant: LocalParticipant,
+  tracks: LocalTrack[],
+  attributeToClear?: string
+) => {
+  const results: PromiseSettledResult<unknown>[] = await Promise.allSettled(
+    tracks.map(t => participant.unpublishTrack(t, true))
+  )
+  if (attributeToClear) {
+    results.push(
+      ...(await Promise.allSettled([
+        participant.setAttributes({ [attributeToClear]: '' })
+      ]))
+    )
+  }
+  const failure = results.find(r => r.status === 'rejected')
+  if (failure) throw failure.reason
+}
+
+/**
+ * 再接続で公開し直すとSIDが変わるので、画面共有の映像と音声がそろったら対応を送り直す
+ */
+const resendScreenShareAttribute = async (
+  target: CallSession,
+  track: LocalTrack
+) => {
+  const pair = Array.from(target.screenShares).find(
+    ([video, audio]) => video === track || audio === track
+  )
+  const [video, audio] = pair ?? []
+  if (!video || !audio) return
+  const participant = target.room.localParticipant
+  const isPublished = (t: LocalTrack) => {
+    const published = t.sid && participant.trackPublications.get(t.sid)?.track
+    return !!published && toRaw(published) === t
+  }
+  const videoSid = video.sid
+  const audioSid = audio.sid
+  if (!videoSid || !audioSid || !isPublished(video) || !isPublished(audio)) {
+    return
+  }
+  if (participant.attributes[videoSid] === audioSid) return
+  const staleKeys = Object.keys(participant.attributes).filter(
+    key =>
+      participant.attributes[key] && !participant.trackPublications.has(key)
+  )
+  try {
+    await participant.setAttributes({
+      ...Object.fromEntries(staleKeys.map(key => [key, ''])),
+      [videoSid]: audioSid
+    })
+    if (target.isClosed) return
+    if (target.screenShares.get(video) !== audio) {
+      await participant.setAttributes({ [videoSid]: '' })
+      return
+    }
+    screenShareTrackSidMap.value.set(videoSid, audioSid)
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to resend the screen share attribute', e)
+  }
+}
 
 const sessionForVideo = () => {
   const current = session.value
@@ -946,12 +1015,16 @@ const publishScreenShare = async (
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
-  const abort = async () => {
-    if (videoTrack) screenShares.delete(videoTrack)
-    for (const t of publishedTracks) {
-      await withdrawTrack(localParticipant, t)
-    }
-    localTracks.forEach(t => t.stop())
+  const abort = async (attributeToClear?: string) => {
+    localTracks.forEach(t => target.stopVideoTrack(t))
+    await withdrawTracks(
+      localParticipant,
+      publishedTracks,
+      attributeToClear
+    ).catch(e => {
+      // eslint-disable-next-line no-console
+      console.warn('[Qall] failed to withdraw the screen share', e)
+    })
     return false
   }
 
@@ -977,13 +1050,7 @@ const publishScreenShare = async (
     const audioSid = audioTrack?.sid
     if (audioTrack && audioSid && videoSid) {
       await localParticipant.setAttributes({ [videoSid]: audioSid })
-      if (shouldAbort()) {
-        await abort()
-        await localParticipant
-          .setAttributes({ [videoSid]: '' })
-          .catch(() => undefined)
-        return false
-      }
+      if (shouldAbort()) return await abort(videoSid)
       screenShareTrackSidMap.value.set(videoSid, audioSid)
     }
     return true
@@ -1051,18 +1118,12 @@ const unpublishVideo = async (
   if (!track) return
   const { localParticipant } = target.room
   const videoSid = localpublication.trackSid
-  target.stopCameraProcessor(track)
-  const audioTrack = target.screenShares.get(track)
-  target.screenShares.delete(track)
-
-  const hasAttribute = !!localParticipant.attributes[videoSid]
-  await localParticipant.unpublishTrack(track, true)
-  if (audioTrack) {
-    await localParticipant.unpublishTrack(audioTrack, true)
-  }
-  if (hasAttribute) {
-    await localParticipant.setAttributes({ [videoSid]: '' })
-  }
+  const tracks = target.stopVideoTrack(track)
+  await withdrawTracks(
+    localParticipant,
+    tracks,
+    localParticipant.attributes[videoSid] ? videoSid : undefined
+  )
 }
 
 const runVideoStop = async (stop: (target: CallSession) => Promise<void>) => {
@@ -1089,10 +1150,13 @@ const stopVideoSources = (isScreenShare: boolean) =>
         p.kind === Track.Kind.Video &&
         isScreenShareSource(p.source) === isScreenShare
     )
-    for (const publication of publications) {
-      await unpublishVideo(target, publication)
-    }
+    // 手元で全部止めてから取り下げる
+    const withdrawals = publications.map(p => unpublishVideo(target, p))
     target.stopUnpublishedVideo(isScreenShare ? 'screenShare' : 'camera')
+    const failure = (await Promise.allSettled(withdrawals)).find(
+      r => r.status === 'rejected'
+    )
+    if (failure) throw failure.reason
   })
 
 /**

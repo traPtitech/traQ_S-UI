@@ -128,6 +128,18 @@ export class CallSession {
   }
 
   /**
+   * 映像トラックと、同じ共有の音声・カメラの加工を手元で止めて手放す。返り値は公開を取り下げるトラック
+   */
+  stopVideoTrack(track: LocalTrack): LocalTrack[] {
+    const audio = this.screenShares.get(track)
+    this.screenShares.delete(track)
+    track.stop()
+    audio?.stop()
+    this.stopCameraProcessor(track)
+    return audio ? [track, audio] : [track]
+  }
+
+  /**
    * 止まったトラックに結びついた資源を手放す
    */
   forgetTrack(track: LocalTrack) {
@@ -158,21 +170,14 @@ export class CallSession {
   }
 
   /**
-   * 持っているのに公開されていない映像を止める。公開中のものは取り下げてから呼ぶ
+   * 持っている映像をすべて手元で止める。公開の取り下げは呼び出し側で行う
    */
   stopUnpublishedVideo(kind: VideoKind) {
-    if (kind === 'camera') {
-      Array.from(this.cameraProcessors.keys()).forEach(track => {
-        track.stop()
-        this.stopCameraProcessor(track)
-      })
-      return
-    }
-    this.screenShares.forEach((audio, video) => {
-      video.stop()
-      audio?.stop()
-    })
-    this.screenShares.clear()
+    const tracks =
+      kind === 'camera'
+        ? this.cameraProcessors.keys()
+        : this.screenShares.keys()
+    Array.from(tracks).forEach(track => this.stopVideoTrack(track))
   }
 
   stopMicrophone() {
@@ -199,10 +204,8 @@ export class CallSession {
 
   releaseLocalMedia() {
     this.stopMicrophone()
-    Array.from(this.cameraProcessors.keys()).forEach(track =>
-      this.stopCameraProcessor(track)
-    )
-    this.screenShares.clear()
+    this.stopUnpublishedVideo('camera')
+    this.stopUnpublishedVideo('screenShare')
     this.micTrack = undefined
   }
 
