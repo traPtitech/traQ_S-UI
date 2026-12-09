@@ -333,6 +333,22 @@ describe('useLiveKitSDK sessions', () => {
     expect(contextsOfB.every(c => !c.closed)).toBe(true)
   })
 
+  it('does not carry the speakers over to the next call', async () => {
+    await sdk.joinRoom('a')
+    room(0).emit(RoomEvent.ActiveSpeakersChanged, [
+      { identity: 'other_device' }
+    ])
+    expect(sdk.speakerIdentities.value).toHaveLength(1)
+
+    await sdk.leaveRoom()
+    await sdk.joinRoom('b')
+    room(0).emit(RoomEvent.ActiveSpeakersChanged, [
+      { identity: 'other_device' }
+    ])
+
+    expect(sdk.speakerIdentities.value).toEqual([])
+  })
+
   it('keeps a pending camera start to the call it began in', async () => {
     await sdk.joinRoom('a')
     const camera = defer<{ getVideoTracks: () => unknown[] }>()
@@ -627,6 +643,25 @@ describe('useLiveKitSDK sessions', () => {
     expect(video.stopped).toBe(true)
     expect(audio.stopped).toBe(true)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('stops a screen share LiveKit could not republish when leaving', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    await localParticipant.unpublishTrack(video, false)
+    await localParticipant.unpublishTrack(audio, false)
+
+    await sdk.leaveRoom({ silent: true })
+
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
   })
 
   it('withdraws a stopped track that LiveKit republishes', async () => {

@@ -20,6 +20,9 @@ export type DeviceProblem =
 
 const noop = () => undefined
 
+/** 終了音(約2秒)が鳴り終わらなくても、これだけ待ったら後片付けに進む */
+const END_SOUND_TIMEOUT_MS = 5000
+
 /**
  * 1回の通話で使う資源をまとめて持つ。
  * 非同期の処理は開始時のセッションだけを触り、再開したら isClosed を見て自分の資源を片付ける。
@@ -188,8 +191,15 @@ export class CallSession {
     this.releaseLocalMedia()
 
     await this.room.disconnect()
-    if (!silent) {
-      await this.mixer?.playFileSource('qall_end')
+    if (!silent && this.mixer) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        this.mixer.playFileSource('qall_end').catch(noop),
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, END_SOUND_TIMEOUT_MS)
+        })
+      ])
+      clearTimeout(timer)
     }
     await this.micContext?.close().catch(noop)
     const mixerContext = this.mixerContext
