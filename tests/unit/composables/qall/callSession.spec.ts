@@ -191,8 +191,13 @@ describe('CallSession', () => {
     expect(session.screenShareAudioTracks.size).toBe(0)
     expect(session.micTrack).toBeDefined()
 
+    const rawMicrophone = createTrack()
+    session.micStream = {
+      getTracks: () => [rawMicrophone]
+    } as unknown as MediaStream
     session.forgetTrack(mic)
     expect(session.micTrack).toBeUndefined()
+    expect(rawMicrophone.stop).toHaveBeenCalledOnce()
   })
 
   it('reaches every field from close', () => {

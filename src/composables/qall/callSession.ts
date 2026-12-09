@@ -115,7 +115,10 @@ export class CallSession {
   forgetTrack(track: LocalTrack) {
     this.screenShareAudioTracks.delete(track)
     this.stopCameraProcessor(track)
-    if (this.micTrack === track) this.micTrack = undefined
+    if (this.micTrack === track) {
+      this.micTrack = undefined
+      this.stopMicrophone()
+    }
   }
 
   /**
