@@ -119,6 +119,7 @@ function handleLocalTrackUnpublished(
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
   screenShareTrackSidMap.value.delete(publication.trackSid)
+  screenShareAudioTracks.delete(publication.trackSid)
   stopCameraProcessor(publication.trackSid)
 }
 
@@ -348,6 +349,7 @@ async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
 const releaseLocalMedia = () => {
   stopMicrophone()
   Array.from(cameraProcessorMap.value.keys()).forEach(stopCameraProcessor)
+  screenShareAudioTracks.clear()
 }
 
 const notifiedSpeakerProblems = new Set<'fallback' | 'failed'>()
@@ -820,6 +822,8 @@ const drawVideoToCanvas = (video: HTMLVideoElement) => {
   return canvas
 }
 
+const screenShareAudioTracks = new Map<string, LocalTrack>()
+
 const publishScreenShare = async (
   targetRoom: Room,
   localTracks: LocalTrack[],
@@ -827,7 +831,15 @@ const publishScreenShare = async (
 ) => {
   const { localParticipant } = targetRoom
   const publishedTracks: LocalTrack[] = []
+  const videoTrack = localTracks.find(t => t.kind === Track.Kind.Video)
+  const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
+  const shouldAbort = () =>
+    room.value !== targetRoom ||
+    isCancelled() ||
+    (!!videoTrack?.sid &&
+      !localParticipant.trackPublications.has(videoTrack.sid))
   const abort = async () => {
+    if (videoTrack?.sid) screenShareAudioTracks.delete(videoTrack.sid)
     for (const t of publishedTracks) {
       await withdrawTrack(localParticipant, t)
     }
@@ -837,7 +849,7 @@ const publishScreenShare = async (
 
   try {
     for (const t of localTracks) {
-      if (room.value !== targetRoom || isCancelled()) return await abort()
+      if (shouldAbort()) return await abort()
       if (t.kind === Track.Kind.Video) {
         await localParticipant.publishTrack(t, { simulcast: true })
       } else {
@@ -849,12 +861,20 @@ const publishScreenShare = async (
       }
       publishedTracks.push(t)
     }
-    if (room.value !== targetRoom || isCancelled()) return await abort()
+    if (shouldAbort()) return await abort()
 
-    const videoSid = localTracks.find(t => t.kind === Track.Kind.Video)?.sid
-    const audioSid = localTracks.find(t => t.kind === Track.Kind.Audio)?.sid
-    if (audioSid && videoSid) {
+    const videoSid = videoTrack?.sid
+    const audioSid = audioTrack?.sid
+    if (audioTrack && audioSid && videoSid) {
+      screenShareAudioTracks.set(videoSid, audioTrack)
       await localParticipant.setAttributes({ [videoSid]: audioSid })
+      if (shouldAbort()) {
+        await abort()
+        await localParticipant
+          .setAttributes({ [videoSid]: '' })
+          .catch(() => undefined)
+        return false
+      }
       screenShareTrackSidMap.value.set(videoSid, audioSid)
     }
     return true
@@ -930,9 +950,10 @@ const unpublishVideo = async (
   const audioSid = localParticipant.attributes[videoSid]
   const audioInfo = audioSid ? tracksMap.value.get(audioSid) : undefined
   const audioTrack =
-    audioInfo && !audioInfo.isRemote
+    (audioInfo && !audioInfo.isRemote
       ? audioInfo.trackPublication?.track
-      : undefined
+      : undefined) ?? screenShareAudioTracks.get(videoSid)
+  screenShareAudioTracks.delete(videoSid)
   await localParticipant.unpublishTrack(track, true)
   if (audioTrack) {
     await localParticipant.unpublishTrack(toRaw(audioTrack), true)
