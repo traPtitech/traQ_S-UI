@@ -5,6 +5,7 @@ import type {
   LocalParticipant,
   LocalTrack,
   LocalTrackPublication,
+  LocalVideoTrack,
   Participant,
   RemoteParticipant,
   RemoteTrack,
@@ -13,7 +14,6 @@ import type {
 import {
   AudioPresets,
   LocalAudioTrack,
-  LocalVideoTrack,
   Room,
   RoomEvent,
   Track,
@@ -24,6 +24,7 @@ import mitt from 'mitt'
 import apis from '/@/lib/apis'
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { setAudioContextSinkId } from '/@/lib/qall/audio'
+import { CameraTrack } from '/@/lib/qall/cameraTrack'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
@@ -103,16 +104,29 @@ function handleTrackUnsubscribed(
 
 function handleLocalTrackUnpublished(
   publication: LocalTrackPublication,
-  _participant: LocalParticipant
+  participant: LocalParticipant
 ) {
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
   screenShareTrackSidMap.value.delete(publication.trackSid)
   // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
   const track = publication.track && toRaw(publication.track)
-  if (track?.mediaStreamTrack.readyState === 'ended') {
-    session.value?.forgetTrack(track)
+  const current = session.value
+  if (!current || track?.mediaStreamTrack.readyState !== 'ended') return
+  // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
+  if (current.screenShares.has(track)) {
+    const videoSid = publication.trackSid
+    const [, ...rest] = current.stopVideoTrack(track)
+    withdrawTracks(
+      participant,
+      rest,
+      participant.attributes[videoSid] ? videoSid : undefined
+    ).catch(e => {
+      // eslint-disable-next-line no-console
+      console.warn('[Qall] failed to withdraw the screen share audio', e)
+    })
   }
+  current.forgetTrack(track)
 }
 
 function handleLocalTrackPublished(
@@ -174,13 +188,19 @@ function handleParticipantAttributesChanged(
 function handleParticipantConnected(participant: Participant) {
   updateParticipantIdentities()
   if (isSoundboardIdentity(participant.identity)) return
-  session.value?.mixer?.playFileSource('qall_joined')
+  session.value?.mixer?.playFileSource('qall_joined').catch(warnSound)
 }
 
 function handleParticipantDisconnected(participant: Participant) {
   updateParticipantIdentities()
   if (isSoundboardIdentity(participant.identity)) return
-  session.value?.mixer?.playFileSource('qall_left')
+  session.value?.mixer?.playFileSource('qall_left').catch(warnSound)
+}
+
+// 効果音が鳴らせなくても通話は続ける
+const warnSound = (e: unknown) => {
+  // eslint-disable-next-line no-console
+  console.warn('[Qall] failed to play a sound', e)
 }
 
 const whileCurrent =
@@ -278,9 +298,17 @@ const joinRoom = async (
     newSession.mixerContext = mixerContext
     newSession.mixer = newMixer
     void applyAudioOutputDevice(mixerContext, newSession)
-    await newMixer.initializePromise
+    const soundsLoaded = await newMixer.initializePromise.then(
+      () => true,
+      e => {
+        warnSound(e)
+        return false
+      }
+    )
     if (!isCurrent()) return false
-    await newMixer.playFileSource('qall_start')
+    if (soundsLoaded) {
+      await newMixer.playFileSource('qall_start').catch(warnSound)
+    }
   } catch (e) {
     if (!isCurrent()) {
       await newSession.close({ silent: true })
@@ -382,13 +410,13 @@ const applyAudioOutputDevice = (
   return operation
 }
 
-const getMicrophoneStream = async () => {
-  const { audioInputDeviceId, noiseSuppression } = rtcSettings
+const getMicrophoneStream = async (browserSuppression: boolean) => {
+  const { audioInputDeviceId } = rtcSettings
   const constraints = (deviceId: string): MediaTrackConstraints => ({
     ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
     autoGainControl: true,
     echoCancellation: true,
-    noiseSuppression: noiseSuppression.value === 'browser'
+    noiseSuppression: browserSuppression
   })
 
   const deviceId = audioInputDeviceId.value
@@ -409,6 +437,48 @@ const getMicrophoneStream = async () => {
   })
   return { stream, usedFallback: true }
 }
+
+const warnSuppressor = (e: unknown) => {
+  // eslint-disable-next-line no-console
+  console.warn('[Qall] failed to load the noise suppressor', e)
+  return undefined
+}
+
+/** 読み込めなければ、加工なしでマイクを使う */
+const createSuppressorNode = async (
+  context: AudioContext,
+  suppressor: 'rnnoise' | 'speex'
+) => {
+  try {
+    const { createRnnoiseNode, createSpeexNode } =
+      await import('/@/lib/webrtc/noiseSuppressorNodes')
+    return suppressor === 'rnnoise'
+      ? await createRnnoiseNode(context)
+      : await createSpeexNode(context)
+  } catch (e) {
+    return warnSuppressor(e)
+  }
+}
+
+const createNoiseGate = async (context: AudioContext, threshold: number) => {
+  try {
+    const { createNoiseGateNode } =
+      await import('/@/lib/webrtc/noiseSuppressorNodes')
+    return await createNoiseGateNode(context, threshold)
+  } catch (e) {
+    return warnSuppressor(e)
+  }
+}
+
+const useBrowserSuppression = (stream: MediaStream) =>
+  Promise.allSettled(
+    stream.getAudioTracks().map(track =>
+      track.applyConstraints({
+        ...track.getConstraints(),
+        noiseSuppression: true
+      })
+    )
+  )
 
 const addMicTrack = async () => {
   const target = session.value
@@ -431,8 +501,16 @@ const addMicTrack = async () => {
       throw new Error('権限がありません')
     }
 
+    const suppressor = noiseSuppression.value
+    const usesSuppressor = suppressor === 'rnnoise' || suppressor === 'speex'
+    const usesNoiseGate = noiseGateThreshold.value > -100
+    const canProcess = checkAudioWorkletSupport()
+
     context = new AudioContext()
-    const { stream: acquired, usedFallback } = await getMicrophoneStream()
+    const { stream: acquired, usedFallback } = await getMicrophoneStream(
+      // 加工できないときは、ブラウザのノイズ抑制で代える
+      suppressor === 'browser' || (usesSuppressor && !canProcess)
+    )
     stream = acquired
     if (!isCurrent()) {
       discard()
@@ -442,27 +520,34 @@ const addMicTrack = async () => {
 
     let lastNode: AudioNode = source
 
-    const usesSuppressor =
-      noiseSuppression.value === 'rnnoise' || noiseSuppression.value === 'speex'
-    const usesNoiseGate = noiseGateThreshold.value > -100
-    if (checkAudioWorkletSupport() && (usesSuppressor || usesNoiseGate)) {
-      const { createRnnoiseNode, createSpeexNode, createNoiseGateNode } =
-        await import('/@/lib/webrtc/noiseSuppressorNodes')
-
-      if (usesSuppressor) {
-        const suppressorNode =
-          noiseSuppression.value === 'rnnoise'
-            ? await createRnnoiseNode(context)
-            : await createSpeexNode(context)
+    if (canProcess && usesSuppressor) {
+      const suppressorNode = await createSuppressorNode(context, suppressor)
+      if (!isCurrent()) {
+        discard()
+        return
+      }
+      if (suppressorNode) {
         lastNode.connect(suppressorNode)
         lastNode = suppressorNode
+      } else {
+        if (target.markNotified('suppressorFailed')) {
+          addInfoToast(
+            'ノイズ抑制を読み込めなかったため、ブラウザのノイズ抑制を使います'
+          )
+        }
+        await useBrowserSuppression(stream)
       }
-
-      if (usesNoiseGate) {
-        const noiseGateNode = await createNoiseGateNode(
-          context,
-          noiseGateThreshold.value
-        )
+    }
+    if (canProcess && usesNoiseGate) {
+      const noiseGateNode = await createNoiseGate(
+        context,
+        noiseGateThreshold.value
+      )
+      if (!isCurrent()) {
+        discard()
+        return
+      }
+      if (noiseGateNode) {
         lastNode.connect(noiseGateNode)
         lastNode = noiseGateNode
       }
@@ -492,8 +577,8 @@ const addMicTrack = async () => {
       dtx: false
     })
     if (!isCurrent()) {
-      await withdrawTrack(target.room.localParticipant, livekitAudioTrack)
       discard()
+      await withdrawTrack(target.room.localParticipant, livekitAudioTrack)
       return
     }
     target.adoptMicrophone({ context, stream, track: livekitAudioTrack })
@@ -582,16 +667,13 @@ const withdrawTracks = async (
   tracks: LocalTrack[],
   attributeToClear?: string
 ) => {
-  const results: PromiseSettledResult<unknown>[] = await Promise.allSettled(
-    tracks.map(t => participant.unpublishTrack(t, true))
-  )
-  if (attributeToClear) {
-    results.push(
-      ...(await Promise.allSettled([
-        participant.setAttributes({ [attributeToClear]: '' })
-      ]))
-    )
-  }
+  // 取り下げが返ってこなくても、対応は消しておく
+  const results = await Promise.allSettled([
+    ...tracks.map(t => participant.unpublishTrack(t, true)),
+    ...(attributeToClear
+      ? [participant.setAttributes({ [attributeToClear]: '' })]
+      : [])
+  ])
   const failure = results.find(r => r.status === 'rejected')
   if (failure) throw failure.reason
 }
@@ -701,6 +783,11 @@ const createVideoBackground = async (
   release?: () => void
 ) => {
   const background: { drawing?: ReturnType<typeof drawVideoToCanvas> } = {}
+  // 読み込み中に片付けると、動画はloadedmetadataもerrorも出さない
+  let abandon = (): void => undefined
+  const disposed = new Promise<never>((_, reject) => {
+    abandon = () => reject(new Error('The background video was disposed'))
+  })
   media.disposeBackground = () => {
     background.drawing?.dispose()
     video.pause()
@@ -708,8 +795,9 @@ const createVideoBackground = async (
     video.srcObject = null
     video.load()
     release?.()
+    abandon()
   }
-  await waitForVideo(video)
+  await Promise.race([waitForVideo(video), disposed])
   background.drawing = drawVideoToCanvas(video)
   return background.drawing?.canvas
 }
@@ -804,8 +892,7 @@ const acquireCamera = async (
       return undefined
     }
     const processedTrack = await processor.startProcessing(track, options)
-    const localTrack = new LocalVideoTrack(processedTrack)
-    localTrack.source = Track.Source.Camera
+    const localTrack = new CameraTrack(processedTrack)
     media.localTrack = localTrack
     if (isCancelled()) {
       stopCameraMedia(media)
@@ -838,23 +925,23 @@ const publishCamera = async (
     return false
   }
   const { localParticipant } = target.room
+  const giveUp = async () => {
+    stopCameraMedia(media)
+    await withdrawTrack(localParticipant, media.localTrack)
+    return false
+  }
   try {
     await localParticipant.publishTrack(media.localTrack, { simulcast: true })
   } catch (e) {
+    await giveUp()
+    // 取り消しで止めたトラックの公開が失敗しても知らせない
+    if (target.isClosed || isCancelled()) return false
     // eslint-disable-next-line no-console
     console.error(e)
-    await withdrawTrack(localParticipant, media.localTrack)
-    stopCameraMedia(media)
-    if (!target.isClosed) {
-      addErrorToast('カメラの共有に失敗しました')
-    }
+    addErrorToast('カメラの共有に失敗しました')
     return false
   }
-  if (isCancelled() || !media.localTrack.sid) {
-    await withdrawTrack(localParticipant, media.localTrack)
-    stopCameraMedia(media)
-    return false
-  }
+  if (isCancelled() || !media.localTrack.sid) return await giveUp()
   target.cameraProcessors.set(media.localTrack, {
     processor: media.processor,
     track: media.track,
@@ -873,9 +960,10 @@ const addCameraTrack = async (
   const target = sessionForVideo()
   if (!target) return false
   target.starting.camera = true
-  const isCancelled = target.startVideo('camera')
   const pending: Partial<CameraMedia> = {}
-  const releaseHold = target.hold(() => stopCameraMedia(pending))
+  const { isCancelled, finish } = target.startVideo('camera', () =>
+    stopCameraMedia(pending)
+  )
   try {
     const media = await acquireCamera(
       pending,
@@ -889,7 +977,7 @@ const addCameraTrack = async (
       publishCamera(target, media, isCancelled)
     )
   } finally {
-    releaseHold()
+    finish()
     target.starting.camera = false
   }
 }
@@ -943,6 +1031,8 @@ const publishScreenShare = async (
     })
     return false
   }
+  // 時間切れで失敗しても、サーバーには届いていることがある
+  let sentAttribute: string | undefined
 
   try {
     for (const t of localTracks) {
@@ -965,18 +1055,19 @@ const publishScreenShare = async (
     const videoSid = videoTrack?.sid
     const audioSid = audioTrack?.sid
     if (audioTrack && audioSid && videoSid) {
+      sentAttribute = videoSid
       await localParticipant.setAttributes({ [videoSid]: audioSid })
       if (shouldAbort()) return await abort(videoSid)
       screenShareTrackSidMap.value.set(videoSid, audioSid)
     }
     return true
   } catch (e) {
+    await abort(sentAttribute)
+    // 取り消しで止めたトラックの公開が失敗しても知らせない
+    if (target.isClosed || isCancelled()) return false
     // eslint-disable-next-line no-console
     console.error(e)
-    await abort()
-    if (!target.isClosed) {
-      addErrorToast('スクリーン共有に失敗しました')
-    }
+    addErrorToast('スクリーン共有に失敗しました')
     return false
   }
 }
@@ -986,9 +1077,10 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   const target = sessionForVideo()
   if (!target) return false
   target.starting.screenShare = true
-  const isCancelled = target.startVideo('screenShare')
   let localTracks: LocalTrack[] = []
-  const releaseHold = target.hold(() => localTracks.forEach(t => t.stop()))
+  const { isCancelled, finish } = target.startVideo('screenShare', () =>
+    localTracks.forEach(t => t.stop())
+  )
   try {
     try {
       localTracks = await createLocalScreenTracks({
@@ -1021,7 +1113,7 @@ const addScreenShareTrack = async (): Promise<boolean> => {
       publishScreenShare(target, acquired, isCancelled)
     )
   } finally {
-    releaseHold()
+    finish()
     target.starting.screenShare = false
   }
 }
@@ -1050,6 +1142,8 @@ const runVideoStop = async (stop: (target: CallSession) => Promise<void>) => {
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
+    // 退出で取り下げが打ち切られただけなら知らせない
+    if (target.isClosed) return
     addErrorToast('映像の停止に失敗しました')
   }
 }

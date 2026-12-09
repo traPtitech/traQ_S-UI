@@ -131,21 +131,24 @@ export default class AudioStreamMixer {
     }
 
     return new Promise<void>(resolve => {
-      source.addEventListener(
-        'ended',
-        async () => {
-          source.disconnect()
-          fileVolumeGain.disconnect()
-          this.playingFileCount--
+      let finished = false
+      const finish = async () => {
+        if (finished) return
+        finished = true
+        clearTimeout(timer)
+        source.disconnect()
+        fileVolumeGain.disconnect()
+        this.playingFileCount--
 
-          // 他の音がまだ鳴っていれば止めない
-          if (suspended && this.playingFileCount === 0) {
-            await this.context.suspend()
-          }
-          resolve()
-        },
-        { once: true }
-      )
+        // 他の音がまだ鳴っていれば止めない
+        if (suspended && this.playingFileCount === 0) {
+          await this.context.suspend()
+        }
+        resolve()
+      }
+      source.addEventListener('ended', finish, { once: true })
+      // コンテキストが止まる・閉じるとendedが来ないので、長さを過ぎたら終える
+      const timer = setTimeout(finish, buffer.duration * 1000 + 1000)
 
       source.start(0)
     })

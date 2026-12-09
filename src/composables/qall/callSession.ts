@@ -16,7 +16,7 @@ export type CameraProcessor = {
 export type VideoKind = 'camera' | 'screenShare'
 
 export type DeviceProblem =
-  'missingMicrophone' | 'speakerFallback' | 'speakerFailed'
+  'missingMicrophone' | 'speakerFallback' | 'speakerFailed' | 'suppressorFailed'
 
 const noop = () => undefined
 
@@ -55,6 +55,10 @@ export class CallSession {
   }
   private readonly notifiedProblems = new Set<DeviceProblem>()
   private readonly pendingCleanups = new Set<() => void>()
+  private readonly pendingStarts: Record<VideoKind, Set<() => void>> = {
+    camera: new Set(),
+    screenShare: new Set()
+  }
   private videoQueue: Promise<unknown> = Promise.resolve()
   private closed = false
 
@@ -96,15 +100,32 @@ export class CallSession {
   }
 
   /**
-   * 映像の開始を始める。返り値は、停止・退出で取り消されたかを返す
+   * 映像の開始を始める。取得途中の資源は、停止・退出の時点でstopPendingで止める。
+   * isCancelledは取り消されたかを返し、finishは開始を終えたら呼ぶ
    */
-  startVideo(kind: VideoKind): () => boolean {
+  startVideo(kind: VideoKind, stopPending: () => void) {
     const generation = this.startGenerations[kind]
-    return () => this.closed || generation !== this.startGenerations[kind]
+    const release = this.hold(stopPending)
+    const stopNow = () => {
+      release()
+      stopPending()
+    }
+    this.pendingStarts[kind].add(stopNow)
+    return {
+      isCancelled: () =>
+        this.closed || generation !== this.startGenerations[kind],
+      finish: () => {
+        release()
+        this.pendingStarts[kind].delete(stopNow)
+      }
+    }
   }
 
   cancelVideoStarts(kind: VideoKind) {
     this.startGenerations[kind]++
+    const pending = Array.from(this.pendingStarts[kind])
+    this.pendingStarts[kind].clear()
+    pending.forEach(stop => stop())
   }
 
   stopCameraProcessor(track: LocalTrack) {
@@ -179,6 +200,8 @@ export class CallSession {
     this.stopMicrophone()
     this.stopUnpublishedVideo('camera')
     this.stopUnpublishedVideo('screenShare')
+    // 再接続で公開し直せなかったマイクは、切断では止まらない
+    this.micTrack?.stop()
     this.micTrack = undefined
   }
 
@@ -190,7 +213,10 @@ export class CallSession {
     cleanups.forEach(cleanup => cleanup())
     this.releaseLocalMedia()
 
-    await this.room.disconnect()
+    await this.room.disconnect().catch(e => {
+      // eslint-disable-next-line no-console
+      console.warn('[Qall] failed to disconnect', e)
+    })
     if (!silent && this.mixer) {
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([
