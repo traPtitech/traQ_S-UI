@@ -14,9 +14,10 @@ export type CameraProcessor = {
 }
 
 export type VideoKind = 'camera' | 'screenShare'
+type StartKind = VideoKind | 'microphone'
 
 export type DeviceProblem =
-  'missingMicrophone' | 'speakerFallback' | 'speakerFailed'
+  'missingMicrophone' | 'speakerFallback' | 'speakerFailed' | 'suppressorFailed'
 
 const noop = () => undefined
 
@@ -49,13 +50,18 @@ export class CallSession {
     camera: false,
     screenShare: false
   })
-  private readonly startGenerations: Record<VideoKind, number> = {
+  private readonly startGenerations: Record<StartKind, number> = {
     camera: 0,
-    screenShare: 0
+    screenShare: 0,
+    microphone: 0
   }
-  private microphoneGeneration = 0
   private readonly notifiedProblems = new Set<DeviceProblem>()
   private readonly pendingCleanups = new Set<() => void>()
+  private readonly pendingStarts: Record<StartKind, Set<() => void>> = {
+    camera: new Set(),
+    screenShare: new Set(),
+    microphone: new Set()
+  }
   private videoQueue: Promise<unknown> = Promise.resolve()
   private closed = false
 
@@ -97,27 +103,59 @@ export class CallSession {
   }
 
   /**
-   * 映像の開始を始める。返り値は、停止・退出で取り消されたかを返す
+   * 映像の開始を始める。取得途中の資源は、停止・退出の時点でstopPendingで止める。
+   * isCancelledは取り消されたかを返し、finishは開始を終えたら呼ぶ
    */
-  startVideo(kind: VideoKind): () => boolean {
+  startVideo(kind: VideoKind, stopPending: () => void) {
+    this.starting[kind] = true
+    const { isCancelled, finish } = this.start(kind, stopPending)
+    return {
+      isCancelled,
+      finish: () => {
+        finish()
+        // 取り消した開始は、取り消した時点で表示を戻している
+        if (!isCancelled()) this.starting[kind] = false
+      }
+    }
+  }
+
+  /** マイクの公開を始める。発言権限の変更・退出で取り消す */
+  startMicrophone(stopPending: () => void) {
+    return this.start('microphone', stopPending)
+  }
+
+  private start(kind: StartKind, stopPending: () => void) {
     const generation = this.startGenerations[kind]
-    return () => this.closed || generation !== this.startGenerations[kind]
+    const release = this.hold(stopPending)
+    const stopNow = () => {
+      release()
+      stopPending()
+    }
+    this.pendingStarts[kind].add(stopNow)
+    return {
+      isCancelled: () =>
+        this.closed || generation !== this.startGenerations[kind],
+      finish: () => {
+        release()
+        this.pendingStarts[kind].delete(stopNow)
+      }
+    }
   }
 
   cancelVideoStarts(kind: VideoKind) {
-    this.startGenerations[kind]++
-  }
-
-  /**
-   * マイクの公開を始める。返り値は、発言権限の変更・退出で取り消されたかを返す
-   */
-  startMicrophone(): () => boolean {
-    const generation = this.microphoneGeneration
-    return () => this.closed || generation !== this.microphoneGeneration
+    this.cancelStarts(kind)
+    this.starting[kind] = false
   }
 
   cancelMicrophoneStarts() {
-    this.microphoneGeneration++
+    this.cancelStarts('microphone')
+  }
+
+  private cancelStarts(kind: StartKind) {
+    this.startGenerations[kind]++
+    const pending = Array.from(this.pendingStarts[kind])
+    this.pendingStarts[kind].clear()
+    pending.forEach(stop => stop())
   }
 
   stopCameraProcessor(track: LocalTrack) {
@@ -199,16 +237,20 @@ export class CallSession {
     this.stopMicrophone()
     // contextを閉じて終わったトラックをLiveKitが取り直さないよう、先にトラックを止める
     track?.stop()
+    // 取り下げが返ってこなくても、contextは閉じる
+    const closing = context?.close().catch(noop)
     if (track) {
       await this.room.localParticipant.unpublishTrack(track, true).catch(noop)
     }
-    await context?.close().catch(noop)
+    await closing
   }
 
   releaseLocalMedia() {
     this.stopMicrophone()
     this.stopUnpublishedVideo('camera')
     this.stopUnpublishedVideo('screenShare')
+    // 再接続で公開し直せなかったマイクは、切断では止まらない
+    this.micTrack?.stop()
     this.micTrack = undefined
   }
 
@@ -220,7 +262,10 @@ export class CallSession {
     cleanups.forEach(cleanup => cleanup())
     this.releaseLocalMedia()
 
-    await this.room.disconnect()
+    await this.room.disconnect().catch(e => {
+      // eslint-disable-next-line no-console
+      console.warn('[Qall] failed to disconnect', e)
+    })
     if (!silent && this.mixer) {
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([

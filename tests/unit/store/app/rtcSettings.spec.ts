@@ -64,6 +64,7 @@ describe('rtcSettings migrations', () => {
 
   it('moves the old "none" noise suppression to the browser default', async () => {
     await writeStoredState(3, {
+      isEnabled: true,
       masterVolume: 0.5,
       noiseSuppression: 'none',
       isMute: false
@@ -74,6 +75,22 @@ describe('rtcSettings migrations', () => {
 
     await vi.waitFor(() => expect(masterVolume.value).toBe(0.25))
     expect(noiseSuppression.value).toBe('browser')
+  })
+
+  it('halves the master volume only once', async () => {
+    // 半分にして書き込んだあと、版を上げる前に別のタブや中断でもう一度走る
+    await writeStoredState(4, {
+      masterVolume: 0.4,
+      noiseSuppression: 'rnnoise',
+      isMute: false
+    })
+
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { masterVolume, noiseSuppression } = useRtcSettings()
+
+    await vi.waitFor(() => expect(noiseSuppression.value).toBe('rnnoise'))
+    expect(masterVolume.value).toBe(0.4)
+    expect((await readStoredState())['masterVolume']).toBe(0.4)
   })
 
   it('does not halve the default for new users', async () => {

@@ -170,17 +170,34 @@ describe('CallSession', () => {
 
   it('cancels video starts on stop and on close', async () => {
     const session = new CallSession(createRoom().room)
-    const camera = session.startVideo('camera')
-    const screenShare = session.startVideo('screenShare')
-    expect(camera()).toBe(false)
+    const stopCamera = vi.fn()
+    const stopScreenShare = vi.fn()
+    const camera = session.startVideo('camera', stopCamera)
+    const screenShare = session.startVideo('screenShare', stopScreenShare)
+    expect(camera.isCancelled()).toBe(false)
 
     session.cancelVideoStarts('camera')
-    expect(camera()).toBe(true)
-    expect(screenShare()).toBe(false)
-    expect(session.startVideo('camera')()).toBe(false)
+    expect(camera.isCancelled()).toBe(true)
+    // 取得途中の資源は、取り消した時点で止める
+    expect(stopCamera).toHaveBeenCalledOnce()
+    expect(screenShare.isCancelled()).toBe(false)
+    expect(stopScreenShare).not.toHaveBeenCalled()
+    expect(session.startVideo('camera', vi.fn()).isCancelled()).toBe(false)
 
     await session.close()
-    expect(screenShare()).toBe(true)
+    expect(screenShare.isCancelled()).toBe(true)
+    expect(stopScreenShare).toHaveBeenCalledOnce()
+    expect(stopCamera).toHaveBeenCalledOnce()
+  })
+
+  it('does not stop the media of a start that has finished', async () => {
+    const session = new CallSession(createRoom().room)
+    const stopPending = vi.fn()
+    session.startVideo('camera', stopPending).finish()
+
+    session.cancelVideoStarts('camera')
+    await session.close()
+    expect(stopPending).not.toHaveBeenCalled()
   })
 
   it('runs video operations one by one even after a failure', async () => {
@@ -309,7 +326,8 @@ describe('CallSession', () => {
         // 開始中の表示と取り消しの世代。資源ではない
         'starting',
         'startGenerations',
-        'microphoneGeneration',
+        // 取り消しで止める関数の控え。同じものをholdにも入れ、close()はそちらで止める
+        'pendingStarts',
         // 通知済みの記録
         'notifiedProblems',
         // 映像の公開を順に流すための鎖

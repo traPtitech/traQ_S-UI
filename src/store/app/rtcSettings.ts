@@ -95,7 +95,8 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         const state = await promisifyRequest<
           { masterVolume?: unknown; isEnabled?: unknown } | undefined
         >(getReq)
-        if (!state) return
+        // isEnabledを消すのと同じ書き込みで半分にするので、別のタブや中断で二度走っても半分にしない
+        if (!state || !('isEnabled' in state)) return
         delete state.isEnabled
         if (typeof state.masterVolume === 'number') {
           state.masterVolume = state.masterVolume / 2

@@ -72,7 +72,7 @@ const collect = (match: (node: ts.Node) => string | undefined) => {
 const acquiringCall =
   /^(navigator\.mediaDevices\.(getUserMedia|getDisplayMedia)|createLocalScreenTracks|getMicrophoneStream|createImageBitmap|URL\.createObjectURL|requestAnimationFrame|setTimeout|setInterval|document\.createElement|window\.addEventListener|.*\.publishTrack|.*\.connect|.*\.startProcessing)$/
 const acquiringConstructor =
-  /^(AudioContext|ExtendedAudioContext|AudioStreamMixer|Room|VirtualBackgroundProcessor|LocalAudioTrack|LocalVideoTrack|OffscreenCanvas|CallSession)$/
+  /^(AudioContext|ExtendedAudioContext|AudioStreamMixer|Room|VirtualBackgroundProcessor|LocalAudioTrack|LocalVideoTrack|CameraTrack|OffscreenCanvas|CallSession)$/
 
 describe('useLiveKitSDK resources', () => {
   it('keeps no call resource in module state', () => {
@@ -182,7 +182,7 @@ describe('useLiveKitSDK resources', () => {
       'call document.createElement in acquireCamera',
       'call document.createElement in acquireCamera',
       'call processor.startProcessing in acquireCamera',
-      'new LocalVideoTrack in acquireCamera',
+      'new CameraTrack in acquireCamera',
       // 公開後はsession.cameraProcessorsが持ち、失敗・取り消しでは取り下げて止める
       'call localParticipant.publishTrack in publishCamera',
       // disposeBackgroundで止める
@@ -404,6 +404,8 @@ describe('shared state after await', () => {
       'isCurrent in joinRoom',
       'handleBeforeUnload in joinRoom',
       // canStillPublish・isCurrentで確かめた直後(同期)に使う
+      'canStillPublish in addMicTrack',
+      'canStillPublish in addMicTrack',
       'canStillPublish in addMicTrack',
       'canStillPublish in addMicTrack',
       'isCurrent in addMicTrack',
