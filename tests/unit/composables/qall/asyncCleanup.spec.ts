@@ -117,6 +117,18 @@ visitAll(node => {
   }
 })
 
+/** allSettledの結果など、拒否されないPromiseを入れた変数 */
+const settledValues = new Set<string>()
+visitAll(node => {
+  if (
+    ts.isVariableDeclaration(node) &&
+    node.initializer &&
+    isCatchCall(node.initializer)
+  ) {
+    settledValues.add(node.name.getText())
+  }
+})
+
 /** 拒否されても投げないawaitか */
 const isProtected = (awaited: ts.AwaitExpression) => {
   const expression = awaited.expression
@@ -136,7 +148,10 @@ const isProtected = (awaited: ts.AwaitExpression) => {
       !!items &&
       ts.isArrayLiteralExpression(items) &&
       items.elements.every(
-        item => isCatchCall(item) || ts.isNewExpression(item)
+        item =>
+          isCatchCall(item) ||
+          ts.isNewExpression(item) ||
+          (ts.isIdentifier(item) && settledValues.has(item.text))
       )
     )
   }
@@ -301,7 +316,13 @@ describe('async cleanup in Qall', () => {
       }
       const executor = node.arguments?.[0]
       const text = executor?.getText() ?? ''
-      if (!/\breject\b|setTimeout/.test(text)) {
+      // 決める関数を外に渡すなら、外で時間切れにつないでいればよい
+      const exported = Array.from(text.matchAll(/(\w+) = \(\)/g), m => m[1])
+      const outer = functionOf(node)?.getText() ?? ''
+      const timedOut = exported.some(name =>
+        outer.includes(`setTimeout(${name},`)
+      )
+      if (!/\breject\b|setTimeout/.test(text) && !timedOut) {
         findings.push(`${labelOf(node)}: ${shorten(text)}`)
       }
     })
@@ -344,11 +365,30 @@ describe('async cleanup in Qall', () => {
     expect(findings).toEqual([])
   })
 
+  it('catches the failures of the promises it does not wait for', () => {
+    // 待たずに投げたPromiseの失敗は、どこにも届かずに未処理の拒否になる
+    const returnsPromise =
+      /^(suspend|resume|close|play|playFileSource|setAttributes|publishTrack|unpublishTrack|mute|unmute|restartTrack|setSinkId)$/
+    const findings: string[] = []
+    visitAll(node => {
+      const expression = ts.isExpressionStatement(node)
+        ? node.expression
+        : ts.isVoidExpression(node)
+          ? node.expression
+          : undefined
+      if (
+        expression &&
+        ts.isCallExpression(expression) &&
+        returnsPromise.test(calleeName(expression))
+      ) {
+        findings.push(`${labelOf(node)}: ${shorten(expression.getText())}`)
+      }
+    })
+    expect(findings).toEqual([])
+  })
+
   it('knows which helpers never reject', () => {
-    expect([...neverRejecting].sort()).toEqual([
-      'useBrowserSuppression',
-      'withdrawTrack'
-    ])
+    expect([...neverRejecting]).toEqual(['withdrawTrack'])
   })
 
   it('does not let LiveKit reacquire the tracks it publishes', () => {

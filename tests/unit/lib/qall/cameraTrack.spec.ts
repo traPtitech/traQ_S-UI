@@ -101,6 +101,18 @@ describe('CameraTrack', () => {
     track.stop()
   })
 
+  it('keeps a muted camera off', async () => {
+    const mediaTrack = createMediaTrack()
+    const track = new CameraTrack(mediaTrack)
+    await vi.advanceTimersByTimeAsync(0)
+    await track.mute()
+
+    await setVisibility('hidden')
+    await setVisibility('visible')
+    expect(mediaTrack.enabled).toBe(false)
+    track.stop()
+  })
+
   it('stops listening once stopped', async () => {
     const mediaTrack = createMediaTrack()
     const track = new CameraTrack(mediaTrack)

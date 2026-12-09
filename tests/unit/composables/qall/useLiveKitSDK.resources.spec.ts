@@ -97,7 +97,8 @@ describe('useLiveKitSDK resources', () => {
         'sinkOperations',
         'speakerIdentities',
         'tracksMap',
-        'virtualBackgroundAssetsPath'
+        'virtualBackgroundAssetsPath',
+        'WITHDRAWAL_WAIT_MS'
       ].sort()
     )
   })
@@ -167,10 +168,11 @@ describe('useLiveKitSDK resources', () => {
       // 音声グラフの接続はcontextを閉じれば止まる
       'call lastNode.connect in addMicTrack',
       'call lastNode.connect in addMicTrack',
-      'call lastNode.connect in addMicTrack',
       // 公開後に閉じられていたら取り下げる
       'new LocalAudioTrack in addMicTrack',
       'call target.room.localParticipant.publishTrack in addMicTrack',
+      // 待ち終えたらclearTimeoutで止める
+      'call setTimeout in withdrawTracks',
       // 取得したらすぐpendingに入れ、addCameraTrackのholdとstopCameraMediaで止める
       'call navigator.mediaDevices.getDisplayMedia in acquireCamera',
       'call navigator.mediaDevices.getUserMedia in acquireCamera',
@@ -356,7 +358,8 @@ describe('shared state after await', () => {
         'qallMitt',
         'rtcSettings',
         'sinkOperations',
-        'decoder'
+        'decoder',
+        'WITHDRAWAL_WAIT_MS'
       ])
     ).toEqual([
       // isCurrentで確かめた直後(同期)に使う
@@ -394,7 +397,6 @@ describe('shared state after await', () => {
       'isCurrent in joinRoom',
       'handleBeforeUnload in joinRoom',
       // isCurrentで確かめた直後(同期)に使う
-      'isCurrent in addMicTrack',
       'isCurrent in addMicTrack',
       'isCurrent in addMicTrack',
       'isCurrent in addMicTrack',

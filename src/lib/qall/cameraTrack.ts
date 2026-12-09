@@ -7,6 +7,7 @@ export class CameraTrack extends LocalVideoTrack {
   private readonly enableInForeground = () => {
     if (
       document.visibilityState === 'visible' &&
+      !this.isMuted &&
       this.mediaStreamTrack.readyState === 'live'
     ) {
       this.mediaStreamTrack.enabled = true
