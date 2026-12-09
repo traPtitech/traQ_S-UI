@@ -42,3 +42,6 @@ If you want to contribute to traQ (Frontend), please read the [contribution guid
 ## License
 
 Code licensed under [the MIT License](https://github.com/traPtitech/traQ_S-UI/blob/master/LICENSE).
+
+Production builds publish an OSS license page at `/assets/licenses/<version>/index.html`.
+The build collects license files from bundled dependencies. Keep [supplemental notices](./build/licenses/NOTICE.txt) up to date for assets, prebundled dependencies, and packages whose npm distributions omit their license files.
