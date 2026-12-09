@@ -1111,6 +1111,8 @@ const releaseVideo = async (target: CallSession) => {
       console.warn('[Qall] failed to stop the video', e)
     })
   }
+  target.stopUnpublishedVideo('camera')
+  target.stopUnpublishedVideo('screenShare')
 }
 
 const stopCamera = () => {

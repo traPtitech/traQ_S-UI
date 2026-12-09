@@ -525,6 +525,31 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
+  it('stops video LiveKit could not republish when speaking is revoked', async () => {
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.joinRoom('a')
+    await sdk.addCameraTrack(undefined, 'original')
+    const { localParticipant } = room(0)
+    const published = Array.from(
+      localParticipant.trackPublications.values(),
+      p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
+    ).find(t => t.kind === 'video')
+    if (!published) throw new Error('camera is not published')
+    await localParticipant.unpublishTrack(published, false)
+
+    setCanPublish(0, false)
+
+    await vi.waitFor(() => expect(cameraTrack.stopped).toBe(true))
+    expect(at(fake.FakeProcessor.instances, 0).stopped).toBe(true)
+    expect(sdk.isCameraOn.value).toBe(false)
+  })
+
   it('does not publish a microphone revoked while it is acquired', async () => {
     await sdk.joinRoom('a')
     setCanPublish(0, false)
