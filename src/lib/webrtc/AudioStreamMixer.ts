@@ -32,6 +32,7 @@ export default class AudioStreamMixer {
 
   readonly context: ExtendedAudioContext
   private readonly audioBufferMap = new Map<string, AudioBuffer>()
+  private playingFileCount = 0
   private readonly streamMap = new Map<string, MediaStream>()
   private readonly streamNodesMap = new Map<string, StreamNodes>()
   private readonly nodeMerger: NodeMerger
@@ -123,6 +124,7 @@ export default class AudioStreamMixer {
     )
     source.connect(fileVolumeGain)
     this.nodeMerger.addInput(fileVolumeGain)
+    this.playingFileCount++
 
     if (suspended) {
       await this.context.resume()
@@ -134,8 +136,10 @@ export default class AudioStreamMixer {
         async () => {
           source.disconnect()
           fileVolumeGain.disconnect()
+          this.playingFileCount--
 
-          if (suspended) {
+          // 他の音がまだ鳴っていれば止めない
+          if (suspended && this.playingFileCount === 0) {
             await this.context.suspend()
           }
           resolve()

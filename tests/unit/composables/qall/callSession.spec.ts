@@ -100,12 +100,40 @@ describe('CallSession', () => {
     const session = new CallSession({ disconnect } as unknown as Room)
     const pending = vi.fn()
     session.hold(pending)
+    const micTrack = createTrack()
+    session.micStream = {
+      getTracks: () => [micTrack]
+    } as unknown as MediaStream
+    const camera = createCameraProcessor()
+    const cameraTrack = createTrack()
+    session.cameraProcessors.set(cameraTrack as never, camera.cameraProcessor)
 
     const closing = session.close()
     expect(pending).toHaveBeenCalledOnce()
     expect(session.isClosed).toBe(true)
+    expect(micTrack.stop).toHaveBeenCalledOnce()
+    expect(cameraTrack.stop).toHaveBeenCalled()
+    expect(camera.processor.track.stop).toHaveBeenCalledOnce()
     finishDisconnect()
     await closing
+  })
+
+  it('closes the audio contexts even if the end sound never finishes', async () => {
+    const session = new CallSession(createRoom().room)
+    session.mixer = {
+      playFileSource: vi.fn(() => new Promise<void>(() => undefined))
+    } as unknown as AudioStreamMixer
+    const micContext = { close: vi.fn(async () => undefined) }
+    session.micContext = micContext as unknown as AudioContext
+    const mixerContext = { close: vi.fn(async () => undefined) }
+    session.mixerContext = mixerContext as unknown as ExtendedAudioContext
+
+    const closing = session.close()
+    await vi.runAllTimersAsync()
+    await closing
+
+    expect(micContext.close).toHaveBeenCalledOnce()
+    expect(mixerContext.close).toHaveBeenCalledOnce()
   })
 
   it('does not play the end sound when silent', async () => {
