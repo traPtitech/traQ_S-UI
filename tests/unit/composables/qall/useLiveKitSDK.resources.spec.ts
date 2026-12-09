@@ -390,6 +390,7 @@ describe('shared state after await', () => {
       'isCurrent in joinRoom',
       'isCurrent in joinRoom',
       'canPublish in joinRoom',
+      'canPublish in joinRoom',
       'isWebinar in joinRoom',
       'updateParticipantIdentities in joinRoom',
       'canPublish in joinRoom',

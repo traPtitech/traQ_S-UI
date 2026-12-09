@@ -45,6 +45,7 @@ const fake = vi.hoisted(() => {
     remoteParticipants = new Map()
     metadata = ''
     setAttributesGate: Promise<void> | undefined
+    publishGate: Promise<void> | undefined
     localParticipant = {
       identity: 'me_device',
       permissions: { canPublish: true },
@@ -59,6 +60,7 @@ const fake = vi.hoisted(() => {
         log.push(`${this.name}.setAttributes ${JSON.stringify(attributes)}`)
       }),
       publishTrack: vi.fn(async (track: FakeTrack) => {
+        await this.publishGate
         track.sid = `TR_${++sidCounter}`
         const publication = {
           trackSid: track.sid,
@@ -517,6 +519,34 @@ describe('useLiveKitSDK sessions', () => {
     expect(addInfoToast).not.toHaveBeenCalledWith(
       '発言権限が付与されました。マイクをオンにすると話せます'
     )
+  })
+
+  it('publishes one microphone when the permission is granted while connecting', async () => {
+    const connecting = defer()
+    const publishing = defer()
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
+    const target = room(0)
+    target.localParticipant.permissions = { canPublish: false }
+    target.connecting = connecting.promise
+    target.publishGate = publishing.promise
+    await vi.waitFor(() => expect(target.prepareConnection).toHaveBeenCalled())
+
+    setCanPublish(0, true)
+    connecting.resolve()
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
+    await new Promise(r => setTimeout(r, 0))
+    publishing.resolve()
+    await expect(joining).resolves.toBe(true)
+    await vi.waitFor(() =>
+      expect(target.localParticipant.trackPublications.size).toBe(1)
+    )
+
+    expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(1)
+    // 権限が付いたときは、ミュートで始める
+    expect(sdk.isMicOn.value).toBe(false)
+    const micContexts = fake.FakeAudioContext.instances.slice(0, -1)
+    expect(micContexts.filter(c => !c.closed)).toHaveLength(1)
   })
 
   it('keeps the media of tracks LiveKit republishes after a reconnect', async () => {

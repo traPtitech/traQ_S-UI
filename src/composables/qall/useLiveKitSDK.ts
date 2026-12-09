@@ -301,12 +301,14 @@ const joinRoom = async (
       await newRoom.disconnect()
       return false
     }
+    // 接続中に発言権限が付いたなら、マイクは権限の変更の処理が始めている
+    const grantedWhileConnecting = canPublish.value
     canPublish.value =
       newRoom.localParticipant?.permissions?.canPublish ?? false
     isWebinar.value = parseIsWebinar(newRoom.metadata)
     updateParticipantIdentities()
 
-    if (canPublish.value) {
+    if (canPublish.value && !grantedWhileConnecting) {
       await addMicTrack({ isCancelled: newSession.startMicrophone() })
     }
 
@@ -556,7 +558,12 @@ const addMicTrack = async ({
       red: false,
       dtx: false
     })
-    if (!isCurrent() || !target.room.localParticipant.permissions?.canPublish) {
+    if (
+      !isCurrent() ||
+      !target.room.localParticipant.permissions?.canPublish ||
+      // 同時に始まった別の公開が先に引き取っていたら、こちらを取り下げる
+      !!target.micTrack
+    ) {
       await withdrawTrack(target.room.localParticipant, livekitAudioTrack)
       discard()
       return false
