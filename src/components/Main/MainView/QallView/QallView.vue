@@ -3,6 +3,8 @@ import type { User } from '@traptitech/traq'
 
 import { computed, onMounted, ref, useTemplateRef } from 'vue'
 
+import { Track } from 'livekit-client'
+
 import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
@@ -123,6 +125,9 @@ const filteredParticipants = computed(() => {
   const entries: { user: User; trackInfo: TrackInfo }[] = []
   for (const [sid, trackInfo] of tracksMap.value.entries()) {
     if (trackInfo.trackPublication?.kind !== 'audio') continue
+    if (trackInfo.trackPublication.source === Track.Source.ScreenShareAudio) {
+      continue
+    }
     if (screenShareAudioSids.has(sid)) continue
     if (isSoundboardIdentity(trackInfo.identity)) continue
     const user = usersMap.value.get(trackInfo.userName)
