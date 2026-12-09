@@ -150,7 +150,7 @@ const useDevicesInfo = () => {
     await fetchDeviceList()
     if (needsPermission.value) {
       addErrorToast(
-        'マイクの使用が許可されていません。ブラウザの設定を確認してください'
+        'マイクを使えませんでした。ブラウザの許可や、ほかのアプリが使っていないかを確認してください'
       )
     }
   }

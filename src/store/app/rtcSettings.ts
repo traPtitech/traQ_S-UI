@@ -127,20 +127,21 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
   }
 
   const ensureDeviceIds = async () => {
+    let stream: MediaStream
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      return false
+    }
+    // 使っている間しか名前を返さないブラウザがあるので、止める前に一覧を取る
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      return selectAvailableAudioInput(devices)
+    } catch {
+      return false
+    } finally {
       stream.getTracks().forEach(track => track.stop())
-    } catch {
-      return false
     }
-
-    let devices: MediaDeviceInfo[]
-    try {
-      devices = await navigator.mediaDevices.enumerateDevices()
-    } catch {
-      return false
-    }
-    return selectAvailableAudioInput(devices)
   }
 
   return { ...toRefs(state), ensureDeviceIds, selectAvailableAudioInput }

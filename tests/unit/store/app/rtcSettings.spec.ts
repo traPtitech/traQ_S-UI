@@ -100,4 +100,39 @@ describe('rtcSettings migrations', () => {
     await new Promise(resolve => setTimeout(resolve, 100))
     expect(masterVolume.value).toBe(0.5)
   })
+
+  it('lists the microphones while the permission probe is running', async () => {
+    let capturing = false
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          capturing = true
+          return {
+            getTracks: () => [
+              {
+                stop: () => {
+                  capturing = false
+                }
+              }
+            ]
+          }
+        },
+        // 使っている間しか名前を返さないブラウザと同じにする
+        enumerateDevices: async () => [
+          {
+            kind: 'audioinput',
+            deviceId: 'mic',
+            label: capturing ? 'Microphone' : ''
+          }
+        ]
+      }
+    })
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { ensureDeviceIds, audioInputDeviceId } = useRtcSettings()
+
+    await expect(ensureDeviceIds()).resolves.toBe(true)
+    expect(audioInputDeviceId.value).toBe('mic')
+    expect(capturing).toBe(false)
+  })
 })

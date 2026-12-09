@@ -48,11 +48,35 @@ describe('AudioTab', () => {
   })
 
   it('keeps the name from the file within what the server accepts', async () => {
-    const wrapper = await selectFile(`${'あ'.repeat(40)}.mp3`)
+    const wrapper = await selectFile(`${'🔊'.repeat(40)}.mp3`)
 
     const nameInput = wrapper.get<HTMLInputElement>('#audioName')
-    expect(nameInput.element.value).toBe('あ'.repeat(32))
-    expect(nameInput.attributes('maxlength')).toBe('32')
+    expect(nameInput.element.value).toBe('🔊'.repeat(32))
+  })
+
+  it('checks the name before uploading', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    const nameInput = wrapper.get<HTMLInputElement>('#audioName')
+    const upload = async (name: string) => {
+      await nameInput.setValue(name)
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === 'アップロード')
+        ?.vm.$emit('click')
+      await flushPromises()
+    }
+
+    await upload('   ')
+    await upload('a'.repeat(33))
+    expect(apis.postSoundboard).not.toHaveBeenCalled()
+    expect(toast.addErrorToast).toHaveBeenCalledTimes(2)
+
+    await upload(` ${'🔊'.repeat(32)} `)
+    expect(apis.postSoundboard).toHaveBeenCalledWith(
+      expect.anything(),
+      '🔊'.repeat(32),
+      undefined
+    )
   })
 
   it('tells which files are accepted only when the server rejects the file', async () => {

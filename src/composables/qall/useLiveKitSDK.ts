@@ -530,16 +530,6 @@ const createNoiseGate = async (context: AudioContext, threshold: number) => {
   }
 }
 
-const useBrowserSuppression = (stream: MediaStream) =>
-  Promise.allSettled(
-    stream.getAudioTracks().map(track =>
-      track.applyConstraints({
-        ...track.getConstraints(),
-        noiseSuppression: true
-      })
-    )
-  )
-
 /**
  * @returns 公開できたか
  */
@@ -580,50 +570,32 @@ const addMicTrack = async ({
     const canProcess = checkAudioWorkletSupport()
 
     context = new AudioContext()
+    // 読み込めなかったら、マイクを取るときにブラウザのノイズ抑制を頼む
+    const suppressorNode =
+      canProcess && usesSuppressor
+        ? await createSuppressorNode(context, suppressor)
+        : undefined
+    const noiseGateNode =
+      canProcess && usesNoiseGate
+        ? await createNoiseGate(context, noiseGateThreshold.value)
+        : undefined
+    if (!canStillPublish()) {
+      discard()
+      return false
+    }
     const { stream: acquired, usedFallback } = await getMicrophoneStream(
-      // 加工できないときは、ブラウザのノイズ抑制で代える
-      suppressor === 'browser' || (usesSuppressor && !canProcess)
+      suppressor === 'browser' || (usesSuppressor && !suppressorNode)
     )
     stream = acquired
     if (!canStillPublish()) {
       discard()
       return false
     }
-    const source = context.createMediaStreamSource(stream)
-
-    let lastNode: AudioNode = source
-
-    if (canProcess && usesSuppressor) {
-      const suppressorNode = await createSuppressorNode(context, suppressor)
-      if (!canStillPublish()) {
-        discard()
-        return false
-      }
-      if (suppressorNode) {
-        lastNode.connect(suppressorNode)
-        lastNode = suppressorNode
-      } else {
-        if (target.markNotified('suppressorFailed')) {
-          addInfoToast(
-            'ノイズ抑制を読み込めなかったため、ブラウザのノイズ抑制を使います'
-          )
-        }
-        await useBrowserSuppression(stream)
-      }
-    }
-    if (canProcess && usesNoiseGate) {
-      const noiseGateNode = await createNoiseGate(
-        context,
-        noiseGateThreshold.value
-      )
-      if (!canStillPublish()) {
-        discard()
-        return false
-      }
-      if (noiseGateNode) {
-        lastNode.connect(noiseGateNode)
-        lastNode = noiseGateNode
-      }
+    let lastNode: AudioNode = context.createMediaStreamSource(stream)
+    for (const node of [suppressorNode, noiseGateNode]) {
+      if (!node) continue
+      lastNode.connect(node)
+      lastNode = node
     }
 
     const destination = context.createMediaStreamDestination()
@@ -663,6 +635,16 @@ const addMicTrack = async ({
       return false
     }
     target.adoptMicrophone({ context, stream, track: livekitAudioTrack })
+    if (
+      canProcess &&
+      usesSuppressor &&
+      !suppressorNode &&
+      target.markNotified('suppressorFailed')
+    ) {
+      addInfoToast(
+        'ノイズ抑制を読み込めなかったため、ブラウザのノイズ抑制を使います'
+      )
+    }
     // 使わなかった代わりのマイクは知らせない
     if (usedFallback && target.markNotified('missingMicrophone')) {
       addInfoToast(
@@ -754,19 +736,35 @@ const withdrawTrack = (participant: LocalParticipant, track: LocalTrack) =>
 /**
  * 手元で止めたトラックの公開を取り下げる。どれかが失敗しても残りを試してから投げる
  */
+/** 取り下げを待ってから対応を消すが、返ってこなくてもこれだけ待ったら消す */
+const WITHDRAWAL_WAIT_MS = 3000
+
 const withdrawTracks = async (
   participant: LocalParticipant,
   tracks: LocalTrack[],
   attributeToClear?: string
 ) => {
-  // 取り下げが返ってこなくても、対応は消しておく
-  const results = await Promise.allSettled([
-    ...tracks.map(t => participant.unpublishTrack(t, true)),
-    ...(attributeToClear
-      ? [participant.setAttributes({ [attributeToClear]: '' })]
-      : [])
-  ])
-  const failure = results.find(r => r.status === 'rejected')
+  const withdrawals = Promise.allSettled(
+    tracks.map(t => participant.unpublishTrack(t, true))
+  )
+  let clearing: Promise<unknown> = Promise.resolve()
+  if (attributeToClear) {
+    // 先に消すと、相手には取り下げが届くまで共有の音声が別の参加者に見える
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      withdrawals,
+      new Promise(resolve => {
+        timer = setTimeout(resolve, WITHDRAWAL_WAIT_MS)
+      })
+    ])
+    clearTimeout(timer)
+    clearing = participant.setAttributes({ [attributeToClear]: '' })
+  }
+  const results = await Promise.allSettled([withdrawals, clearing])
+  const failure = [
+    ...(results[0].status === 'fulfilled' ? results[0].value : []),
+    results[1]
+  ].find(r => r.status === 'rejected')
   if (failure) throw failure.reason
 }
 

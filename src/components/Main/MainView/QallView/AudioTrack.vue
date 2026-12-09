@@ -50,7 +50,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  audioContext.close()
+  audioContext.close().catch(() => undefined)
   if (audioElement.value) {
     trackInfo.trackPublication?.track?.detach(audioElement.value)
   }

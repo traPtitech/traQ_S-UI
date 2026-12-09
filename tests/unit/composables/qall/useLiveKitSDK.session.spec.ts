@@ -59,10 +59,6 @@ const fake = vi.hoisted(() => {
     stop() {
       this.stopped = true
     }
-    getConstraints() {
-      return { deviceId: 'mic' }
-    }
-    applyConstraints = vi.fn(async () => undefined)
     get mediaStreamTrack() {
       return { readyState: this.stopped ? 'ended' : 'live' }
     }
@@ -525,9 +521,8 @@ describe('useLiveKitSDK sessions', () => {
     await sdk.joinRoom('a')
 
     expect(sdk.isMicOn.value).toBe(true)
-    expect(raw.applyConstraints).toHaveBeenCalledWith({
-      deviceId: 'mic',
-      noiseSuppression: true
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: expect.objectContaining({ noiseSuppression: true })
     })
     expect(gate.connect).toHaveBeenCalled()
     expect(addInfoToast).toHaveBeenCalledTimes(1)
@@ -1056,6 +1051,60 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isScreenSharing.value).toBe(false)
   })
 
+  it('clears the pairing only after the share is withdrawn', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    const videoSid = video.sid ?? ''
+    const unpublish = localParticipant.unpublishTrack.getMockImplementation()
+    const negotiation = defer()
+    localParticipant.unpublishTrack.mockImplementation(async (track, stop) => {
+      await unpublish?.(track, stop)
+      await negotiation.promise
+    })
+
+    const stopping = sdk.stopScreenShare()
+    await new Promise(r => setTimeout(r, 0))
+    // 取り下げが相手に届くまでは、音声が共有のものだと分かるよう残す
+    expect(localParticipant.attributes[videoSid]).toBe(audio.sid)
+    negotiation.resolve()
+    await stopping
+
+    expect(localParticipant.attributes[videoSid]).toBeUndefined()
+  })
+
+  it('clears the pairing even if the withdrawal does not return', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    const videoSid = video.sid ?? ''
+    const unpublish = localParticipant.unpublishTrack.getMockImplementation()
+    localParticipant.unpublishTrack.mockImplementation(async (track, stop) => {
+      await unpublish?.(track, stop)
+      await new Promise(() => undefined)
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      void sdk.stopScreenShare()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(localParticipant.attributes[videoSid]).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not report a stop the leave cut short', async () => {
     await sdk.joinRoom('a')
     const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
@@ -1311,6 +1360,8 @@ describe('useLiveKitSDK with injected failures', () => {
 
       await step(() => sdk.addCameraTrack(undefined, 'original'))
       await step(() => sdk.stopScreenShare())
+      // 取り下げが返ってこないときは、待ちを打ち切ってから対応を消す
+      await vi.advanceTimersByTimeAsync(3000)
       expectThat(
         'stopScreenShare stops every screen share track',
         fake.FakeTrack.instances.filter(isScreen).every(t => t.stopped)
