@@ -7,7 +7,7 @@ import useIndexedDbValue, {
   key
 } from '/@/composables/storage/useIndexedDbValue'
 import { isObjectAndHasKey } from '/@/lib/basic/object'
-import type { NoiseSuppressionType } from '/@/lib/webrtc/LocalStreamManager'
+import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { getVuexData } from '/@/store/utils/migrateFromVuex'
 
@@ -113,8 +113,19 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
    *
    * @returns 問題ないものがセットされているかどうか
    */
+  const selectAvailableAudioInput = (devices: MediaDeviceInfo[]) => {
+    const audioInputDevices = devices.filter(
+      device => device.kind === 'audioinput' && device.label !== ''
+    )
+    if (audioInputDevices.some(d => d.deviceId === state.audioInputDeviceId)) {
+      return true
+    }
+    if (!audioInputDevices[0]) return false
+    state.audioInputDeviceId = audioInputDevices[0].deviceId
+    return true
+  }
+
   const ensureDeviceIds = async () => {
-    // 許可を求める
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       stream.getTracks().forEach(track => track.stop())
@@ -128,28 +139,10 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
     } catch {
       return false
     }
-    if (devices.length === 0 || devices[0]?.label === '') {
-      return false
-    }
-
-    const audioInputDevices = devices.filter(
-      device => device.kind === 'audioinput'
-    )
-
-    const isAlreadySet = audioInputDevices.some(
-      d => d.deviceId === state.audioInputDeviceId
-    )
-    if (isAlreadySet) return true
-
-    // デフォルトをセットする
-    if (audioInputDevices[0]) {
-      state.audioInputDeviceId = audioInputDevices[0].deviceId
-      return true
-    }
-    return false
+    return selectAvailableAudioInput(devices)
   }
 
-  return { ...toRefs(state), ensureDeviceIds }
+  return { ...toRefs(state), ensureDeviceIds, selectAvailableAudioInput }
 })
 
 export const useRtcSettings = convertToRefsStore(useRtcSettingsPinia)

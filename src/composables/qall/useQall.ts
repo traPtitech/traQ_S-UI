@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { ref } from 'vue'
 
 import { isAxiosError } from 'axios'
 import type { LocalAudioTrack } from 'livekit-client'
@@ -23,6 +23,13 @@ const {
   leaveRoom,
   addScreenShareTrack,
   removeVideoTrack,
+  stopCamera,
+  stopScreenShare,
+  isCameraOn,
+  isScreenSharing,
+  isCameraStarting,
+  isScreenShareStarting,
+  participantIdentities,
   addCameraTrack,
   setLocalTrackMute,
   publishData,
@@ -69,16 +76,7 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
-const isCameraOn = ref(false)
-const isScreenSharing = ref(false)
-
 const selectedTrack = ref<TrackInfo>()
-
-watch(canPublish, value => {
-  if (value) return
-  isCameraOn.value = false
-  isScreenSharing.value = false
-})
 
 const pendingSpeakingPermissionUserIds = ref(new Set<string>())
 
@@ -152,8 +150,6 @@ export const useQall = () => {
     isSubView.value = false
     selectedTrack.value = undefined
     isMicOn.value = false
-    isCameraOn.value = false
-    isScreenSharing.value = false
     clearParticipantVolumes()
   }
 
@@ -166,6 +162,8 @@ export const useQall = () => {
     addScreenShareTrack,
     addCameraTrack,
     removeVideoTrack,
+    stopCamera,
+    stopScreenShare,
     publishData,
     setSpeakerMute,
     toggleMicMute: toggleMicTrack,
@@ -181,6 +179,9 @@ export const useQall = () => {
     pendingSpeakingPermissionUserIds,
     isCameraOn,
     isScreenSharing,
+    isCameraStarting,
+    isScreenShareStarting,
+    participantIdentities,
     speakerIdentities,
     selectedTrack
   }

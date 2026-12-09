@@ -124,10 +124,9 @@ import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 
 const useDevicesInfo = () => {
-  const { ensureDeviceIds } = useRtcSettings()
+  const { ensureDeviceIds, selectAvailableAudioInput } = useRtcSettings()
   const devices = ref<MediaDeviceInfo[]>([])
   const fetchFailed = ref(false)
-  const needsPermission = ref(false)
 
   const fetchDeviceList = async () => {
     try {
@@ -137,9 +136,12 @@ const useDevicesInfo = () => {
       return
     }
     fetchFailed.value = devices.value.length === 0
-    needsPermission.value =
-      devices.value.length > 0 && devices.value.every(d => d.label === '')
   }
+
+  const needsPermission = computed(() => {
+    const inputs = devices.value.filter(d => d.kind === 'audioinput')
+    return inputs.length > 0 && inputs.every(d => d.label === '')
+  })
 
   const requestPermission = async () => {
     await ensureDeviceIds()
@@ -148,7 +150,7 @@ const useDevicesInfo = () => {
 
   fetchDeviceList().then(() => {
     if (!fetchFailed.value && !needsPermission.value) {
-      ensureDeviceIds()
+      selectAvailableAudioInput(devices.value)
     }
   })
 

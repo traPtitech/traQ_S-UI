@@ -7,7 +7,7 @@ import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import { isSoundboardIdentity } from '/@/lib/qall/identity'
+import { deviceLabelOf, isSoundboardIdentity } from '/@/lib/qall/identity'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 
@@ -29,7 +29,8 @@ const {
   leaveQall,
   addScreenShareTrack,
   addCameraTrack,
-  removeVideoTrack,
+  stopCamera,
+  stopScreenShare,
   publishData,
   toggleMicMute,
   qallMitt,
@@ -41,6 +42,9 @@ const {
   isMicOn,
   isCameraOn,
   isScreenSharing,
+  isCameraStarting,
+  isScreenShareStarting,
+  participantIdentities,
   isSubView
 } = useQall()
 
@@ -62,46 +66,20 @@ const toggleAudio = async () => {
 }
 
 const toggleVideo = async () => {
-  try {
-    if (!isCameraOn.value) {
-      isCameraOn.value = await addCameraTrack(selectedVideoInput.value)
-    } else {
-      for (const trackInfo of tracksMap.value.values()) {
-        if (
-          !trackInfo.isRemote &&
-          trackInfo.trackPublication?.kind === 'video' &&
-          !trackInfo.trackPublication.source?.includes('screen')
-        ) {
-          await removeVideoTrack(trackInfo.trackPublication)
-        }
-      }
-      isCameraOn.value = false
-    }
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Failed to toggle video:', err)
+  if (isCameraStarting.value) return
+  if (isCameraOn.value) {
+    await stopCamera()
+  } else {
+    await addCameraTrack(selectedVideoInput.value)
   }
 }
 
 const toggleScreen = async () => {
-  try {
-    if (!isScreenSharing.value) {
-      isScreenSharing.value = await addScreenShareTrack()
-    } else {
-      for (const trackInfo of tracksMap.value.values()) {
-        if (
-          !trackInfo.isRemote &&
-          trackInfo.trackPublication?.kind === 'video' &&
-          trackInfo.trackPublication.source?.includes('screen')
-        ) {
-          await removeVideoTrack(trackInfo.trackPublication)
-        }
-      }
-      isScreenSharing.value = false
-    }
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Failed to toggle screen sharing:', err)
+  if (isScreenShareStarting.value) return
+  if (isScreenSharing.value) {
+    await stopScreenShare()
+  } else {
+    await addScreenShareTrack()
   }
 }
 
@@ -178,21 +156,14 @@ const filteredParticipants = computed(() => {
     entries.push({ user, identity, trackInfo, canPublish: true })
   }
 
-  const identitiesByUser = new Map<string, string[]>()
-  for (const { user, identity } of entries) {
-    identitiesByUser.set(user.id, [
-      ...(identitiesByUser.get(user.id) ?? []),
-      identity
-    ])
-  }
-  return entries.map(entry => {
-    const identities = identitiesByUser.get(entry.user.id) ?? []
-    if (identities.length <= 1) {
-      return { ...entry, deviceLabel: undefined }
-    }
-    const index = identities.toSorted().indexOf(entry.identity) + 1
-    return { ...entry, deviceLabel: `端末${index}` }
-  })
+  const identities = [
+    ...participantIdentities.value,
+    ...entries.map(entry => entry.identity)
+  ]
+  return entries.map(entry => ({
+    ...entry,
+    deviceLabel: deviceLabelOf(entry.identity, identities)
+  }))
 })
 
 const handleBackgroundSave = (data: {
@@ -269,7 +240,6 @@ const toggleDanmaku = () => {
               <DetailButton @click="showShareScreenSettingDetail = true" />
               <ScreenShareDetailSetting
                 :open="showShareScreenSettingDetail"
-                @add="isScreenSharing = true"
                 @close="showShareScreenSettingDetail = false"
               />
             </div>
@@ -285,7 +255,6 @@ const toggleDanmaku = () => {
                 :open="showCameraDetailSetting"
                 :video-inputs="videoInputs"
                 @save="handleBackgroundSave"
-                @add="isCameraOn = true"
                 @close="showCameraDetailSetting = false"
               />
             </div>

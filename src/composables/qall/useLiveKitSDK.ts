@@ -1,18 +1,5 @@
 import { type Ref, computed, ref, shallowRef, watch } from 'vue'
 
-import {
-  NoiseGateWorkletNode,
-  RnnoiseWorkletNode,
-  SpeexWorkletNode,
-  loadRnnoise as loadRnnoiseLib,
-  loadSpeex as loadSpeexLib
-} from '@sapphi-red/web-noise-suppressor'
-import noiseGateWorkletPath from '@sapphi-red/web-noise-suppressor/noiseGateWorklet.js?url'
-import rnnoiseWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
-import rnnoiseWorkletPath from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
-import rnnoiseSimdWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
-import speexWasmPath from '@sapphi-red/web-noise-suppressor/speex.wasm?url'
-import speexWorkletPath from '@sapphi-red/web-noise-suppressor/speexWorklet.js?url'
 import { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
 import type {
   LocalParticipant,
@@ -43,23 +30,6 @@ import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
-
-let speexWasmBinary: ArrayBuffer | undefined
-const loadSpeexWasmBinary = async () => {
-  if (speexWasmBinary) return speexWasmBinary
-  speexWasmBinary = await loadSpeexLib({ url: speexWasmPath })
-  return speexWasmBinary
-}
-
-let rnnoiseWasmBinary: ArrayBuffer | undefined
-const loadRnnoiseWasmBinary = async () => {
-  if (rnnoiseWasmBinary) return rnnoiseWasmBinary
-  rnnoiseWasmBinary = await loadRnnoiseLib({
-    url: rnnoiseWasmPath,
-    simdUrl: rnnoiseSimdWasmPath
-  })
-  return rnnoiseWasmBinary
-}
 
 const virtualBackgroundAssetsPath =
   'https://cdn.jsdelivr.net/npm/@shiguredo/virtual-background@latest/dist'
@@ -104,6 +74,17 @@ const microphoneStream = shallowRef<MediaStream>()
 const canPublish = ref(false)
 const isWebinar = ref(false)
 const audioTrackId = ref<string>()
+const participantIdentities = ref<string[]>([])
+
+const updateParticipantIdentities = () => {
+  const current = room.value
+  participantIdentities.value = current
+    ? [
+        current.localParticipant.identity,
+        ...Array.from(current.remoteParticipants.keys())
+      ].filter(identity => identity !== '' && !isSoundboardIdentity(identity))
+    : []
+}
 
 function handleTrackSubscribed(
   track: RemoteTrack,
@@ -236,16 +217,20 @@ function handleParticipantAttributesChanged(
 }
 
 function handleParticipantConnected(participant: Participant) {
+  updateParticipantIdentities()
   if (isSoundboardIdentity(participant.identity)) return
   mixer.value?.playFileSource('qall_joined')
 }
 
 function handleParticipantDisconnected(participant: Participant) {
+  updateParticipantIdentities()
   if (isSoundboardIdentity(participant.identity)) return
   mixer.value?.playFileSource('qall_left')
 }
 
 const joinRoom = async (roomName: string, asWebinar: boolean = false) => {
+  notifiedMissingMicrophone = false
+  notifiedMissingSpeaker = false
   try {
     const endpoint = (await apis.getQallEndpoints()).data.endpoint
     const token = (await apis.getLiveKitToken(roomName, asWebinar)).data.token
@@ -281,6 +266,7 @@ const joinRoom = async (roomName: string, asWebinar: boolean = false) => {
     canPublish.value =
       room.value.localParticipant?.permissions?.canPublish ?? false
     isWebinar.value = parseIsWebinar(room.value.metadata)
+    updateParticipantIdentities()
 
     if (room.value.localParticipant?.permissions?.canPublish) {
       const generation = permissionGeneration
@@ -298,10 +284,7 @@ const joinRoom = async (roomName: string, asWebinar: boolean = false) => {
 
     const mixerContext = new ExtendedAudioContext()
     mixerAudioContext.value = mixerContext
-    void setAudioContextSinkId(
-      mixerContext,
-      rtcSettings.audioOutputDeviceId.value
-    )
+    void applyAudioOutputDevice(mixerContext)
     mixer.value = new AudioStreamMixer(
       mixerContext,
       rtcSettings.masterVolume.value
@@ -323,9 +306,9 @@ const handleBeforeUnload = () => {
 watch(rtcSettings.masterVolume, v => {
   mixer.value?.setMasterVolume(v)
 })
-watch(rtcSettings.audioOutputDeviceId, deviceId => {
+watch(rtcSettings.audioOutputDeviceId, () => {
   if (mixerAudioContext.value) {
-    void setAudioContextSinkId(mixerAudioContext.value, deviceId)
+    void applyAudioOutputDevice(mixerAudioContext.value)
   }
 })
 const screenShareTracks = computed(() =>
@@ -357,8 +340,23 @@ async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
   room.value = undefined
   tracksMap.value.clear()
   screenShareTrackSidMap.value.clear()
+  participantIdentities.value = []
   mixer.value = undefined
   window.removeEventListener('beforeunload', handleBeforeUnload)
+}
+
+let notifiedMissingSpeaker = false
+
+const applyAudioOutputDevice = async (context: AudioContext) => {
+  const deviceId = rtcSettings.audioOutputDeviceId.value
+  const result = await setAudioContextSinkId(context, deviceId)
+  if (result !== 'failed' || deviceId === '') return
+  if (!notifiedMissingSpeaker) {
+    notifiedMissingSpeaker = true
+    addInfoToast(
+      '設定されたスピーカーが使えないため、既定のスピーカーから再生します'
+    )
+  }
 }
 
 let notifiedMissingMicrophone = false
@@ -433,41 +431,30 @@ const addMicTrack = async ({
 
     let lastNode: AudioNode = source
 
-    const isAudioWorkletSupported = checkAudioWorkletSupport()
+    const usesSuppressor =
+      noiseSuppression.value === 'rnnoise' || noiseSuppression.value === 'speex'
+    const usesNoiseGate = noiseGateThreshold.value > -100
+    if (checkAudioWorkletSupport() && (usesSuppressor || usesNoiseGate)) {
+      const { createRnnoiseNode, createSpeexNode, createNoiseGateNode } =
+        await import('/@/lib/webrtc/noiseSuppressorNodes')
 
-    if (isAudioWorkletSupported && noiseSuppression.value === 'rnnoise') {
-      const [rnnoiseBinary] = await Promise.all([
-        loadRnnoiseWasmBinary(),
-        context.audioWorklet.addModule(rnnoiseWorkletPath)
-      ])
-      const rnnoiseNode = new RnnoiseWorkletNode(context, {
-        wasmBinary: rnnoiseBinary,
-        maxChannels: 2
-      })
-      source.connect(rnnoiseNode)
-      lastNode = rnnoiseNode
-    } else if (isAudioWorkletSupported && noiseSuppression.value === 'speex') {
-      const [speexBinary] = await Promise.all([
-        loadSpeexWasmBinary(),
-        context.audioWorklet.addModule(speexWorkletPath)
-      ])
-      const speexNode = new SpeexWorkletNode(context, {
-        wasmBinary: speexBinary,
-        maxChannels: 2
-      })
-      source.connect(speexNode)
-      lastNode = speexNode
-    }
+      if (usesSuppressor) {
+        const suppressorNode =
+          noiseSuppression.value === 'rnnoise'
+            ? await createRnnoiseNode(context)
+            : await createSpeexNode(context)
+        lastNode.connect(suppressorNode)
+        lastNode = suppressorNode
+      }
 
-    if (isAudioWorkletSupported && noiseGateThreshold.value > -100) {
-      await context.audioWorklet.addModule(noiseGateWorkletPath)
-      const noiseGateNode = new NoiseGateWorkletNode(context, {
-        openThreshold: noiseGateThreshold.value,
-        holdMs: 90,
-        maxChannels: 2
-      })
-      lastNode.connect(noiseGateNode)
-      lastNode = noiseGateNode
+      if (usesNoiseGate) {
+        const noiseGateNode = await createNoiseGateNode(
+          context,
+          noiseGateThreshold.value
+        )
+        lastNode.connect(noiseGateNode)
+        lastNode = noiseGateNode
+      }
     }
 
     const destination = context.createMediaStreamDestination()
@@ -570,33 +557,82 @@ const toggleMicTrack = async () => {
   }
 }
 
-const addCameraTrack = async (
+let videoOperation: Promise<unknown> = Promise.resolve()
+
+const runVideoOperation = <T>(operation: () => Promise<T>): Promise<T> => {
+  const result = videoOperation.then(operation)
+  videoOperation = result.catch(() => undefined)
+  return result
+}
+
+const startingCameraCount = ref(0)
+const startingScreenShareCount = ref(0)
+const isCameraStarting = computed(() => startingCameraCount.value > 0)
+const isScreenShareStarting = computed(() => startingScreenShareCount.value > 0)
+
+const isScreenShareSource = (source: Track.Source) =>
+  source === Track.Source.ScreenShare
+
+const localVideoPublications = computed(() =>
+  Array.from(tracksMap.value.values()).flatMap(trackInfo =>
+    !trackInfo.isRemote && trackInfo.trackPublication?.kind === Track.Kind.Video
+      ? [trackInfo.trackPublication]
+      : []
+  )
+)
+const isCameraOn = computed(() =>
+  localVideoPublications.value.some(p => !isScreenShareSource(p.source))
+)
+const isScreenSharing = computed(() =>
+  localVideoPublications.value.some(p => isScreenShareSource(p.source))
+)
+
+const withdrawTrack = (participant: LocalParticipant, track: LocalTrack) =>
+  participant.unpublishTrack(track, true).catch(e => {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to withdraw a track', e)
+  })
+
+const canPublishVideo = () => {
+  if (!room.value) {
+    addErrorToast('ルームが存在しません')
+    return false
+  }
+  if (!room.value.localParticipant?.permissions?.canPublish) {
+    addErrorToast('権限がありません')
+    return false
+  }
+  return true
+}
+
+const startCamera = async (
   videoInputDevice?: MediaDeviceInfo,
   backgroundType?: 'original' | 'blur' | 'file' | 'screen',
   backgroundFile?: File
 ): Promise<boolean> => {
-  try {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return false
-    }
-    if (!room.value?.localParticipant?.permissions?.canPublish) {
-      addErrorToast('権限がありません')
-      return false
-    }
+  if (!canPublishVideo() || !room.value) return false
+  const localParticipant = room.value.localParticipant
 
+  let track: MediaStreamVideoTrack | undefined
+  let processor: VirtualBackgroundProcessor | undefined
+  let backgroundImageSrc: MediaStream | undefined
+  let localTrack: LocalVideoTrack | undefined
+  const cleanUp = () => {
+    processor?.stopProcessing()
+    track?.stop()
+    backgroundImageSrc?.getTracks().forEach(t => t.stop())
+  }
+
+  try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { deviceId: videoInputDevice?.deviceId }
     })
-    const track = stream.getVideoTracks()[0]
+    track = stream.getVideoTracks()[0]
     if (!track) {
       addErrorToast('映像が取得できませんでした')
       return false
     }
-    let backgroundImageSrc: MediaStream | undefined
-    const processor = new VirtualBackgroundProcessor(
-      virtualBackgroundAssetsPath
-    )
+    processor = new VirtualBackgroundProcessor(virtualBackgroundAssetsPath)
     let options = {}
 
     if (backgroundType === 'blur') {
@@ -652,17 +688,9 @@ const addCameraTrack = async (
       }
     }
     const processedTrack = await processor.startProcessing(track, options)
-    const localTrack = new LocalVideoTrack(processedTrack)
-    const published = await room.value?.localParticipant
-      .publishTrack(localTrack, { simulcast: true })
-      .then(() => true)
-      .catch(() => {
-        addErrorToast('カメラの共有に失敗しました')
-        track.stop()
-        processor.stopProcessing()
-        return false
-      })
-    if (!published) return false
+    localTrack = new LocalVideoTrack(processedTrack)
+    localTrack.source = Track.Source.Camera
+    await localParticipant.publishTrack(localTrack, { simulcast: true })
     if (localTrack.sid) {
       cameraProcessorMap.value.set(localTrack.sid, {
         processor,
@@ -674,8 +702,27 @@ const addCameraTrack = async (
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
+    if (localTrack) {
+      await withdrawTrack(localParticipant, localTrack)
+    }
+    cleanUp()
     addErrorToast('カメラの共有に失敗しました')
     return false
+  }
+}
+
+const addCameraTrack = async (
+  videoInputDevice?: MediaDeviceInfo,
+  backgroundType?: 'original' | 'blur' | 'file' | 'screen',
+  backgroundFile?: File
+): Promise<boolean> => {
+  startingCameraCount.value++
+  try {
+    return await runVideoOperation(() =>
+      startCamera(videoInputDevice, backgroundType, backgroundFile)
+    )
+  } finally {
+    startingCameraCount.value--
   }
 }
 
@@ -693,17 +740,14 @@ const drawVideoToCanvas = (video: HTMLVideoElement) => {
   return canvas
 }
 
-const addScreenShareTrack = async (): Promise<boolean> => {
+const startScreenShare = async (): Promise<boolean> => {
+  if (!canPublishVideo() || !room.value) return false
+  const localParticipant = room.value.localParticipant
+
+  let localTracks: LocalTrack[] = []
+  const publishedTracks: LocalTrack[] = []
   try {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return false
-    }
-    if (!room.value?.localParticipant?.permissions?.canPublish) {
-      addErrorToast('権限がありません')
-      return false
-    }
-    const localTracks = await createLocalScreenTracks({
+    localTracks = await createLocalScreenTracks({
       audio: {
         channelCount: 2,
         autoGainControl: false,
@@ -713,32 +757,34 @@ const addScreenShareTrack = async (): Promise<boolean> => {
       }
     })
 
-    await Promise.all(
-      localTracks.map(async t => {
-        if (t.kind === Track.Kind.Video) {
-          await room.value?.localParticipant.publishTrack(t, {
-            simulcast: true
-          })
-        } else {
-          await room.value?.localParticipant.publishTrack(t, {
-            audioPreset: AudioPresets.musicHighQualityStereo,
-            dtx: false,
-            red: false
-          })
-        }
-      })
-    )
+    for (const t of localTracks) {
+      if (t.kind === Track.Kind.Video) {
+        await localParticipant.publishTrack(t, { simulcast: true })
+      } else {
+        await localParticipant.publishTrack(t, {
+          audioPreset: AudioPresets.musicHighQualityStereo,
+          dtx: false,
+          red: false
+        })
+      }
+      publishedTracks.push(t)
+    }
+
     const videoSid = localTracks.find(t => t.kind === Track.Kind.Video)?.sid
     const audioSid = localTracks.find(t => t.kind === Track.Kind.Audio)?.sid
     if (audioSid && videoSid) {
-      screenShareTrackSidMap.value.set(videoSid, audioSid)
-      await room.value.localParticipant.setAttributes({
-        ...room.value.localParticipant.attributes,
+      await localParticipant.setAttributes({
+        ...localParticipant.attributes,
         [videoSid]: audioSid
       })
+      screenShareTrackSidMap.value.set(videoSid, audioSid)
     }
     return true
   } catch (e) {
+    for (const t of publishedTracks) {
+      await withdrawTrack(localParticipant, t)
+    }
+    localTracks.forEach(t => t.stop())
     if (
       e instanceof DOMException &&
       (e.name === 'NotAllowedError' || e.name === 'AbortError')
@@ -752,40 +798,61 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   }
 }
 
-const removeVideoTrack = async (localpublication: LocalTrackPublication) => {
-  if (localpublication.track) {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return
-    }
-    stopCameraProcessor(localpublication.trackSid)
-
-    const { [localpublication.trackSid]: audioSid, ...newAttributes } =
-      room.value.localParticipant.attributes
-    await room.value.localParticipant.unpublishTrack(
-      localpublication.track,
-      true
-    )
-    await room.value.localParticipant.setAttributes(newAttributes)
-    if (!audioSid) {
-      return
-    }
-
-    const audioTrack = tracksMap.value.get(audioSid)
-    if (
-      !audioTrack ||
-      audioTrack.isRemote ||
-      !audioTrack.trackPublication?.track
-    ) {
-      return
-    }
-
-    await room.value.localParticipant.unpublishTrack(
-      audioTrack.trackPublication.track,
-      true
-    )
+const addScreenShareTrack = async (): Promise<boolean> => {
+  startingScreenShareCount.value++
+  try {
+    return await runVideoOperation(startScreenShare)
+  } finally {
+    startingScreenShareCount.value--
   }
 }
+
+const unpublishVideo = async (localpublication: LocalTrackPublication) => {
+  if (!localpublication.track) return
+  if (!room.value) {
+    addErrorToast('ルームが存在しません')
+    return
+  }
+  stopCameraProcessor(localpublication.trackSid)
+
+  const { [localpublication.trackSid]: audioSid, ...newAttributes } =
+    room.value.localParticipant.attributes
+  await room.value.localParticipant.unpublishTrack(localpublication.track, true)
+  await room.value.localParticipant.setAttributes(newAttributes)
+  if (!audioSid) {
+    return
+  }
+
+  const audioTrack = tracksMap.value.get(audioSid)
+  if (
+    !audioTrack ||
+    audioTrack.isRemote ||
+    !audioTrack.trackPublication?.track
+  ) {
+    return
+  }
+
+  await room.value.localParticipant.unpublishTrack(
+    audioTrack.trackPublication.track,
+    true
+  )
+}
+
+const removeVideoTrack = (localpublication: LocalTrackPublication) =>
+  runVideoOperation(() => unpublishVideo(localpublication))
+
+const stopVideoSources = (isScreenShare: boolean) =>
+  runVideoOperation(async () => {
+    const targets = localVideoPublications.value.filter(
+      p => isScreenShareSource(p.source) === isScreenShare
+    )
+    for (const publication of targets) {
+      await unpublishVideo(publication)
+    }
+  })
+
+const stopCamera = () => stopVideoSources(false)
+const stopScreenShare = () => stopVideoSources(true)
 
 const setLocalTrackMute = async (track: LocalTrack, muted: boolean) => {
   if (muted) {
@@ -821,6 +888,14 @@ export const useLiveKitSDK = () => {
     addScreenShareTrack,
     addCameraTrack,
     removeVideoTrack,
+    stopCamera,
+    stopScreenShare,
+    isCameraOn,
+    isScreenSharing,
+    isCameraStarting,
+    isScreenShareStarting,
+    participantIdentities,
+    applyAudioOutputDevice,
     publishData,
     setTrackEnabled,
     setLocalTrackMute,

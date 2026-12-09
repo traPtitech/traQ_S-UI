@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, useTemplateRef, watch, watchEffect } from 'vue'
 
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
-import { masterVolumeToGain, setAudioContextSinkId } from '/@/lib/qall/audio'
+import {
+  type TrackInfo,
+  useLiveKitSDK
+} from '/@/composables/qall/useLiveKitSDK'
+import { masterVolumeToGain } from '/@/lib/qall/audio'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 
 const { trackInfo, volume } = defineProps<{
@@ -13,6 +16,7 @@ const audioElement = useTemplateRef<HTMLMediaElement>('audioElement')
 const audioContext = new AudioContext()
 const gainNode = audioContext.createGain()
 const { masterVolume, audioOutputDeviceId } = useRtcSettings()
+const { applyAudioOutputDevice } = useLiveKitSDK()
 const targetGain = () => Number(volume) * masterVolumeToGain(masterVolume.value)
 gainNode.gain.value = targetGain()
 
@@ -25,8 +29,8 @@ watchEffect(() => {
 
 watch(
   audioOutputDeviceId,
-  deviceId => {
-    void setAudioContextSinkId(audioContext, deviceId)
+  () => {
+    void applyAudioOutputDevice(audioContext)
   },
   { immediate: true }
 )

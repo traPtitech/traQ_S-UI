@@ -19,7 +19,6 @@ const emit = defineEmits<{
       selectedVideoInput?: MediaDeviceInfo
     }
   ): void
-  (e: 'add'): void
   (e: 'close'): void
 }>()
 
@@ -62,15 +61,11 @@ const handleSave = () => {
 
 const handleAddCameraTrack = async () => {
   emit('close')
-  if (
-    await addCameraTrack(
-      selectedVideoInput.value,
-      backgroundType.value,
-      backgroundImage.value
-    )
-  ) {
-    emit('add')
-  }
+  await addCameraTrack(
+    selectedVideoInput.value,
+    backgroundType.value,
+    backgroundImage.value
+  )
 }
 
 const handleClose = () => {
