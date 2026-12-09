@@ -401,6 +401,8 @@ describe('shared state after await', () => {
       'isCurrent in addMicTrack',
       'isMicOn in addMicTrack',
       'isCurrent in addMicTrack',
+      // 退出していないこと、同じマイクのままかを確かめた直後(同期)に使う
+      'isMicOn in toggleMicTrack',
       // isClosedと画面共有が続いているかを確かめた直後(同期)に使う
       'screenShareTrackSidMap in resendScreenShareAttribute',
       // shouldAbortで確かめた直後(同期)に使う

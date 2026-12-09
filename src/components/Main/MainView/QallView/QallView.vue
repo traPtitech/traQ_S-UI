@@ -55,12 +55,7 @@ const screenShareIcon = computed(() =>
   isScreenSharing.value ? 'stop-screen-share' : 'screen-share'
 )
 
-const toggleAudio = async () => {
-  try {
-    toggleMicMute()
-    isMicOn.value = !isMicOn.value
-  } catch (_) {}
-}
+const toggleAudio = () => toggleMicMute()
 
 const toggleVideo = async () => {
   if (isCameraOn.value) {

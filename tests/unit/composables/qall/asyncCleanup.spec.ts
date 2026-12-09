@@ -278,6 +278,8 @@ describe('async cleanup in Qall', () => {
       if (awaited) findings.push(`${labelOf(node)}: ${node.getText()}`)
     })
     expect(findings).toEqual([
+      // 切り替えの後で、同じマイクのままかを確かめる
+      'toggleMicTrack: target.micTrack',
       // 送り直しの後で、まだ同じ組を持っているかを確かめる
       'resendScreenShareAttribute: target.screenShares',
       // 取り消されていないことを確かめてから引き取る
