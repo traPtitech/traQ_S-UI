@@ -57,8 +57,11 @@ describe('CallSession', () => {
     const mixer = { playFileSource: vi.fn(async () => undefined) }
     session.mixer = mixer as unknown as AudioStreamMixer
     const camera = createCameraProcessor()
-    session.cameraProcessors.set({} as never, camera.cameraProcessor)
-    session.screenShares.set({} as never, {} as never)
+    const cameraTrack = createTrack()
+    session.cameraProcessors.set(cameraTrack as never, camera.cameraProcessor)
+    const shareVideo = createTrack()
+    const shareAudio = createTrack()
+    session.screenShares.set(shareVideo as never, shareAudio as never)
     const pending = vi.fn()
     session.hold(pending)
 
@@ -74,6 +77,9 @@ describe('CallSession', () => {
     expect(camera.processor.disposeBackground).toHaveBeenCalledOnce()
     expect(session.cameraProcessors.size).toBe(0)
     expect(session.screenShares.size).toBe(0)
+    expect(cameraTrack.stop).toHaveBeenCalled()
+    expect(shareVideo.stop).toHaveBeenCalled()
+    expect(shareAudio.stop).toHaveBeenCalled()
     expect(disconnect).toHaveBeenCalledOnce()
     expect(mixer.playFileSource).toHaveBeenCalledWith('qall_end')
     expect(micContext.close).toHaveBeenCalledOnce()

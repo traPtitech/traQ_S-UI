@@ -23,6 +23,7 @@ const fake = vi.hoisted(() => {
     source: string
     sid?: string
     stopped = false
+    isUserProvided = true
     constructor(kind: string, source = 'unknown') {
       this.kind = kind
       this.source = source
@@ -35,6 +36,7 @@ const fake = vi.hoisted(() => {
     }
     mute = vi.fn(async () => undefined)
     unmute = vi.fn(async () => undefined)
+    restartTrack = vi.fn(async () => undefined)
   }
 
   class FakeRoom {
@@ -53,6 +55,10 @@ const fake = vi.hoisted(() => {
       setAttributes: vi.fn(async (attributes: Record<string, string>) => {
         await this.setAttributesGate
         log.push(`${this.name}.setAttributes ${JSON.stringify(attributes)}`)
+        Object.entries(attributes).forEach(([key, value]) => {
+          if (value === '') delete this.localParticipant.attributes[key]
+          else this.localParticipant.attributes[key] = value
+        })
       }),
       publishTrack: vi.fn(async (track: FakeTrack) => {
         track.sid = `TR_${++sidCounter}`
@@ -99,7 +105,10 @@ const fake = vi.hoisted(() => {
     emit(event: string, ...args: unknown[]) {
       this.handlers.get(event)?.forEach(handler => handler(...args))
     }
-    /** 再接続でLiveKitがするように、止めずに外して同じトラックを公開し直す */
+    /**
+     * 再接続でLiveKitがするように、止めずに外して同じトラックを公開し直す。
+     * 自前でないマイクやカメラは取り直す
+     */
     async republishAllTracks() {
       const tracks = Array.from(
         this.localParticipant.trackPublications.values(),
@@ -107,6 +116,12 @@ const fake = vi.hoisted(() => {
       )
       for (const track of tracks) {
         await this.localParticipant.unpublishTrack(track, false)
+      }
+      for (const track of tracks) {
+        const isScreenShare = track.source.startsWith('screen_share')
+        if (!track.isUserProvided && !isScreenShare) {
+          await track.restartTrack()
+        }
         await this.localParticipant.publishTrack(track)
       }
     }
@@ -184,8 +199,9 @@ vi.mock('livekit-client', async importOriginal => {
     ...actual,
     Room: fake.FakeRoom,
     LocalAudioTrack: class extends fake.FakeTrack {
-      constructor() {
+      constructor(_track: unknown, _constraints: unknown, userProvided = true) {
         super('audio')
+        this.isUserProvided = userProvided
       }
     },
     LocalVideoTrack: class extends fake.FakeTrack {
@@ -480,10 +496,23 @@ describe('useLiveKitSDK sessions', () => {
       .map(p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track)
       .find(t => t.kind === 'audio' && t.source === Track.Source.Microphone)
 
+    const oldVideoSid = video.sid ?? ''
     await room(0).republishAllTracks()
 
     expect(processor.stopped).toBe(false)
     expect(cameraTrack.stopped).toBe(false)
+    // 加工したマイクを取り直さず、そのまま公開し直す
+    expect(micTrack?.restartTrack).not.toHaveBeenCalled()
+    // 新しいSIDで画面共有の映像と音声の対応を送り直す
+    expect(video.sid).not.toBe(oldVideoSid)
+    await vi.waitFor(() =>
+      expect(localParticipant.attributes).toEqual({
+        [video.sid ?? '']: audio.sid
+      })
+    )
+    expect(sdk.screenShareTrackSidMap.value.get(video.sid ?? '')).toBe(
+      audio.sid
+    )
     await sdk.toggleMicTrack()
     expect(micTrack?.mute).toHaveBeenCalledOnce()
 
@@ -498,6 +527,64 @@ describe('useLiveKitSDK sessions', () => {
         p => (p as { source: string }).source
       )
     ).toEqual([Track.Source.Microphone])
+  })
+
+  it('clears the resent screen share attribute when the share stops meanwhile', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    const attribute = defer()
+    room(0).setAttributesGate = attribute.promise
+
+    await room(0).republishAllTracks()
+    await sdk.stopScreenShare()
+    attribute.resolve()
+
+    await vi.waitFor(() => expect(localParticipant.attributes).toEqual({}))
+    await new Promise(r => setTimeout(r, 0))
+    expect(localParticipant.attributes).toEqual({})
+    expect(sdk.screenShareTrackSidMap.value.size).toBe(0)
+  })
+
+  it('stops both screen share tracks even if withdrawing the video fails', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    const videoSid = video.sid ?? ''
+    const unpublish = localParticipant.unpublishTrack.getMockImplementation()
+    const failure = defer()
+    // LiveKitと同じく、公開一覧から外したあとのネゴシエーションで失敗する
+    localParticipant.unpublishTrack.mockImplementation(async (track, stop) => {
+      await unpublish?.(track, stop)
+      if (track === video) {
+        await failure.promise
+        throw new Error('negotiation failed')
+      }
+    })
+
+    const stopping = sdk.stopScreenShare()
+    // 公開の取り下げを待たずに、手元では両方止まる
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    failure.resolve()
+    await stopping
+
+    expect(localParticipant.trackPublications.has(audio.sid ?? '')).toBe(false)
+    expect(localParticipant.attributes[videoSid]).toBeUndefined()
+    expect(toast.addErrorToast).toHaveBeenCalled()
+    expect(sdk.isScreenSharing.value).toBe(false)
   })
 
   it('keeps showing and can stop video LiveKit could not republish', async () => {
