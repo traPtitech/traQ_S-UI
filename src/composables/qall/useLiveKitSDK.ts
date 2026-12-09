@@ -942,19 +942,16 @@ const unpublishVideo = async (
   }
 }
 
-const runVideoStop = (stop: (targetRoom: Room) => Promise<void>) => {
+const runVideoStop = async (stop: (targetRoom: Room) => Promise<void>) => {
   const targetRoom = room.value
-  if (!targetRoom) return Promise.resolve()
-  return runVideoOperation(async () => {
-    if (room.value !== targetRoom) return
-    try {
-      await stop(targetRoom)
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.error(e)
-      addErrorToast('映像の停止に失敗しました')
-    }
-  })
+  if (!targetRoom) return
+  try {
+    await stop(targetRoom)
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error(e)
+    addErrorToast('映像の停止に失敗しました')
+  }
 }
 
 const removeVideoTrack = (localpublication: LocalTrackPublication) =>
