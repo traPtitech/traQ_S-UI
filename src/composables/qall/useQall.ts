@@ -85,8 +85,10 @@ const changeSpeakingPermission = async (
   newCanPublish: boolean
 ) => {
   if (!callingChannel.value) return
-  if (pendingSpeakingPermissionUserIds.value.has(userId)) return
-  pendingSpeakingPermissionUserIds.value.add(userId)
+  // 待つ間に通話が替わっても、次の通話の記録を消さないよう、この通話の集合を持つ
+  const pending = pendingSpeakingPermissionUserIds.value
+  if (pending.has(userId)) return
+  pending.add(userId)
   try {
     const res = await apis.changeParticipantRole(callingChannel.value, [
       { users: [{ userId, canPublish: newCanPublish }] }
@@ -109,7 +111,7 @@ const changeSpeakingPermission = async (
       addErrorToast('発言権限の変更に失敗しました')
     }
   } finally {
-    pendingSpeakingPermissionUserIds.value.delete(userId)
+    pending.delete(userId)
   }
 }
 
@@ -117,7 +119,7 @@ export const useQall = () => {
   const { rooms } = useRoomsStore()
 
   let joiningPromise: Promise<void> | null = null
-  const joinQall = async (channelName: string, isWebinar: boolean = false) => {
+  const joinQall = async (channelName: string, asWebinar: boolean = false) => {
     // 二重実行を防ぐチェック
     if (joiningPromise) return
 
@@ -131,7 +133,7 @@ export const useQall = () => {
           addErrorToast('接続に失敗しました')
           return
         }
-        if (await joinRoom(channelName, isWebinar)) {
+        if (await joinRoom(channelName, asWebinar)) {
           callingChannel.value = channelName
         }
       } catch (e) {
@@ -145,13 +147,14 @@ export const useQall = () => {
 
     joiningPromise = attemptJoin()
   }
+  // 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
   const leaveQall = async () => {
     callingChannel.value = ''
-    await leaveRoom()
     isSubView.value = false
     selectedTrack.value = undefined
-    isMicOn.value = false
+    pendingSpeakingPermissionUserIds.value = new Set()
     clearParticipantVolumes()
+    await leaveRoom()
   }
 
   return {

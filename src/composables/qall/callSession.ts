@@ -1,0 +1,203 @@
+import { reactive } from 'vue'
+
+import type { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
+import type { LocalAudioTrack, LocalTrack, Room } from 'livekit-client'
+
+import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
+import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
+
+export type CameraProcessor = {
+  processor: VirtualBackgroundProcessor
+  track: MediaStreamVideoTrack
+  backgroundImageSrc?: MediaStream
+  disposeBackground?: () => void
+}
+
+export type VideoKind = 'camera' | 'screenShare'
+
+export type DeviceProblem =
+  'missingMicrophone' | 'speakerFallback' | 'speakerFailed'
+
+const noop = () => undefined
+
+/**
+ * 1回の通話で使う資源をまとめて持つ。
+ * 非同期の処理は開始時のセッションだけを触り、再開したら isClosed を見て自分の資源を片付ける。
+ */
+export class CallSession {
+  readonly room: Room
+  mixer?: AudioStreamMixer
+  mixerContext?: ExtendedAudioContext
+  micContext?: AudioContext
+  micStream?: MediaStream
+  micTrack?: LocalAudioTrack
+  readonly cameraProcessors = new Map<string, CameraProcessor>()
+  /** 属性の反映を待たずに止められるよう、画面共有の映像SIDから音声トラックを引く */
+  readonly screenShareAudioTracks = new Map<string, LocalTrack>()
+  readonly starting = reactive<Record<VideoKind, boolean>>({
+    camera: false,
+    screenShare: false
+  })
+  private readonly startGenerations: Record<VideoKind, number> = {
+    camera: 0,
+    screenShare: 0
+  }
+  private microphoneGeneration = 0
+  private readonly notifiedProblems = new Set<DeviceProblem>()
+  private readonly pendingCleanups = new Set<() => void>()
+  private videoQueue: Promise<unknown> = Promise.resolve()
+  private closed = false
+
+  constructor(room: Room) {
+    this.room = room
+  }
+
+  get isClosed() {
+    return this.closed
+  }
+
+  /**
+   * 機器の問題を通話中に一度だけ知らせるため、初めてならtrueを返す
+   */
+  markNotified(problem: DeviceProblem) {
+    if (this.notifiedProblems.has(problem)) return false
+    this.notifiedProblems.add(problem)
+    return true
+  }
+
+  /**
+   * 取得途中の資源を退出時に止められるよう登録する。返り値で登録を外す
+   */
+  hold(cleanup: () => void): () => void {
+    if (this.closed) {
+      cleanup()
+      return noop
+    }
+    this.pendingCleanups.add(cleanup)
+    return () => {
+      this.pendingCleanups.delete(cleanup)
+    }
+  }
+
+  runVideoOperation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.videoQueue.then(operation)
+    this.videoQueue = result.catch(noop)
+    return result
+  }
+
+  /**
+   * 映像の開始を始める。返り値は、停止・退出で取り消されたかを返す
+   */
+  startVideo(kind: VideoKind): () => boolean {
+    const generation = this.startGenerations[kind]
+    return () => this.closed || generation !== this.startGenerations[kind]
+  }
+
+  cancelVideoStarts(kind: VideoKind) {
+    this.startGenerations[kind]++
+  }
+
+  /**
+   * マイクの公開を始める。返り値は、発言権限の変更・退出で取り消されたかを返す
+   */
+  startMicrophone(): () => boolean {
+    const generation = this.microphoneGeneration
+    return () => this.closed || generation !== this.microphoneGeneration
+  }
+
+  cancelMicrophoneStarts() {
+    this.microphoneGeneration++
+  }
+
+  stopCameraProcessor(trackSid: string) {
+    const cameraProcessor = this.cameraProcessors.get(trackSid)
+    if (!cameraProcessor) return
+    this.cameraProcessors.delete(trackSid)
+    cameraProcessor.processor.stopProcessing()
+    cameraProcessor.track.stop()
+    cameraProcessor.backgroundImageSrc?.getTracks().forEach(t => t.stop())
+    cameraProcessor.disposeBackground?.()
+  }
+
+  /**
+   * 公開をやめたトラックに結びついた資源を手放す
+   */
+  forgetPublication(trackSid: string) {
+    this.screenShareAudioTracks.delete(trackSid)
+    this.stopCameraProcessor(trackSid)
+    if (this.micTrack?.sid === trackSid) this.micTrack = undefined
+  }
+
+  /**
+   * 公開できたマイクの資源を引き取る。前のものがあれば止める
+   */
+  adoptMicrophone(microphone: {
+    context: AudioContext
+    stream: MediaStream
+    track: LocalAudioTrack
+  }) {
+    const previousContext = this.micContext
+    this.stopMicrophone()
+    if (previousContext && previousContext !== microphone.context) {
+      previousContext.close().catch(noop)
+    }
+    this.micContext = microphone.context
+    this.micStream = microphone.stream
+    this.micTrack = microphone.track
+  }
+
+  stopMicrophone() {
+    this.micStream?.getTracks().forEach(track => track.stop())
+    this.micStream = undefined
+  }
+
+  /**
+   * 発言権限がなくなったとき、通話を続けたままマイクを手放す
+   */
+  async releaseMicrophone() {
+    const track = this.micTrack
+    const context = this.micContext
+    this.micTrack = undefined
+    this.micContext = undefined
+    this.stopMicrophone()
+    // contextを閉じて終わったトラックをLiveKitが取り直さないよう、先にトラックを止める
+    track?.stop()
+    if (track) {
+      await this.room.localParticipant.unpublishTrack(track, true).catch(noop)
+    }
+    await context?.close().catch(noop)
+  }
+
+  releaseLocalMedia() {
+    this.stopMicrophone()
+    Array.from(this.cameraProcessors.keys()).forEach(sid =>
+      this.stopCameraProcessor(sid)
+    )
+    this.screenShareAudioTracks.clear()
+    this.micTrack = undefined
+  }
+
+  async close({ silent = false }: { silent?: boolean } = {}) {
+    if (this.closed) return
+    this.closed = true
+    const cleanups = Array.from(this.pendingCleanups)
+    this.pendingCleanups.clear()
+    cleanups.forEach(cleanup => cleanup())
+    this.releaseLocalMedia()
+
+    await this.room.disconnect()
+    if (!silent) {
+      await this.mixer?.playFileSource('qall_end')
+    }
+    await this.micContext?.close().catch(noop)
+    const mixerContext = this.mixerContext
+    if (mixerContext) {
+      setTimeout(() => {
+        mixerContext.close().catch(e => {
+          // eslint-disable-next-line no-console
+          console.warn('[Qall] failed to close the audio context', e)
+        })
+      }, 2000)
+    }
+  }
+}

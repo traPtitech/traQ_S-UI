@@ -1,0 +1,257 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import type { Room } from 'livekit-client'
+import ts from 'typescript'
+
+import {
+  CallSession,
+  type CameraProcessor
+} from '/@/composables/qall/callSession'
+import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
+import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
+
+const createRoom = () => {
+  const disconnect = vi.fn(async () => undefined)
+  return { room: { disconnect } as unknown as Room, disconnect }
+}
+
+const createTrack = () => ({ stop: vi.fn() })
+
+const createCameraProcessor = () => {
+  const track = createTrack()
+  const backgroundTrack = createTrack()
+  const processor = {
+    processor: { stopProcessing: vi.fn() },
+    track,
+    backgroundImageSrc: { getTracks: () => [backgroundTrack] },
+    disposeBackground: vi.fn()
+  }
+  return {
+    cameraProcessor: processor as unknown as CameraProcessor,
+    processor,
+    backgroundTrack
+  }
+}
+
+describe('CallSession', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('releases every resource it holds when closed', async () => {
+    const { room, disconnect } = createRoom()
+    const session = new CallSession(room)
+
+    const micTrack = createTrack()
+    session.micStream = {
+      getTracks: () => [micTrack]
+    } as unknown as MediaStream
+    const micContext = { close: vi.fn(async () => undefined) }
+    session.micContext = micContext as unknown as AudioContext
+    const mixerContext = { close: vi.fn(async () => undefined) }
+    session.mixerContext = mixerContext as unknown as ExtendedAudioContext
+    const mixer = { playFileSource: vi.fn(async () => undefined) }
+    session.mixer = mixer as unknown as AudioStreamMixer
+    const camera = createCameraProcessor()
+    session.cameraProcessors.set('video', camera.cameraProcessor)
+    session.screenShareAudioTracks.set('screen', {} as never)
+    const pending = vi.fn()
+    session.hold(pending)
+
+    await session.close()
+
+    expect(session.isClosed).toBe(true)
+    expect(pending).toHaveBeenCalledOnce()
+    expect(micTrack.stop).toHaveBeenCalledOnce()
+    expect(session.micStream).toBeUndefined()
+    expect(camera.processor.processor.stopProcessing).toHaveBeenCalledOnce()
+    expect(camera.processor.track.stop).toHaveBeenCalledOnce()
+    expect(camera.backgroundTrack.stop).toHaveBeenCalledOnce()
+    expect(camera.processor.disposeBackground).toHaveBeenCalledOnce()
+    expect(session.cameraProcessors.size).toBe(0)
+    expect(session.screenShareAudioTracks.size).toBe(0)
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(mixer.playFileSource).toHaveBeenCalledWith('qall_end')
+    expect(micContext.close).toHaveBeenCalledOnce()
+
+    expect(mixerContext.close).not.toHaveBeenCalled()
+    await vi.runAllTimersAsync()
+    expect(mixerContext.close).toHaveBeenCalledOnce()
+  })
+
+  it('stops the media before it waits for the disconnection', async () => {
+    let finishDisconnect: () => void = () => undefined
+    const disconnect = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finishDisconnect = resolve
+        })
+    )
+    const session = new CallSession({ disconnect } as unknown as Room)
+    const pending = vi.fn()
+    session.hold(pending)
+
+    const closing = session.close()
+    expect(pending).toHaveBeenCalledOnce()
+    expect(session.isClosed).toBe(true)
+    finishDisconnect()
+    await closing
+  })
+
+  it('does not play the end sound when silent', async () => {
+    const session = new CallSession(createRoom().room)
+    const mixer = { playFileSource: vi.fn(async () => undefined) }
+    session.mixer = mixer as unknown as AudioStreamMixer
+    await session.close({ silent: true })
+    expect(mixer.playFileSource).not.toHaveBeenCalled()
+  })
+
+  it('closes only once', async () => {
+    const { room, disconnect } = createRoom()
+    const session = new CallSession(room)
+    await Promise.all([session.close(), session.close()])
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('releases media held after it was closed right away', async () => {
+    const session = new CallSession(createRoom().room)
+    await session.close()
+    const cleanup = vi.fn()
+    session.hold(cleanup)
+    expect(cleanup).toHaveBeenCalledOnce()
+  })
+
+  it('does not release media whose hold was released', async () => {
+    const session = new CallSession(createRoom().room)
+    const cleanup = vi.fn()
+    const release = session.hold(cleanup)
+    release()
+    await session.close()
+    expect(cleanup).not.toHaveBeenCalled()
+  })
+
+  it('cancels video starts on stop and on close', async () => {
+    const session = new CallSession(createRoom().room)
+    const camera = session.startVideo('camera')
+    const screenShare = session.startVideo('screenShare')
+    expect(camera()).toBe(false)
+
+    session.cancelVideoStarts('camera')
+    expect(camera()).toBe(true)
+    expect(screenShare()).toBe(false)
+    expect(session.startVideo('camera')()).toBe(false)
+
+    await session.close()
+    expect(screenShare()).toBe(true)
+  })
+
+  it('runs video operations one by one even after a failure', async () => {
+    const session = new CallSession(createRoom().room)
+    const order: string[] = []
+    const first = session.runVideoOperation(async () => {
+      order.push('first')
+      throw new Error('failed')
+    })
+    const second = session.runVideoOperation(async () => {
+      order.push('second')
+      return 2
+    })
+    await expect(first).rejects.toThrow('failed')
+    await expect(second).resolves.toBe(2)
+    expect(order).toEqual(['first', 'second'])
+  })
+
+  it('reports each device problem once per call', () => {
+    const session = new CallSession(createRoom().room)
+    expect(session.markNotified('missingMicrophone')).toBe(true)
+    expect(session.markNotified('missingMicrophone')).toBe(false)
+    expect(session.markNotified('speakerFallback')).toBe(true)
+    expect(
+      new CallSession(createRoom().room).markNotified('missingMicrophone')
+    ).toBe(true)
+  })
+
+  it('forgets the resources tied to an unpublished track', () => {
+    const { room } = createRoom()
+    const session = new CallSession(room)
+    const camera = createCameraProcessor()
+    session.cameraProcessors.set('video', camera.cameraProcessor)
+    session.screenShareAudioTracks.set('video', {} as never)
+    session.micTrack = { sid: 'mic' } as never
+
+    session.forgetPublication('video')
+    expect(session.cameraProcessors.size).toBe(0)
+    expect(camera.processor.track.stop).toHaveBeenCalledOnce()
+    expect(session.screenShareAudioTracks.size).toBe(0)
+    expect(session.micTrack).toBeDefined()
+
+    session.forgetPublication('mic')
+    expect(session.micTrack).toBeUndefined()
+  })
+
+  it('reaches every field from close', () => {
+    // フィールドを足したら、close()から片付くか、資源ではないことを確かめてから足す
+    const path = resolve(
+      __dirname,
+      '../../../../src/composables/qall/callSession.ts'
+    )
+    const source = ts.createSourceFile(
+      path,
+      readFileSync(path, 'utf8'),
+      ts.ScriptTarget.Latest,
+      true
+    )
+    const callSession = source.statements.find(
+      (s): s is ts.ClassDeclaration =>
+        ts.isClassDeclaration(s) && s.name?.text === 'CallSession'
+    )
+    if (!callSession) throw new Error('CallSession is not found')
+    const fields = callSession.members.flatMap(m =>
+      ts.isPropertyDeclaration(m) ? [m.name.getText()] : []
+    )
+    const methods = new Map(
+      callSession.members.flatMap(m =>
+        (ts.isMethodDeclaration(m) || ts.isGetAccessor(m)) && m.body
+          ? [[m.name.getText(), m] as const]
+          : []
+      )
+    )
+    const reached = new Set<string>()
+    const visited = new Set<string>()
+    const walk = (name: string) => {
+      if (visited.has(name)) return
+      visited.add(name)
+      const visit = (node: ts.Node) => {
+        if (
+          ts.isPropertyAccessExpression(node) &&
+          node.expression.kind === ts.SyntaxKind.ThisKeyword
+        ) {
+          const member = node.name.text
+          if (methods.has(member)) walk(member)
+          else reached.add(member)
+        }
+        ts.forEachChild(node, visit)
+      }
+      const method = methods.get(name)
+      if (method) visit(method)
+    }
+    walk('close')
+
+    expect(fields.filter(f => !reached.has(f)).sort()).toEqual(
+      [
+        // 開始中の表示と取り消しの世代。資源ではない
+        'starting',
+        'startGenerations',
+        'microphoneGeneration',
+        // 通知済みの記録
+        'notifiedProblems',
+        // 映像の公開を順に流すための鎖
+        'videoQueue'
+      ].sort()
+    )
+  })
+})
