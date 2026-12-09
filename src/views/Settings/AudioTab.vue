@@ -29,7 +29,6 @@
             v-model="audioName"
             type="text"
             placeholder="音声ファイルの名前を入力"
-            :maxlength="soundNameMaxLength"
             required
           />
         </div>
@@ -139,14 +138,20 @@ const handleUpload = async () => {
     addErrorToast('音声ファイルが指定されていません')
     return
   }
-  if (!audioName.value) {
+  const name = audioName.value.trim()
+  if (!name) {
     addErrorToast('音声名が指定されていません')
+    return
+  }
+  // サーバーと同じく、絵文字なども1文字と数える
+  if (Array.from(name).length > soundNameMaxLength) {
+    addErrorToast(`音声名は${soundNameMaxLength}文字以内にしてください`)
     return
   }
   try {
     await apis.postSoundboard(
       selectedFile.value,
-      audioName.value,
+      name,
       stampId.value || undefined
     )
     addSuccessToast('アップロードが完了しました')
