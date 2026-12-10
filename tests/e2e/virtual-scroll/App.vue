@@ -1,5 +1,8 @@
 <template>
-  <main :style="{ width: `${width}px` }">
+  <div
+    :class="$style.harness"
+    :style="{ width: view === 'groups' ? '100%' : `${width}px` }"
+  >
     <div
       v-show="visible"
       :key="generation"
@@ -7,7 +10,8 @@
       :data-route-path="route.path"
       :class="$style.panel"
     >
-      <ChannelsTab v-if="view === 'channels'" data-testid="channels-tab" />
+      <GroupManager v-if="view === 'groups'" />
+      <ChannelsTab v-else-if="view === 'channels'" data-testid="channels-tab" />
       <HomeTab v-else-if="view === 'home'" data-testid="home-scroll" />
       <div
         v-else
@@ -27,13 +31,16 @@
         />
       </div>
     </div>
-  </main>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { UserPermission } from '@traptitech/traq'
 
+import { computed, nextTick, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+import GroupManager from '/@/components/GroupManager/GroupManager.vue'
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
 import ChannelsTab from '/@/components/Main/NavigationBar/NavigationContent/ChannelsTab.vue'
 import HomeTab from '/@/components/Main/NavigationBar/NavigationContent/HomeTab.vue'
@@ -53,7 +60,7 @@ import { entityMitt } from '/@/store/entities/mitt'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 
-import { createChannels, flatId } from './data'
+import { createChannels, createGroups, flatId } from './data'
 import type { ChannelFixture } from './harness'
 
 const theme = getThemeVariables(resolveTheme(window.defaultLightTheme))
@@ -75,9 +82,10 @@ const subscription = useSubscriptionStore()
 const { starredChannelSet } = useStarredChannels()
 const me = useMeStore()
 const route = useRoute()
+const router = useRouter()
 
 const generation = ref(0)
-const view = ref<ChannelFixture['view']>('channels')
+const view = ref<ChannelFixture['view'] | 'groups'>('channels')
 const width = ref(320)
 const visible = ref(true)
 provideNavigationVisibility(visible)
@@ -159,6 +167,28 @@ window.virtualScrollHarness = {
     await nextTick()
   },
 
+  async loadGroups({ managesAllGroups = true, selectedGroupId } = {}) {
+    await ready
+    if (!me.detail.value) throw new Error('Missing logged-in user')
+
+    me.detail.value = {
+      ...me.detail.value,
+      permissions: managesAllGroups ? [UserPermission.AllUserGroupsAdmin] : []
+    }
+    useGroupsStore().userGroupsMap.value = new Map(
+      createGroups().map(group => [group.id, group])
+    )
+
+    await router.replace({
+      path: '/group-manager',
+      hash: selectedGroupId ? `#${selectedGroupId}` : ''
+    })
+    view.value = 'groups'
+    generation.value++
+
+    await nextTick()
+  },
+
   async setTopic(id, topic) {
     const channel = channels.channelsMap.value.get(id)
     if (!channel) throw new Error(`Unknown channel: ${id}`)
@@ -194,7 +224,7 @@ window.virtualScrollHarness = {
   overflow: hidden;
 }
 
-main {
+.harness {
   max-width: 100vw;
   padding: 12px;
   height: 100%;
