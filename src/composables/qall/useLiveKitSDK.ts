@@ -13,6 +13,7 @@ import type {
 } from 'livekit-client'
 import {
   AudioPresets,
+  ConnectionState,
   LocalAudioTrack,
   Room,
   RoomEvent,
@@ -38,6 +39,8 @@ const virtualBackgroundAssetsPath =
   'https://cdn.jsdelivr.net/npm/@shiguredo/virtual-background@latest/dist'
 type QallEventMap = {
   pushStamp: string
+  /** 退出の操作をせずに通話から切断された */
+  disconnected: undefined
 }
 const { addErrorToast, addInfoToast } = useToastStore()
 const qallMitt = mitt<QallEventMap>()
@@ -201,8 +204,13 @@ function handleActiveSpeakerChange(speakers: Participant[]) {
   speakerIdentities.value = speakers
 }
 
+// 自分で退出するときは先にsessionを外すので、ここに来るのは予期しない切断だけ
 function handleDisconnect() {
-  session.value?.releaseLocalMedia()
+  const target = session.value
+  // 参加の途中なら、参加の処理が失敗として扱う
+  if (!target?.joined) return
+  void replaceSession(undefined, { silent: true })
+  qallMitt.emit('disconnected')
 }
 
 function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
@@ -376,7 +384,12 @@ const joinRoom = async (
     throw e
   }
   if (!isCurrent()) return false
+  if (newRoom.state === ConnectionState.Disconnected) {
+    await leaveRoom({ silent: true })
+    throw new Error('Disconnected while joining')
+  }
 
+  newSession.joined = true
   window.addEventListener('beforeunload', handleBeforeUnload)
   return true
 }
@@ -530,6 +543,45 @@ const createNoiseGate = async (context: AudioContext, threshold: number) => {
   }
 }
 
+/** 使っているマイクが外れたら、別のマイクにつなぎ替えて同じトラックで送り続ける */
+const watchMicrophone = (target: CallSession, stream: MediaStream) => {
+  stream
+    .getAudioTracks()[0]
+    ?.addEventListener('ended', () => void switchMicrophone(target, stream), {
+      once: true
+    })
+}
+
+const switchMicrophone = async (target: CallSession, ended: MediaStream) => {
+  const isStillUsed = () => !target.isClosed && target.micStream === ended
+  const context = target.micContext
+  const input = target.micInput
+  if (!isStillUsed() || !context || !input) return
+  let stream: MediaStream | undefined
+  try {
+    stream = (await getMicrophoneStream(target.micBrowserSuppression)).stream
+    if (!isStillUsed()) {
+      stream.getTracks().forEach(track => track.stop())
+      return
+    }
+    const source = context.createMediaStreamSource(stream)
+    source.connect(input)
+    target.replaceMicrophoneSource(stream, source)
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to switch the microphone', e)
+    stream?.getTracks().forEach(track => track.stop())
+    if (!isStillUsed()) return
+    // 送れる音がないので、ミュートとして見せる
+    isMicOn.value = false
+    addErrorToast('マイクが使えなくなりました。マイクを確認してください')
+    await target.micTrack?.mute().catch(() => undefined)
+    return
+  }
+  watchMicrophone(target, stream)
+  addInfoToast('マイクが外れたため、別のマイクに切り替えました')
+}
+
 /**
  * @returns 公開できたか
  */
@@ -583,23 +635,27 @@ const addMicTrack = async ({
       discard()
       return false
     }
-    const { stream: acquired, usedFallback } = await getMicrophoneStream(
+    const browserSuppression =
       suppressor === 'browser' || (usesSuppressor && !suppressorNode)
-    )
+    const { stream: acquired, usedFallback } =
+      await getMicrophoneStream(browserSuppression)
     stream = acquired
     if (!canStillPublish()) {
       discard()
       return false
     }
-    let lastNode: AudioNode = context.createMediaStreamSource(stream)
-    for (const node of [suppressorNode, noiseGateNode]) {
-      if (!node) continue
+    const source = context.createMediaStreamSource(stream)
+    const destination = context.createMediaStreamDestination()
+    const nodes: AudioNode[] = [
+      suppressorNode,
+      noiseGateNode,
+      destination
+    ].filter(node => node !== undefined)
+    let lastNode: AudioNode = source
+    for (const node of nodes) {
       lastNode.connect(node)
       lastNode = node
     }
-
-    const destination = context.createMediaStreamDestination()
-    lastNode.connect(destination)
 
     const audioTrack = destination.stream.getAudioTracks()[0]
     if (!audioTrack) {
@@ -634,7 +690,15 @@ const addMicTrack = async ({
       await withdrawTrack(target.room.localParticipant, livekitAudioTrack)
       return false
     }
-    target.adoptMicrophone({ context, stream, track: livekitAudioTrack })
+    target.adoptMicrophone({
+      context,
+      stream,
+      track: livekitAudioTrack,
+      source,
+      input: nodes[0] ?? destination,
+      browserSuppression
+    })
+    watchMicrophone(target, stream)
     if (
       canProcess &&
       usesSuppressor &&
@@ -1038,7 +1102,24 @@ const publishCamera = async (
     backgroundImageSrc: media.backgroundImageSrc,
     disposeBackground: media.disposeBackground
   })
+  const { localTrack } = media
+  media.track.addEventListener(
+    'ended',
+    () => void stopEndedCamera(target, localTrack),
+    { once: true }
+  )
   return true
+}
+
+/** カメラが外れると加工した映像は止まったままになるので、カメラを止める */
+const stopEndedCamera = async (target: CallSession, localTrack: LocalTrack) => {
+  if (target.isClosed || !target.cameraProcessors.has(localTrack)) return
+  addErrorToast('カメラが使えなくなったため、カメラを止めました')
+  const tracks = target.stopVideoTrack(localTrack)
+  await withdrawTracks(target.room.localParticipant, tracks).catch(e => {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to withdraw the ended camera', e)
+  })
 }
 
 const addCameraTrack = async (

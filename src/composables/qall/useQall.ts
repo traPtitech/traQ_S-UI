@@ -51,9 +51,8 @@ const { addQueue } = useTts()
 const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
 
-const setSpeakerMute = (track: LocalAudioTrack, muted: boolean) => {
+const setSpeakerMute = (track: LocalAudioTrack, muted: boolean) =>
   setLocalTrackMute(track, muted)
-}
 
 messageMitt.on('addMessage', ({ message }) => {
   if (!rtcSettings.isTtsEnabled.value) return
@@ -115,6 +114,20 @@ const changeSpeakingPermission = async (
   }
 }
 
+// 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
+const resetCallView = () => {
+  callingChannel.value = ''
+  isSubView.value = false
+  selectedTrack.value = undefined
+  pendingSpeakingPermissionUserIds.value = new Set()
+  clearParticipantVolumes()
+}
+
+qallMitt.on('disconnected', () => {
+  resetCallView()
+  addErrorToast('通話から切断されました')
+})
+
 export const useQall = () => {
   const { rooms } = useRoomsStore()
 
@@ -147,13 +160,8 @@ export const useQall = () => {
 
     joiningPromise = attemptJoin()
   }
-  // 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
   const leaveQall = async () => {
-    callingChannel.value = ''
-    isSubView.value = false
-    selectedTrack.value = undefined
-    pendingSpeakingPermissionUserIds.value = new Set()
-    clearParticipantVolumes()
+    resetCallView()
     await leaveRoom()
   }
 

@@ -59,6 +59,21 @@ const fake = vi.hoisted(() => {
     stop() {
       this.stopped = true
     }
+    listeners = new Map<string, Set<() => void>>()
+    addEventListener(type: string, listener: () => void) {
+      this.listeners.set(
+        type,
+        (this.listeners.get(type) ?? new Set()).add(listener)
+      )
+    }
+    removeEventListener(type: string, listener: () => void) {
+      this.listeners.get(type)?.delete(listener)
+    }
+    /** 機器が外れたときのように、止めずに終わらせる */
+    end() {
+      this.stopped = true
+      this.listeners.get('ended')?.forEach(listener => listener())
+    }
     get mediaStreamTrack() {
       return { readyState: this.stopped ? 'ended' : 'live' }
     }
@@ -79,6 +94,7 @@ const fake = vi.hoisted(() => {
     connecting = Promise.resolve()
     remoteParticipants = new Map()
     metadata = ''
+    state = 'connected'
     setAttributesGate: Promise<void> | undefined
     connected = false
     publishGate: Promise<void> | undefined
@@ -218,7 +234,7 @@ const fake = vi.hoisted(() => {
       this.closed = true
     }
     createMediaStreamSource() {
-      return { connect: () => undefined }
+      return { connect: () => undefined, disconnect: () => undefined }
     }
     createMediaStreamDestination() {
       return {
@@ -338,10 +354,10 @@ const sdk = useLiveKitSDK()
 const getUserMedia = vi.fn()
 const getDisplayMedia = vi.fn()
 
-const microphone = () => ({
-  getTracks: () => [new fake.FakeTrack('audio')],
-  getAudioTracks: () => [new fake.FakeTrack('audio')]
-})
+const microphone = () => {
+  const track = new fake.FakeTrack('audio')
+  return { getTracks: () => [track], getAudioTracks: () => [track] }
+}
 
 const at = <T>(items: T[], index: number) => {
   const item = items.at(index)
@@ -503,6 +519,116 @@ describe('useLiveKitSDK sessions', () => {
     await expect(starting).resolves.toBe(false)
     // 止めたことで公開が失敗しても知らせない
     expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('switches to another microphone when the used one is unplugged', async () => {
+    const first = microphone()
+    const second = microphone()
+    getUserMedia.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    await sdk.joinRoom('a')
+    const published = room(0).localParticipant.publishTrack.mock.calls.length
+
+    at(first.getAudioTracks(), 0).end()
+
+    await vi.waitFor(() =>
+      expect(addInfoToast).toHaveBeenCalledWith(
+        'マイクが外れたため、別のマイクに切り替えました'
+      )
+    )
+    // 同じトラックで送り続けるので、公開し直さない
+    expect(room(0).localParticipant.publishTrack).toHaveBeenCalledTimes(
+      published
+    )
+    expect(at(second.getAudioTracks(), 0).stopped).toBe(false)
+    expect(sdk.isMicOn.value).toBe(true)
+
+    await sdk.leaveRoom({ silent: true })
+    expect(at(second.getAudioTracks(), 0).stopped).toBe(true)
+  })
+
+  it('shows the microphone as off when no other microphone is left', async () => {
+    const first = microphone()
+    getUserMedia
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
+    await sdk.joinRoom('a')
+
+    at(first.getAudioTracks(), 0).end()
+
+    await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
+    expect(toast.addErrorToast).toHaveBeenCalledWith(
+      'マイクが使えなくなりました。マイクを確認してください'
+    )
+  })
+
+  it('stops a camera that is unplugged', async () => {
+    await sdk.joinRoom('a')
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.addCameraTrack(undefined, 'original')
+    expect(sdk.isCameraOn.value).toBe(true)
+
+    cameraTrack.end()
+
+    await vi.waitFor(() => expect(sdk.isCameraOn.value).toBe(false))
+    expect(at(fake.FakeProcessor.instances, 0).stopped).toBe(true)
+    expect(
+      Array.from(room(0).localParticipant.trackPublications.values()).some(
+        p => (p as { source: string }).source === 'camera'
+      )
+    ).toBe(false)
+    expect(toast.addErrorToast).toHaveBeenCalledWith(
+      'カメラが使えなくなったため、カメラを止めました'
+    )
+  })
+
+  it('leaves the call when the server disconnects it', async () => {
+    const disconnected = vi.fn()
+    sdk.qallMitt.on('disconnected', disconnected)
+    await sdk.joinRoom('a')
+    const microphoneTracks = fake.FakeTrack.instances.filter(
+      t => t.kind === 'audio'
+    )
+
+    room(0).emit(RoomEvent.Disconnected)
+
+    expect(disconnected).toHaveBeenCalledOnce()
+    // 効果音のcontextは退出音のあとに閉じるので、マイクのcontextを見る
+    await vi.waitFor(() =>
+      expect(at(fake.FakeAudioContext.instances, 0).closed).toBe(true)
+    )
+    expect(microphoneTracks.every(t => t.stopped)).toBe(true)
+    expect(sdk.isMicOn.value).toBe(false)
+    sdk.qallMitt.off('disconnected', disconnected)
+  })
+
+  it('fails a join that was disconnected before it finished', async () => {
+    const disconnected = vi.fn()
+    sdk.qallMitt.on('disconnected', disconnected)
+    const publishing = defer()
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
+    room(0).localParticipant.publishTrack.mockImplementationOnce(async () => {
+      await publishing.promise
+      return {}
+    })
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.publishTrack).toHaveBeenCalled()
+    )
+
+    room(0).state = 'disconnected'
+    room(0).emit(RoomEvent.Disconnected)
+    publishing.resolve()
+
+    await expect(joining).rejects.toThrow('Disconnected while joining')
+    // 参加の失敗として知らせるので、切断としては知らせない
+    expect(disconnected).not.toHaveBeenCalled()
+    sdk.qallMitt.off('disconnected', disconnected)
   })
 
   it('uses the microphone with the browser suppression if the suppressor cannot be loaded', async () => {

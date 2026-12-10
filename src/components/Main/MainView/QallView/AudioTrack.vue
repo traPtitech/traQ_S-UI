@@ -15,6 +15,17 @@ const { trackInfo, volume } = defineProps<{
 const audioElement = useTemplateRef<HTMLMediaElement>('audioElement')
 const audioContext = new AudioContext()
 const gainNode = audioContext.createGain()
+// 操作のないうちに作られると止まったままのブラウザがあるので、次の操作で動かす
+const resumeAudio = () => {
+  audioContext.resume().catch(() => undefined)
+}
+const resumeOn = ['pointerdown', 'keydown'] as const
+if (audioContext.state === 'suspended') {
+  resumeAudio()
+  resumeOn.forEach(type =>
+    document.addEventListener(type, resumeAudio, { once: true })
+  )
+}
 const { masterVolume, audioOutputDeviceId } = useRtcSettings()
 const { applyAudioOutputDevice } = useLiveKitSDK()
 const targetGain = () => Number(volume) * masterVolumeToGain(masterVolume.value)
@@ -50,6 +61,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  resumeOn.forEach(type => document.removeEventListener(type, resumeAudio))
   audioContext.close().catch(() => undefined)
   if (audioElement.value) {
     trackInfo.trackPublication?.track?.detach(audioElement.value)

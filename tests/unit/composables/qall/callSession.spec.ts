@@ -331,7 +331,12 @@ describe('CallSession', () => {
         // 通知済みの記録
         'notifiedProblems',
         // 映像の公開を順に流すための鎖
-        'videoQueue'
+        'videoQueue',
+        // 参加し終えたかの印と、マイクのつなぎ替えの設定。資源ではない
+        'joined',
+        'micBrowserSuppression',
+        // micContextの中のノード。contextを閉じれば止まる
+        'micInput'
       ].sort()
     )
   })

@@ -118,7 +118,7 @@
 </template>
 
 <script lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onUnmounted, reactive, ref } from 'vue'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -207,8 +207,13 @@ const useVoices = () => {
     }))
   )
 
-  speechSynthesis.addEventListener?.('voiceschanged', () => {
+  // 設定画面を開くたびに増えないよう、閉じたら外す
+  const updateVoices = () => {
     voices.value = getVoicesAndSetDefault()
+  }
+  speechSynthesis.addEventListener?.('voiceschanged', updateVoices)
+  onUnmounted(() => {
+    speechSynthesis.removeEventListener?.('voiceschanged', updateVoices)
   })
 
   return voiceOptions
