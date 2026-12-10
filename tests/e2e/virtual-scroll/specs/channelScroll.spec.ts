@@ -258,10 +258,18 @@ test('変換中に一覧をスクロールしても検索欄の位置を保ち�
   await expect(input).not.toBeFocused()
 })
 
-test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない @touch', async ({
+test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない', async ({
   page,
   load
 }) => {
+  const supportsTouchEvent = await page.evaluate(
+    () => typeof TouchEvent === 'function'
+  )
+  test.skip(
+    !supportsTouchEvent,
+    'This test requires the TouchEvent constructor'
+  )
+
   const scroller = await load({ topics: false })
   await page.getByRole('textbox').fill('channel')
   await page.getByRole('textbox').blur()
@@ -601,10 +609,13 @@ test('ホームのセクションが消えて戻っても後続の一覧を更�
   await checkList(12000)
 })
 
-test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる @touch @chromium', async ({
+test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる', async ({
+  browserName,
   page,
   load
 }) => {
+  test.skip(browserName !== 'chromium', 'Native touch input requires CDP')
+
   const scroller = await load()
   await page.getByRole('textbox').fill('channel')
   await page.getByRole('textbox').blur()

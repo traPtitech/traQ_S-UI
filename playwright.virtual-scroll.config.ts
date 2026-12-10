@@ -42,24 +42,13 @@ export default defineConfig({
     {
       name: 'firefox',
       workers: ci ? ciFirefoxWorkers : 1,
-      use: devices['Desktop Firefox'],
-      grepInvert: /@touch/
+      use: devices['Desktop Firefox']
     },
 
-    { name: 'chromium', use: devices['Desktop Chrome'], grepInvert: /@touch/ },
-    { name: 'webkit', use: devices['Desktop Safari'], grepInvert: /@touch/ },
+    { name: 'chromium', use: devices['Desktop Chrome'] },
+    { name: 'webkit', use: devices['Desktop Safari'] },
     { name: 'mobile-chromium', use: devices['Pixel 7'] },
-
-    {
-      name: 'mobile-webkit',
-      use: devices['iPhone 13'],
-      grepInvert: /@chromium/
-    },
-
-    {
-      name: 'tablet-webkit',
-      use: devices['iPad Pro 11'],
-      grepInvert: /@chromium/
-    }
+    { name: 'mobile-webkit', use: devices['iPhone 13'] },
+    { name: 'tablet-webkit', use: devices['iPad Pro 11'] }
   ]
 })
