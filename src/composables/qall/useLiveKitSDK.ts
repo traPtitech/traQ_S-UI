@@ -619,7 +619,6 @@ const addMicTrack = async ({
     !!target?.room.localParticipant?.permissions?.canPublish &&
     !target.micTrack &&
     !target.room.localParticipant.getTrackPublication(Track.Source.Microphone)
-  if (target) target.preparingMicrophones++
 
   const { noiseSuppression, noiseGateThreshold } = rtcSettings
   try {
@@ -740,7 +739,6 @@ const addMicTrack = async ({
     }
     return false
   } finally {
-    if (target) target.preparingMicrophones--
     finish()
   }
 }

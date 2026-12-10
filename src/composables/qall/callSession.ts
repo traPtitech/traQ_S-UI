@@ -39,8 +39,6 @@ export class CallSession {
   micSource?: MediaStreamAudioSourceNode
   micInput?: AudioNode
   micBrowserSuppression = false
-  /** 用意している途中のマイクの数。その間はボタンから重ねて用意しない */
-  preparingMicrophones = 0
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
   joined = false
   /**
@@ -79,6 +77,11 @@ export class CallSession {
 
   get isClosed() {
     return this.closed
+  }
+
+  /** 用意している途中のマイクの数。取り消したものは数えない。その間はボタンから重ねて用意しない */
+  get preparingMicrophones() {
+    return this.pendingStarts.microphone.size
   }
 
   /**
