@@ -332,9 +332,10 @@ describe('CallSession', () => {
         'notifiedProblems',
         // 映像の公開を順に流すための鎖
         'videoQueue',
-        // 参加し終えたかの印と、マイクのつなぎ替えの設定。資源ではない
+        // 参加し終えたかの印と、マイクのつなぎ替えの設定と用意中の数。資源ではない
         'joined',
         'micBrowserSuppression',
+        'preparingMicrophones',
         // micContextの中のノード。contextを閉じれば止まる
         'micInput'
       ].sort()

@@ -492,17 +492,18 @@ const watchMicrophone = (target: CallSession, stream: MediaStream) => {
     })
 }
 
-const switchMicrophone = async (target: CallSession, ended: MediaStream) => {
+/** 外れたマイクの代わりに、別のマイクを同じ加工につなぐ。つなげたか */
+const reconnectMicrophone = async (target: CallSession, ended: MediaStream) => {
   const isStillUsed = () => !target.isClosed && target.micStream === ended
   const context = target.micContext
   const input = target.micInput
-  if (!isStillUsed() || !context || !input) return
+  if (!isStillUsed() || !context || !input) return false
   let stream: MediaStream | undefined
   try {
     stream = (await getMicrophoneStream(target.micBrowserSuppression)).stream
     if (!isStillUsed()) {
       stream.getTracks().forEach(track => track.stop())
-      return
+      return false
     }
     const source = context.createMediaStreamSource(stream)
     source.connect(input)
@@ -511,15 +512,22 @@ const switchMicrophone = async (target: CallSession, ended: MediaStream) => {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to switch the microphone', e)
     stream?.getTracks().forEach(track => track.stop())
-    if (!isStillUsed()) return
-    // 送れる音がないので、ミュートとして見せる
-    isMicOn.value = false
-    addErrorToast('マイクが使えなくなりました。マイクを確認してください')
-    await target.micTrack?.mute().catch(() => undefined)
-    return
+    return false
   }
   watchMicrophone(target, stream)
-  addInfoToast('マイクが外れたため、別のマイクに切り替えました')
+  return true
+}
+
+const switchMicrophone = async (target: CallSession, ended: MediaStream) => {
+  if (await reconnectMicrophone(target, ended)) {
+    addInfoToast('マイクが外れたため、別のマイクに切り替えました')
+    return
+  }
+  if (target.isClosed || target.micStream !== ended) return
+  // 送れる音がないので、ミュートとして見せる
+  isMicOn.value = false
+  addErrorToast('マイクが使えなくなりました。マイクを確認してください')
+  await target.micTrack?.mute().catch(() => undefined)
 }
 
 const addMicTrack = async () => {
@@ -536,6 +544,7 @@ const addMicTrack = async () => {
   }
   const releaseHold = target?.hold(discard) ?? ((): void => undefined)
   const isCurrent = () => !!target && !target.isClosed
+  if (target) target.preparingMicrophones++
 
   const { noiseSuppression, noiseGateThreshold } = rtcSettings
   try {
@@ -648,6 +657,7 @@ const addMicTrack = async () => {
       addErrorToast('マイクの共有に失敗しました')
     }
   } finally {
+    if (target) target.preparingMicrophones--
     releaseHold()
   }
 }
@@ -658,9 +668,24 @@ const toggleMicTrack = async () => {
     return
   }
   const micTrack = target.micTrack
-  // マイクを用意できていないうちは、表示だけ切り替えない
-  if (!micTrack) return
+  const input = target.micStream
+  // 用意できなかったマイクは、用意し直す。用意している途中なら重ねない
+  if (!micTrack) {
+    if (target.preparingMicrophones === 0) await addMicTrack()
+    return
+  }
   const muting = !micTrack.isMuted
+  // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
+  if (
+    !muting &&
+    input?.getAudioTracks().every(track => track.readyState === 'ended')
+  ) {
+    if (!(await reconnectMicrophone(target, input))) {
+      if (target.isClosed || target.micTrack !== micTrack) return
+      addErrorToast('マイクが使えません。マイクを確認してください')
+      return
+    }
+  }
   try {
     if (muting) {
       await micTrack.mute()

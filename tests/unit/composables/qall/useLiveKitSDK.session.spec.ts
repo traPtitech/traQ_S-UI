@@ -74,8 +74,11 @@ const fake = vi.hoisted(() => {
       this.stopped = true
       this.listeners.get('ended')?.forEach(listener => listener())
     }
+    get readyState() {
+      return this.stopped ? 'ended' : 'live'
+    }
     get mediaStreamTrack() {
-      return { readyState: this.stopped ? 'ended' : 'live' }
+      return { readyState: this.readyState }
     }
     isMuted = false
     mute = vi.fn(async () => {
@@ -553,6 +556,49 @@ describe('useLiveKitSDK sessions', () => {
     )
   })
 
+  it('connects a microphone again when unmuting after every microphone was unplugged', async () => {
+    const first = microphone()
+    const second = microphone()
+    getUserMedia
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
+      .mockResolvedValueOnce(second)
+    await sdk.joinRoom('a')
+    const published = room(0).localParticipant.publishTrack.mock.calls.length
+    at(first.getAudioTracks(), 0).end()
+    await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
+
+    await sdk.toggleMicTrack()
+
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(at(second.getAudioTracks(), 0).stopped).toBe(false)
+    // 同じトラックで送るので、公開し直さない
+    expect(room(0).localParticipant.publishTrack).toHaveBeenCalledTimes(
+      published
+    )
+  })
+
+  it('keeps the microphone off when no microphone is found on unmuting', async () => {
+    const first = microphone()
+    getUserMedia
+      .mockResolvedValueOnce(first)
+      .mockRejectedValue(new DOMException('', 'NotFoundError'))
+    await sdk.joinRoom('a')
+    at(first.getAudioTracks(), 0).end()
+    await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
+    const micPublication = Array.from(
+      room(0).localParticipant.trackPublications.values()
+    )[0] as { track: InstanceType<typeof fake.FakeTrack> }
+
+    await sdk.toggleMicTrack()
+
+    expect(micPublication.track.unmute).not.toHaveBeenCalled()
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(toast.addErrorToast).toHaveBeenLastCalledWith(
+      'マイクが使えません。マイクを確認してください'
+    )
+  })
+
   it('stops a camera that is unplugged', async () => {
     await sdk.joinRoom('a')
     const cameraTrack = new fake.FakeTrack('video', 'camera')
@@ -841,6 +887,34 @@ describe('useLiveKitSDK sessions', () => {
     await sdk.toggleMicTrack()
 
     expect(sdk.isMicOn.value).toBe(false)
+  })
+
+  it('prepares the microphone again when it could not be prepared', async () => {
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException('denied', 'NotAllowedError')
+    )
+    await sdk.joinRoom('a')
+    expect(sdk.isMicOn.value).toBe(false)
+
+    await sdk.toggleMicTrack()
+
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(fake.log.filter(l => l.endsWith('publish audio'))).toHaveLength(1)
+  })
+
+  it('does not prepare a second microphone while one is being prepared', async () => {
+    const acquiring = defer<unknown>()
+    getUserMedia.mockImplementationOnce(async () => acquiring.promise)
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
+
+    await sdk.toggleMicTrack()
+    acquiring.resolve(microphone())
+    await joining
+
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(fake.log.filter(l => l.endsWith('publish audio'))).toHaveLength(1)
+    expect(sdk.isMicOn.value).toBe(true)
   })
 
   it('does not report the speaker of a call that has ended', async () => {
