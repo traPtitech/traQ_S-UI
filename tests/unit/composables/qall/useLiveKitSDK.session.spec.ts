@@ -605,10 +605,17 @@ describe('useLiveKitSDK sessions', () => {
     const publishing = defer()
     const joining = sdk.joinRoom('a')
     await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
-    room(0).localParticipant.publishTrack.mockImplementationOnce(async () => {
-      await publishing.promise
-      return {}
-    })
+    room(0).localParticipant.publishTrack.mockImplementationOnce(
+      async track => {
+        await publishing.promise
+        return {
+          trackSid: 'TR_late',
+          track,
+          kind: track.kind,
+          source: track.source
+        }
+      }
+    )
     await vi.waitFor(() =>
       expect(room(0).localParticipant.publishTrack).toHaveBeenCalled()
     )

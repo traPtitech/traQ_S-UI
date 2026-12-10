@@ -1,7 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { parse } from 'vue/compiler-sfc'
+
 import ts from 'typescript'
+
+// SFCはscriptの中だけを読む
+const readScript = (fullPath: string) => {
+  const text = readFileSync(fullPath, 'utf8')
+  if (!fullPath.endsWith('.vue')) return text
+  const { script, scriptSetup } = parse(text, { filename: fullPath }).descriptor
+  return [script, scriptSetup].map(block => block?.content ?? '').join('\n')
+}
 
 // レビューで繰り返し見つかった型の誤りを、ソースの形で洗い出す
 const files = [
@@ -28,15 +38,12 @@ const files = [
   'src/views/Settings/QallTab.vue'
 ].map(path => {
   const fullPath = resolve(__dirname, '../../../../', path)
-  const text = readFileSync(fullPath, 'utf8')
-  // SFCはscriptの中だけを読む
-  const script = path.endsWith('.vue')
-    ? Array.from(
-        text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g),
-        m => m[1]
-      ).join('\n')
-    : text
-  return ts.createSourceFile(fullPath, script, ts.ScriptTarget.Latest, true)
+  return ts.createSourceFile(
+    fullPath,
+    readScript(fullPath),
+    ts.ScriptTarget.Latest,
+    true
+  )
 })
 
 type FunctionNode =
