@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, useTemplateRef } from 'vue'
+import { nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
 
 import party from 'party-js'
 
@@ -28,33 +28,49 @@ const showSparkle = (stampElement: HTMLElement) => {
   })
 }
 
-messageMitt.on('addMessage', ({ message }) => {
+// 弾幕を閉じたあとに消す処理が残らないよう、まとめて止める
+const timers = new Set<ReturnType<typeof setTimeout>>()
+const later = (run: () => void, ms: number) => {
+  const timer = setTimeout(() => {
+    timers.delete(timer)
+    run()
+  }, ms)
+  timers.add(timer)
+}
+onUnmounted(() => {
+  timers.forEach(timer => clearTimeout(timer))
+  timers.clear()
+})
+
+useMittListener(messageMitt, 'addMessage', ({ message }) => {
   if (message.channelId !== callingChannel.value) return
 
   comments.value.push({
     id: message.id,
     markdown: message.content
   })
-  setTimeout(() => {
+  later(() => {
     comments.value = comments.value.filter(v => v.id !== message.id)
   }, 6000)
 })
 
-messageMitt.on('deleteMessage', messageId => {
+useMittListener(messageMitt, 'deleteMessage', messageId => {
   comments.value = comments.value.filter(v => v.id !== messageId)
 })
 
-messageMitt.on('updateMessage', async message => {
+useMittListener(messageMitt, 'updateMessage', message => {
   if (message.channelId !== callingChannel.value) return
   comments.value = comments.value.filter(v => v.id !== message.id)
-  await nextTick()
-  comments.value.push({
-    id: message.id,
-    markdown: message.content
+  // 一度消してから足し直して、流し直す
+  void nextTick(() => {
+    comments.value.push({
+      id: message.id,
+      markdown: message.content
+    })
+    later(() => {
+      comments.value = comments.value.filter(v => v.id !== message.id)
+    }, 6000)
   })
-  setTimeout(() => {
-    comments.value = comments.value.filter(v => v.id !== message.id)
-  }, 6000)
 })
 
 useMittListener(qallMitt, 'pushStamp', stamp => {
@@ -62,7 +78,7 @@ useMittListener(qallMitt, 'pushStamp', stamp => {
     id: Math.random().toString(36).substring(2, 15),
     stampId: stamp
   })
-  setTimeout(() => {
+  later(() => {
     stamps.value.shift()
   }, 1400)
 
