@@ -293,6 +293,8 @@ describe('async cleanup in Qall', () => {
       if (awaited) findings.push(`${labelOf(node)}: ${node.getText()}`)
     })
     expect(findings).toEqual([
+      // つなぎ替えに失敗したら、同じマイクを使い続けているかを確かめてからミュートする
+      'switchMicrophone: target.micTrack',
       // 切り替えの後で、同じマイクのままかを確かめる
       'toggleMicTrack: target.micTrack',
       // 送り直しの後で、まだ同じ組を持っているかを確かめる

@@ -34,6 +34,12 @@ export class CallSession {
   micContext?: AudioContext
   micStream?: MediaStream
   micTrack?: LocalAudioTrack
+  /** マイクを差し替えるときに、新しいマイクをつなぐ先 */
+  micSource?: MediaStreamAudioSourceNode
+  micInput?: AudioNode
+  micBrowserSuppression = false
+  /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
+  joined = false
   /**
    * 公開できたカメラと画面共有。再接続でSIDが変わっても引けるよう、トラックそのものをキーにする。
    * 公開し直せなかったものも止めるまで持ち、表示と停止はここも見る
@@ -174,15 +180,37 @@ export class CallSession {
     context: AudioContext
     stream: MediaStream
     track: LocalAudioTrack
+    source: MediaStreamAudioSourceNode
+    input: AudioNode
+    browserSuppression: boolean
   }) {
     const previousContext = this.micContext
+    const previousTrack = this.micTrack
     this.stopMicrophone()
+    if (previousTrack && previousTrack !== microphone.track) {
+      previousTrack.stop()
+    }
     if (previousContext && previousContext !== microphone.context) {
       previousContext.close().catch(noop)
     }
     this.micContext = microphone.context
     this.micStream = microphone.stream
     this.micTrack = microphone.track
+    this.micSource = microphone.source
+    this.micInput = microphone.input
+    this.micBrowserSuppression = microphone.browserSuppression
+  }
+
+  /**
+   * 外れたマイクの代わりにつないだマイクを引き取り、前のマイクを止める
+   */
+  replaceMicrophoneSource(
+    stream: MediaStream,
+    source: MediaStreamAudioSourceNode
+  ) {
+    this.stopMicrophone()
+    this.micStream = stream
+    this.micSource = source
   }
 
   /**
@@ -199,6 +227,8 @@ export class CallSession {
   stopMicrophone() {
     this.micStream?.getTracks().forEach(track => track.stop())
     this.micStream = undefined
+    this.micSource?.disconnect()
+    this.micSource = undefined
   }
 
   releaseLocalMedia() {

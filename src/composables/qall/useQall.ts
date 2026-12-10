@@ -73,6 +73,19 @@ const getQallingState = (channelId: string) => {
 
 const selectedTrack = ref<TrackInfo>()
 
+// 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
+const resetCallView = () => {
+  callingChannel.value = ''
+  isSubView.value = false
+  selectedTrack.value = undefined
+  clearParticipantVolumes()
+}
+
+qallMitt.on('disconnected', () => {
+  resetCallView()
+  addErrorToast('通話から切断されました')
+})
+
 export const useQall = () => {
   const { rooms } = useRoomsStore()
 
@@ -105,12 +118,8 @@ export const useQall = () => {
 
     joiningPromise = attemptJoin()
   }
-  // 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
   const leaveQall = async () => {
-    callingChannel.value = ''
-    isSubView.value = false
-    selectedTrack.value = undefined
-    clearParticipantVolumes()
+    resetCallView()
     await leaveRoom()
   }
 
