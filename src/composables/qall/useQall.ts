@@ -46,9 +46,8 @@ const { addQueue } = useTts()
 const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
 
-const setSpeakerMute = (track: LocalAudioTrack, muted: boolean) => {
+const setSpeakerMute = (track: LocalAudioTrack, muted: boolean) =>
   setLocalTrackMute(track, muted)
-}
 
 messageMitt.on('addMessage', ({ message }) => {
   if (!rtcSettings.isTtsEnabled.value) return

@@ -514,8 +514,8 @@ const switchMicrophone = async (target: CallSession, ended: MediaStream) => {
     if (!isStillUsed()) return
     // 送れる音がないので、ミュートとして見せる
     isMicOn.value = false
-    await target.micTrack?.mute().catch(() => undefined)
     addErrorToast('マイクが使えなくなりました。マイクを確認してください')
+    await target.micTrack?.mute().catch(() => undefined)
     return
   }
   watchMicrophone(target, stream)
