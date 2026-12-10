@@ -165,8 +165,8 @@ describe('useLiveKitSDK resources', () => {
       'call navigator.mediaDevices.getUserMedia in getMicrophoneStream',
       'call navigator.mediaDevices.getUserMedia in getMicrophoneStream',
       // 使われなくなっていれば止め、使うならreplaceMicrophoneSourceでsessionが引き取る。失敗したら止める
-      'call getMicrophoneStream in switchMicrophone',
-      'call source.connect in switchMicrophone',
+      'call getMicrophoneStream in reconnectMicrophone',
+      'call source.connect in reconnectMicrophone',
       // 公開できるまではaddMicTrackがholdしてdiscardで止め、公開したらadoptMicrophoneでsessionが引き取る
       'new AudioContext in addMicTrack',
       'call getMicrophoneStream in addMicTrack',
@@ -411,8 +411,8 @@ describe('shared state after await', () => {
       'leaveRoom in joinRoom',
       'handleBeforeUnload in joinRoom',
       // 同じマイクを使い続けていることを確かめた直後(同期)に使う
+      'watchMicrophone in reconnectMicrophone',
       'isMicOn in switchMicrophone',
-      'watchMicrophone in switchMicrophone',
       // canStillPublish・isCurrentで確かめた直後(同期)に使う
       'canStillPublish in addMicTrack',
       'canStillPublish in addMicTrack',
@@ -421,6 +421,8 @@ describe('shared state after await', () => {
       'watchMicrophone in addMicTrack',
       'isMicOn in addMicTrack',
       'isCurrent in addMicTrack',
+      // マイクを用意し直す分岐は待った後に戻るので、この呼び出しの前には待たない
+      'reconnectMicrophone in toggleMicTrack',
       // 退出していないこと、同じマイクのままかを確かめた直後(同期)に使う
       'isMicOn in toggleMicTrack',
       // isClosedと画面共有が続いているかを確かめた直後(同期)に使う
