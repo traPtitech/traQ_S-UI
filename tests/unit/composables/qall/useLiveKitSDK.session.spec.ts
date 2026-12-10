@@ -1093,6 +1093,41 @@ describe('useLiveKitSDK sessions', () => {
     )
   })
 
+  it('prepares the microphone again after it could not be prepared on being granted', async () => {
+    await sdk.joinRoom('a')
+    setCanPublish(0, false)
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException('denied', 'NotAllowedError')
+    )
+
+    setCanPublish(0, true)
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+    await new Promise(r => setTimeout(r, 0))
+    expect(room(0).localParticipant.trackPublications.size).toBe(0)
+
+    await sdk.toggleMicTrack()
+
+    expect(room(0).localParticipant.trackPublications.size).toBe(1)
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('does not prepare the microphone from the button without the speaking permission', async () => {
+    await sdk.joinRoom('a')
+    setCanPublish(0, false)
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+
+    await sdk.toggleMicTrack()
+
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    expect(sdk.isMicOn.value).toBe(false)
+  })
+
   it('publishes one microphone when the permission is granted while connecting', async () => {
     const connecting = defer()
     const publishing = defer()
