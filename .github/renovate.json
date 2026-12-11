@@ -8,10 +8,16 @@
   "automerge": false,
   "dependencyDashboard": { "enabled": true },
   "lockFileMaintenance": { "enabled": false },
+  "platformAutomerge": true,
   "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
+  "separateMinorPatch": true,
   "vulnerabilityAlerts": { "enabled": false },
   "packageRules": [
+    {
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    },
     {
       "description": "CI gets its Node.js version from .node-version",
       "matchDepTypes": ["engines"],
