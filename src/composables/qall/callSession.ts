@@ -216,14 +216,14 @@ export class CallSession {
   }
 
   /**
-   * 持っている映像をすべて手元で止める。公開の取り下げは呼び出し側で行う
+   * 持っている映像をすべて手元で止める。返り値は公開を取り下げるトラックで、取り下げは呼び出し側で行う
    */
-  stopUnpublishedVideo(kind: VideoKind) {
+  stopUnpublishedVideo(kind: VideoKind): LocalTrack[] {
     const tracks =
       kind === 'camera'
         ? this.cameraProcessors.keys()
         : this.screenShares.keys()
-    Array.from(tracks).forEach(track => this.stopVideoTrack(track))
+    return Array.from(tracks).flatMap(track => this.stopVideoTrack(track))
   }
 
   stopMicrophone() {

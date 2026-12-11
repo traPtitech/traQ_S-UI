@@ -414,6 +414,8 @@ describe('shared state after await', () => {
       'turnOffMicrophone in switchMicrophone',
       // isCurrentで確かめた直後(同期)に使う
       'isCurrent in addMicTrack',
+      // 既定のマイクを取り直す前に、まだ要るかを確かめるために渡す
+      'isCurrent in addMicTrack',
       'isCurrent in addMicTrack',
       'isCurrent in addMicTrack',
       'isCurrent in addMicTrack',

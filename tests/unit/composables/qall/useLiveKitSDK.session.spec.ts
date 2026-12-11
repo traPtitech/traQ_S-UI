@@ -26,7 +26,11 @@ const fake = vi.hoisted(() => {
     target: undefined as
       | { op: string; index: number; mode: 'reject' | 'hang' | 'late' }
       | undefined,
-    counts: new Map<string, number>()
+    counts: new Map<string, number>(),
+    /** 指定した失敗を起こしたか */
+    fired: false,
+    /** 効果が届いたあとに失敗させられる操作 */
+    lateOps: new Set<string>()
   }
   const isTargeted = (op: string, index: number) =>
     faults.target?.op === op && faults.target.index === index
@@ -34,12 +38,15 @@ const fake = vi.hoisted(() => {
     const count = (faults.counts.get(op) ?? 0) + 1
     faults.counts.set(op, count)
     const mode = isTargeted(op, count) ? faults.target?.mode : undefined
+    if (mode === 'hang' || mode === 'reject') faults.fired = true
     if (mode === 'hang') await new Promise(() => undefined)
     if (mode === 'reject') throw new Error(`injected failure of ${op}`)
     return count
   }
   const failLate = (op: string, index: number) => {
+    faults.lateOps.add(op)
     if (isTargeted(op, index) && faults.target?.mode === 'late') {
+      faults.fired = true
       throw new Error(`injected late failure of ${op}`)
     }
   }
@@ -405,12 +412,20 @@ describe('useLiveKitSDK sessions', () => {
     const joining = sdk.joinRoom('channel')
     await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
     room(0).connecting = connecting.promise
+    const connect = vi.spyOn(room(0), 'connect')
+    await vi.waitFor(() => expect(connect).toHaveBeenCalled())
 
     await sdk.leaveRoom()
+    expect(fake.log).toEqual(['room1.disconnect'])
     connecting.resolve()
 
     await expect(joining).resolves.toBe(false)
-    expect(fake.log.at(-1)).toBe('room1.disconnect')
+    // 退出での切断は接続の前なので、接続し終えたあとにもう一度切る
+    expect(fake.log).toEqual([
+      'room1.disconnect',
+      'room1.connected',
+      'room1.disconnect'
+    ])
   })
 
   it('does not let an old leave touch the next call', async () => {
@@ -1216,6 +1231,33 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isScreenSharing.value).toBe(false)
   })
 
+  it('withdraws the screen share audio when only its video could not be published again', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    // 公開し直しに失敗した映像は、止めずに外したままになる
+    await localParticipant.unpublishTrack(video, false)
+    expect(sdk.isScreenSharing.value).toBe(true)
+
+    await sdk.stopScreenShare()
+
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(
+      Array.from(localParticipant.trackPublications.values()).map(
+        p => (p as { source: string }).source
+      )
+    ).toEqual([Track.Source.Microphone])
+    expect(sdk.isScreenSharing.value).toBe(false)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
   it('clears the pairing that reached the server before the update timed out', async () => {
     await sdk.joinRoom('a')
     const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
@@ -1445,6 +1487,29 @@ describe('useLiveKitSDK sessions', () => {
     }
   })
 
+  it('does not ask for the default microphone after leaving', async () => {
+    rtcSettings.audioInputDeviceId.value = 'missing'
+    let rejectSelected: (e: unknown) => void = () => undefined
+    const selected = new Promise((_, reject) => {
+      rejectSelected = reject
+    })
+    getUserMedia.mockImplementation(
+      async (constraints: { audio: MediaTrackConstraints }) =>
+        constraints.audio.deviceId ? selected : microphone()
+    )
+    try {
+      const joining = sdk.joinRoom('a')
+      await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
+      await sdk.leaveRoom()
+      rejectSelected(new DOMException('missing', 'NotFoundError'))
+
+      await expect(joining).resolves.toBe(false)
+      expect(getUserMedia).toHaveBeenCalledOnce()
+    } finally {
+      rtcSettings.audioInputDeviceId.value = ''
+    }
+  })
+
   it('reports a denied camera when the background is a screen', async () => {
     await sdk.joinRoom('a')
     const screen = new fake.FakeTrack('video')
@@ -1622,10 +1687,15 @@ describe('useLiveKitSDK with injected failures', () => {
     const findings: string[] = []
     for (const [op, count] of callCounts) {
       for (let index = 1; index <= count; index++) {
-        for (const mode of ['reject', 'hang', 'late'] as const) {
+        const modes = fake.faults.lateOps.has(op)
+          ? (['reject', 'hang', 'late'] as const)
+          : (['reject', 'hang'] as const)
+        for (const mode of modes) {
           reset()
           fake.faults.target = { op, index, mode }
+          fake.faults.fired = false
           const violations = await runScenario()
+          if (!fake.faults.fired) violations.push('the fault was not injected')
           findings.push(...violations.map(v => `${op}#${index} ${mode}: ${v}`))
         }
       }

@@ -9,7 +9,11 @@ import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import { deviceLabelOf, isSoundboardIdentity } from '/@/lib/qall/identity'
+import {
+  deviceLabelOf,
+  groupByDevice,
+  isSoundboardIdentity
+} from '/@/lib/qall/identity'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 
@@ -128,11 +132,16 @@ const filteredParticipants = computed(() => {
     entries.push({ user, trackInfo })
   }
 
-  return entries.map(({ user, trackInfo }) => ({
-    user,
-    trackInfo,
-    deviceLabel: deviceLabelOf(trackInfo.identity, participantIdentities.value)
-  }))
+  return groupByDevice(entries, e => e.trackInfo.identity).map(
+    ({ user, trackInfo }) => ({
+      user,
+      trackInfo,
+      deviceLabel: deviceLabelOf(
+        trackInfo.identity,
+        participantIdentities.value
+      )
+    })
+  )
 })
 
 const handleBackgroundSave = (data: {
