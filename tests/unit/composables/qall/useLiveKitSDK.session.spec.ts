@@ -159,14 +159,23 @@ const fake = vi.hoisted(() => {
       this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler])
       return this
     }
+    once(event: string, handler: Handler) {
+      const wrapped: Handler = (...args) => {
+        this.handlers.set(
+          event,
+          (this.handlers.get(event) ?? []).filter(h => h !== wrapped)
+        )
+        handler(...args)
+      }
+      return this.on(event, wrapped)
+    }
     emit(event: string, ...args: unknown[]) {
       this.handlers.get(event)?.forEach(handler => handler(...args))
     }
     /**
-     * 再接続でLiveKitがするように、止めずに外して同じトラックを公開し直す。
-     * 自前でないマイクやカメラは取り直す
+     * 完全な再接続でLiveKitがするように、サーバーの参加者を作り直してから、
+     * 止めずに外して同じトラックを公開し直す。自前でないマイクやカメラは取り直す
      */
-    /** 完全な再接続と同じく、サーバーの参加者を作り直してから公開し直す */
     async republishAllTracks() {
       this.localParticipant.attributes = {}
       const tracks = Array.from(
@@ -625,6 +634,62 @@ describe('useLiveKitSDK sessions', () => {
     )
   })
 
+  it('switches a microphone unplugged while it was being published', async () => {
+    const first = microphone()
+    const second = microphone()
+    getUserMedia.mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
+    const { localParticipant } = room(0)
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      at(first.getAudioTracks(), 0).end()
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return await publish(track)
+    })
+
+    await expect(joining).resolves.toBe(true)
+
+    await vi.waitFor(() =>
+      expect(addInfoToast).toHaveBeenCalledWith(
+        'マイクが外れたため、別のマイクに切り替えました'
+      )
+    )
+    expect(at(second.getAudioTracks(), 0).stopped).toBe(false)
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('stops a camera unplugged while it was being published', async () => {
+    await sdk.joinRoom('a')
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    const { localParticipant } = room(0)
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      cameraTrack.end()
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return await publish(track)
+    })
+
+    await expect(sdk.addCameraTrack(undefined, 'original')).resolves.toBe(false)
+
+    expect(sdk.isCameraOn.value).toBe(false)
+    expect(at(fake.FakeProcessor.instances, 0).stopped).toBe(true)
+    expect(
+      Array.from(localParticipant.trackPublications.values()).some(
+        p => (p as { source: string }).source === 'camera'
+      )
+    ).toBe(false)
+    expect(toast.addErrorToast).toHaveBeenCalledWith(
+      'カメラが使えなくなったため、カメラを止めました'
+    )
+  })
+
   it('leaves the call when the server disconnects it', async () => {
     const disconnected = vi.fn()
     sdk.qallMitt.on('disconnected', disconnected)
@@ -674,6 +739,26 @@ describe('useLiveKitSDK sessions', () => {
     // 参加の失敗として知らせるので、切断としては知らせない
     expect(disconnected).not.toHaveBeenCalled()
     sdk.qallMitt.off('disconnected', disconnected)
+  })
+
+  it('stops joining without the answer to the microphone permission when disconnected', async () => {
+    const permission = defer<ReturnType<typeof microphone>>()
+    getUserMedia.mockImplementationOnce(() => permission.promise)
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
+
+    room(0).state = 'disconnected'
+    room(0).emit(RoomEvent.Disconnected)
+
+    await expect(joining).rejects.toThrow('Disconnected while joining')
+    // 許可があとから届いても、マイクは使わない
+    const late = microphone()
+    permission.resolve(late)
+    await vi.waitFor(() =>
+      expect(at(late.getAudioTracks(), 0).stopped).toBe(true)
+    )
+    expect(room(0).localParticipant.publishTrack).not.toHaveBeenCalled()
+    await expect(sdk.joinRoom('a')).resolves.toBe(true)
   })
 
   it('uses the microphone with the browser suppression if the suppressor cannot be loaded', async () => {
@@ -915,6 +1000,81 @@ describe('useLiveKitSDK sessions', () => {
     expect(getUserMedia).toHaveBeenCalledOnce()
     expect(fake.log.filter(l => l.endsWith('publish audio'))).toHaveLength(1)
     expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('publishes the microphone again when LiveKit could not republish it', async () => {
+    await sdk.joinRoom('a')
+    const { localParticipant } = room(0)
+    const micTrack = (
+      Array.from(localParticipant.trackPublications.values())[0] as {
+        track: InstanceType<typeof fake.FakeTrack>
+      }
+    ).track
+    // 公開し直しに失敗すると、止めずに外したままになる
+    await localParticipant.unpublishTrack(micTrack, false)
+
+    room(0).emit(RoomEvent.Reconnected)
+
+    await vi.waitFor(() =>
+      expect(
+        Array.from(localParticipant.trackPublications.values()).some(
+          p => (p as { track: unknown }).track === micTrack
+        )
+      ).toBe(true)
+    )
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('turns off the microphone it cannot publish again, and publishes it from the button', async () => {
+    await sdk.joinRoom('a')
+    const { localParticipant } = room(0)
+    const micTrack = (
+      Array.from(localParticipant.trackPublications.values())[0] as {
+        track: InstanceType<typeof fake.FakeTrack>
+      }
+    ).track
+    await localParticipant.unpublishTrack(micTrack, false)
+    localParticipant.publishTrack.mockRejectedValueOnce(new Error('timeout'))
+
+    room(0).emit(RoomEvent.Reconnected)
+
+    await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
+    expect(micTrack.isMuted).toBe(true)
+    expect(toast.addErrorToast).toHaveBeenCalledWith(
+      '再接続でマイクを共有できなかったため、マイクをオフにしました'
+    )
+
+    await sdk.toggleMicTrack()
+
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(micTrack.isMuted).toBe(false)
+    expect(
+      Array.from(localParticipant.trackPublications.values()).some(
+        p => (p as { track: unknown }).track === micTrack
+      )
+    ).toBe(true)
+  })
+
+  it('keeps the microphone off when it cannot be published from the button', async () => {
+    await sdk.joinRoom('a')
+    const { localParticipant } = room(0)
+    const micTrack = (
+      Array.from(localParticipant.trackPublications.values())[0] as {
+        track: InstanceType<typeof fake.FakeTrack>
+      }
+    ).track
+    await sdk.toggleMicTrack()
+    await localParticipant.unpublishTrack(micTrack, false)
+    localParticipant.publishTrack.mockRejectedValueOnce(new Error('timeout'))
+
+    await sdk.toggleMicTrack()
+
+    expect(micTrack.unmute).not.toHaveBeenCalled()
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(toast.addErrorToast).toHaveBeenLastCalledWith(
+      'マイクの共有に失敗しました'
+    )
   })
 
   it('does not report the speaker of a call that has ended', async () => {

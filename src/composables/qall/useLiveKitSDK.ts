@@ -168,6 +168,21 @@ function handleDisconnect() {
   qallMitt.emit('disconnected')
 }
 
+// 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
+async function handleReconnected() {
+  const target = session.value
+  const micTrack = target?.micTrack
+  if (!target || !micTrack) return
+  if (await republishMicrophone(target, micTrack)) return
+  if (target.isClosed || target.micTrack !== micTrack || micTrack.isMuted) {
+    return
+  }
+  await turnOffMicrophone(
+    target,
+    '再接続でマイクを共有できなかったため、マイクをオフにしました'
+  )
+}
+
 function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
   const data = JSON.parse(decoder.decode(payload))
   if (!data.type || !data.message) return
@@ -217,6 +232,14 @@ const whileCurrent =
     if (session.value === target) handler(...args)
   }
 
+/** 切断されたら拒否する。参加の途中で、許可などの結果を待ち続けないために使う */
+const failOnDisconnect = (room: Room) =>
+  new Promise<never>((_, reject) => {
+    const fail = () => reject(new Error('Disconnected while joining'))
+    if (room.state === ConnectionState.Disconnected) fail()
+    else room.once(RoomEvent.Disconnected, fail)
+  })
+
 /**
  * @returns 参加できたか。参加の途中で退出した場合はfalse
  */
@@ -254,6 +277,7 @@ const joinRoom = async (
         whileCurrent(newSession, handleActiveSpeakerChange)
       )
       .on(RoomEvent.Disconnected, whileCurrent(newSession, handleDisconnect))
+      .on(RoomEvent.Reconnected, whileCurrent(newSession, handleReconnected))
       .on(
         RoomEvent.LocalTrackUnpublished,
         whileCurrent(newSession, handleLocalTrackUnpublished)
@@ -287,7 +311,7 @@ const joinRoom = async (
     updateParticipantIdentities()
 
     if (newRoom.localParticipant?.permissions?.canPublish) {
-      await addMicTrack()
+      await Promise.race([addMicTrack(), failOnDisconnect(newRoom)])
     }
 
     await newRoom.localParticipant.setAttributes({})
@@ -483,13 +507,20 @@ const createNoiseGate = async (context: AudioContext, threshold: number) => {
   }
 }
 
-/** 使っているマイクが外れたら、別のマイクにつなぎ替えて同じトラックで送り続ける */
+/**
+ * 使っているマイクが外れたら、別のマイクにつなぎ替えて同じトラックで送り続ける。
+ * 引き取る前に外れていたら、すぐにつなぎ替える
+ */
 const watchMicrophone = (target: CallSession, stream: MediaStream) => {
-  stream
-    .getAudioTracks()[0]
-    ?.addEventListener('ended', () => void switchMicrophone(target, stream), {
-      once: true
-    })
+  const track = stream.getAudioTracks()[0]
+  if (!track) return
+  if (track.readyState === 'ended') {
+    void switchMicrophone(target, stream)
+    return
+  }
+  track.addEventListener('ended', () => void switchMicrophone(target, stream), {
+    once: true
+  })
 }
 
 /** 外れたマイクの代わりに、別のマイクを同じ加工につなぐ。つなげたか */
@@ -519,15 +550,58 @@ const reconnectMicrophone = async (target: CallSession, ended: MediaStream) => {
 }
 
 const switchMicrophone = async (target: CallSession, ended: MediaStream) => {
-  if (await reconnectMicrophone(target, ended)) {
+  const switched = await reconnectMicrophone(target, ended)
+  if (target.isClosed) return
+  if (switched) {
     addInfoToast('マイクが外れたため、別のマイクに切り替えました')
     return
   }
-  if (target.isClosed || target.micStream !== ended) return
-  // 送れる音がないので、ミュートとして見せる
+  if (target.micStream !== ended) return
+  await turnOffMicrophone(
+    target,
+    'マイクが使えなくなりました。マイクを確認してください'
+  )
+}
+
+/** 送れる音がないので、ミュートとして見せる */
+const turnOffMicrophone = async (target: CallSession, message: string) => {
   isMicOn.value = false
-  addErrorToast('マイクが使えなくなりました。マイクを確認してください')
+  addErrorToast(message)
   await target.micTrack?.mute().catch(() => undefined)
+}
+
+const microphonePublishOptions = {
+  audioPreset: AudioPresets.speech,
+  forceStereo: true,
+  red: false,
+  dtx: false
+}
+
+const isPublished = (target: CallSession, track: LocalTrack) =>
+  Array.from(target.room.localParticipant.trackPublications.values()).some(
+    publication => publication.track === track
+  )
+
+/** 公開されていないマイクを、加工済みの同じトラックで公開し直す。公開されているか */
+const republishMicrophone = async (
+  target: CallSession,
+  micTrack: LocalAudioTrack
+) => {
+  const isStillUsed = () => !target.isClosed && target.micTrack === micTrack
+  if (!isStillUsed()) return false
+  if (isPublished(target, micTrack)) return true
+  if (!target.room.localParticipant.permissions?.canPublish) return false
+  try {
+    await target.room.localParticipant.publishTrack(
+      micTrack,
+      microphonePublishOptions
+    )
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to republish the microphone', e)
+    return false
+  }
+  return isStillUsed()
 }
 
 const addMicTrack = async () => {
@@ -607,12 +681,10 @@ const addMicTrack = async () => {
       return
     }
     // Publish the processed stream
-    await target.room.localParticipant.publishTrack(livekitAudioTrack, {
-      audioPreset: AudioPresets.speech,
-      forceStereo: true,
-      red: false,
-      dtx: false
-    })
+    await target.room.localParticipant.publishTrack(
+      livekitAudioTrack,
+      microphonePublishOptions
+    )
     if (!isCurrent()) {
       discard()
       await withdrawTrack(target.room.localParticipant, livekitAudioTrack)
@@ -626,7 +698,6 @@ const addMicTrack = async () => {
       input: nodes[0] ?? destination,
       browserSuppression
     })
-    watchMicrophone(target, stream)
     if (
       canProcess &&
       usesSuppressor &&
@@ -644,6 +715,7 @@ const addMicTrack = async () => {
       )
     }
     isMicOn.value = true
+    watchMicrophone(target, stream)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
@@ -685,6 +757,12 @@ const toggleMicTrack = async () => {
       addErrorToast('マイクが使えません。マイクを確認してください')
       return
     }
+  }
+  // 再接続で公開し直せなかったときは、同じトラックで公開し直してから戻す
+  if (!muting && !(await republishMicrophone(target, micTrack))) {
+    if (target.isClosed || target.micTrack !== micTrack) return
+    addErrorToast('マイクの共有に失敗しました')
+    return
   }
   try {
     if (muting) {
@@ -1044,8 +1122,17 @@ const publishCamera = async (
     backgroundImageSrc: media.backgroundImageSrc,
     disposeBackground: media.disposeBackground
   })
-  const { localTrack } = media
-  media.track.addEventListener(
+  return watchCamera(target, media)
+}
+
+/** カメラが外れたら止める。引き取る前に外れていたら、すぐに止める。動いているか */
+const watchCamera = (target: CallSession, media: CameraMedia) => {
+  const { track, localTrack } = media
+  if (track.readyState === 'ended') {
+    void stopEndedCamera(target, localTrack)
+    return false
+  }
+  track.addEventListener(
     'ended',
     () => void stopEndedCamera(target, localTrack),
     { once: true }
