@@ -1,0 +1,64 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>traPtitech/renovate-config//default.json5",
+    "docker:enableMajor"
+  ],
+  "enabledManagers": ["npm", "dockerfile", "github-actions"],
+  "automerge": false,
+  "dependencyDashboard": { "enabled": true },
+  "lockFileMaintenance": { "enabled": false },
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "vulnerabilityAlerts": { "enabled": false },
+  "packageRules": [
+    {
+      "description": "CI gets its Node.js version from .node-version",
+      "matchDepTypes": ["engines"],
+      "enabled": false
+    },
+    {
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["!@traptitech/**"],
+      "matchUpdateTypes": ["major"],
+      "minimumReleaseAge": "30 days"
+    },
+    {
+      "matchDatasources": ["docker", "github-tags", "github-releases"],
+      "matchPackageNames": ["!ghcr.io/traptitech/**", "!traPtitech/**"],
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Docker non-major updates"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDatasources": ["github-tags", "github-releases"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "GitHub Actions non-major updates"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "npm patches"
+    },
+    {
+      "matchPackageNames": ["/eslint|prettier/"],
+      "groupName": "linters and formatters"
+    },
+    {
+      "matchPackageNames": ["@types/**"],
+      "groupName": "type definitions"
+    },
+    {
+      "matchPackageNames": ["vitest", "@vitest/**"],
+      "groupName": "Vitest"
+    },
+    {
+      "matchPackageNames": ["workbox-*"],
+      "groupName": "Workbox"
+    }
+  ]
+}
