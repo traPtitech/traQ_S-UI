@@ -1,5 +1,5 @@
+import { endsWithResourceCard } from '@traq-flavored-markdown/sdk'
 import type { SourceAnalysis } from '@traq-flavored-markdown/sdk/editor'
-import { endsWithResourceCard } from '@traq-flavored-markdown/sdk/renderer'
 import type { ReferenceReplacement } from '@traq-flavored-markdown/vue-editor'
 
 import { isLiteralSource } from '../markdown/analysis'

@@ -53,7 +53,7 @@ import {
   type ReferenceInputHandle
 } from '@traq-flavored-markdown/vue-editor'
 import type { PreparePaste } from '@traq-flavored-markdown/vue-editor'
-import '@traq-flavored-markdown/vue-editor/style.css'
+import '@traq-flavored-markdown/vue-editor/index.css'
 import { useEventListener } from '@vueuse/core'
 
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
