@@ -258,10 +258,18 @@ test('変換中に一覧をスクロールしても検索欄の位置を保ち�
   await expect(input).not.toBeFocused()
 })
 
-test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない @touch', async ({
+test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない', async ({
   page,
   load
 }) => {
+  const supportsTouchEvent = await page.evaluate(
+    () => typeof TouchEvent === 'function'
+  )
+  test.skip(
+    !supportsTouchEvent,
+    'This test requires the TouchEvent constructor'
+  )
+
   const scroller = await load({ topics: false })
   await page.getByRole('textbox').fill('channel')
   await page.getByRole('textbox').blur()
@@ -601,10 +609,46 @@ test('ホームのセクションが消えて戻っても後続の一覧を更�
   await checkList(12000)
 })
 
-test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる @touch @chromium', async ({
+test('末尾で未読が減ってからホームを開き直してもチャンネル一覧の末尾を表示する', async ({
   page,
   load
 }) => {
+  const scroller = await load({ view: 'home', count: 100, topics: false })
+  const lastChannel = row(scroller, `/${flatId(99)}`)
+
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(18))
+  await scroller.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect(lastChannel).toBeInViewport()
+
+  await scroller.evaluate(async el => {
+    const scrolled = new Promise<void>(resolve => {
+      el.addEventListener('scroll', () => resolve(), { once: true })
+    })
+
+    await window.virtualScrollHarness.setUnread(17)
+    await scrolled
+    await window.virtualScrollHarness.setVisible(false)
+  })
+
+  // ナビゲーションを隠した状態で仮想リストのスクロール終了判定を待つ。
+  await page.waitForTimeout(200)
+  await page.evaluate(() => window.virtualScrollHarness.setVisible(true))
+
+  await expect(lastChannel).toBeInViewport()
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(
+    await scroller.evaluate(el => el.scrollHeight - el.clientHeight)
+  )
+})
+
+test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる', async ({
+  browserName,
+  page,
+  load
+}) => {
+  test.skip(browserName !== 'chromium', 'Native touch input requires CDP')
+
   const scroller = await load()
   await page.getByRole('textbox').fill('channel')
   await page.getByRole('textbox').blur()
