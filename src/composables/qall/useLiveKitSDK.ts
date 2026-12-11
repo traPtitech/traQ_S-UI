@@ -507,7 +507,11 @@ const applyAudioOutputDevice = (
   return operation
 }
 
-const getMicrophoneStream = async (browserSuppression: boolean) => {
+/** 選んだマイクがなければ既定のマイクを取る。要らなくなっていたら取り直さない */
+const getMicrophoneStream = async (
+  browserSuppression: boolean,
+  isWanted: () => boolean
+) => {
   const { audioInputDeviceId } = rtcSettings
   const constraints = (deviceId: string): MediaTrackConstraints => ({
     ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
@@ -526,7 +530,7 @@ const getMicrophoneStream = async (browserSuppression: boolean) => {
     const name = (e as { name?: unknown } | null)?.name
     const isDeviceMissing =
       name === 'OverconstrainedError' || name === 'NotFoundError'
-    if (!deviceId || !isDeviceMissing) throw e
+    if (!deviceId || !isDeviceMissing || !isWanted()) throw e
   }
 
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -591,7 +595,9 @@ const reconnectMicrophone = async (target: CallSession, ended: MediaStream) => {
   if (!isStillUsed() || !context || !input) return false
   let stream: MediaStream | undefined
   try {
-    stream = (await getMicrophoneStream(target.micBrowserSuppression)).stream
+    stream = (
+      await getMicrophoneStream(target.micBrowserSuppression, isStillUsed)
+    ).stream
     if (!isStillUsed()) {
       stream.getTracks().forEach(track => track.stop())
       return false
@@ -719,8 +725,10 @@ const addMicTrack = async ({
     }
     const browserSuppression =
       suppressor === 'browser' || (usesSuppressor && !suppressorNode)
-    const { stream: acquired, usedFallback } =
-      await getMicrophoneStream(browserSuppression)
+    const { stream: acquired, usedFallback } = await getMicrophoneStream(
+      browserSuppression,
+      canStillPublish
+    )
     stream = acquired
     if (!canStillPublish()) {
       discard()
@@ -1439,7 +1447,13 @@ const stopVideoSources = (isScreenShare: boolean) =>
     )
     // 手元で全部止めてから取り下げる
     const withdrawals = publications.map(p => unpublishVideo(target, p))
-    target.stopUnpublishedVideo(isScreenShare ? 'screenShare' : 'camera')
+    // 再接続で映像だけ公開し直せなかった共有は、残った音声の公開も取り下げる
+    const held = target.stopUnpublishedVideo(
+      isScreenShare ? 'screenShare' : 'camera'
+    )
+    if (held.length > 0) {
+      withdrawals.push(withdrawTracks(target.room.localParticipant, held))
+    }
     const failure = (await Promise.allSettled(withdrawals)).find(
       r => r.status === 'rejected'
     )

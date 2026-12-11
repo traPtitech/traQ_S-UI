@@ -9,7 +9,11 @@ import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import { deviceLabelOf, isSoundboardIdentity } from '/@/lib/qall/identity'
+import {
+  deviceLabelOf,
+  groupByDevice,
+  isSoundboardIdentity
+} from '/@/lib/qall/identity'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 
@@ -158,7 +162,7 @@ const filteredParticipants = computed(() => {
     ...participantIdentities.value,
     ...entries.map(entry => entry.identity)
   ]
-  return entries.map(entry => ({
+  return groupByDevice(entries, entry => entry.identity).map(entry => ({
     ...entry,
     deviceLabel: deviceLabelOf(entry.identity, identities)
   }))

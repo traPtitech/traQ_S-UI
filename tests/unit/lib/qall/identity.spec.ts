@@ -1,5 +1,6 @@
 import {
   deviceLabelOf,
+  groupByDevice,
   isSoundboardIdentity,
   userIdFromIdentity
 } from '/@/lib/qall/identity'
@@ -36,6 +37,24 @@ describe('identity helpers', () => {
 
     it('labels a device missing from the participant list', () => {
       expect(deviceLabelOf(phone, [pc])).toBe('端末2')
+    })
+  })
+
+  describe('groupByDevice', () => {
+    const other = '0193b7a5-6d5c-7c2e-8a3b-2f7f0e1a2b40'
+    const pc = `${userId}_0193b7a5-6d5c-7c2e-8a3b-000000000001`
+    const phone = `${userId}_0193b7a5-6d5c-7c2e-8a3b-000000000002`
+    const someoneElse = `${other}_0193b7a5-6d5c-7c2e-8a3b-000000000003`
+
+    it('lists the devices of a user together in the order of their labels', () => {
+      const rows = groupByDevice([phone, someoneElse, pc], row => row)
+
+      expect(rows).toEqual([pc, phone, someoneElse])
+      expect(rows.map(row => deviceLabelOf(row, rows))).toEqual([
+        '端末1',
+        '端末2',
+        undefined
+      ])
     })
   })
 })
