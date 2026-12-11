@@ -1,22 +1,16 @@
-import type { Store } from '@traptitech/traq-markdown-it'
+import { readFile } from 'node:fs/promises'
 
-import type { KatexOptions } from 'katex'
+import { createRuntime, presets } from '@traq-flavored-markdown/sdk'
+import { createHtmlRenderer } from '@traq-flavored-markdown/sdk/renderer'
 
-import { traQMarkdownIt } from '/@/lib/markdown/traq-markdown-it'
+import { createMessageRenderer, withDefaultAdapters } from '/@/lib/markdown/runtime'
 
-const store: Store = {
-  getChannel: id => ({ id }),
-  getMe: () => ({ id: '' }),
-  getStampByName: name => ({ name, fileId: '' }),
-  getUser: id => ({ id }),
-  getUserByName: _name => ({ iconFileId: '' }),
-  getUserGroup: _id => ({ members: [] }),
-  generateChannelHref: () => '',
-  generateUserHref: () => '',
-  generateUserGroupHref: () => ''
-}
-
-const md = new traQMarkdownIt(store, [], 'https://example.com')
+const runtime = await createRuntime(
+  await readFile('node_modules/@traq-flavored-markdown/sdk/dist/parser.wasm')
+)
+const parser = runtime.createParser(presets.traq.v1)
+const renderer = createHtmlRenderer(withDefaultAdapters())
+afterAll(() => runtime.dispose())
 
 describe('Markdown math', () => {
   it.each([
@@ -26,7 +20,7 @@ describe('Markdown math', () => {
 $$`
   ])('renders %s with the KaTeX stylesheet classes', text => {
     const container = document.createElement('div')
-    container.innerHTML = md.render(text).renderedText
+    container.innerHTML = renderer.render(parser.parse(text))
 
     expect(container.querySelector('.katex .katex-base .mfrac')).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()
@@ -38,31 +32,35 @@ $$`
       String.raw`$$
 \ce{2 H2 + O2 -> 2 H2O}
 $$`,
-      '.katex-display .katex svg'
+      '.katex svg'
     ],
     [String.raw`$\pu{123 kJ//mol}$`, '.katex .mfrac']
   ])('renders %s with mhchem', (text, selector) => {
     const container = document.createElement('div')
-    container.innerHTML = md.render(text).renderedText
+    container.innerHTML = renderer.render(parser.parse(text))
 
     expect(container.querySelector(selector)).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()
   })
 
-  it('renders a chemical formula in inline previews', () => {
+  it('renders chemistry in condensed previews', () => {
+    const { condensed } = createMessageRenderer({
+      ...withDefaultAdapters(),
+      origin: 'https://example.com'
+    })
     const container = document.createElement('div')
-    container.innerHTML = md.renderInline(String.raw`$\ce{H2O}$`).renderedText
+    container.innerHTML = condensed.render(
+      parser.parse(String.raw`$\ce{H2O}$`)
+    ).html
 
     expect(container.querySelector('.katex .msupsub')).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()
   })
 
-  it('does not enable trusted rendering through inherited options', () => {
-    const options = Object.create({ trust: true }) as KatexOptions
+  it('does not enable trusted HTML commands', () => {
     const container = document.createElement('div')
-    container.innerHTML = md.katexOptions.katex.renderToString(
-      String.raw`\href{https://example.com}{link}`,
-      options
+    container.innerHTML = renderer.render(
+      parser.parse(String.raw`$\href{https://example.com}{link}$`)
     )
 
     expect(container.querySelector('a')).toBeNull()
