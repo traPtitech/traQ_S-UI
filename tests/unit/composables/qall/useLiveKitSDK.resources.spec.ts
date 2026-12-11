@@ -80,6 +80,8 @@ describe('useLiveKitSDK resources', () => {
     expect(topLevelState().sort()).toEqual(
       [
         '{ addErrorToast, addInfoToast }',
+        'canPublish',
+        'isWebinar',
         'decoder',
         'isCameraOn',
         'isCameraStarting',
@@ -394,9 +396,17 @@ describe('shared state after await', () => {
       'handleParticipantConnected in joinRoom',
       'whileCurrent in joinRoom',
       'handleParticipantDisconnected in joinRoom',
+      'whileCurrent in joinRoom',
+      'handleParticipantPermissionsChanged in joinRoom',
+      'whileCurrent in joinRoom',
+      'handleRoomMetadataChanged in joinRoom',
       'isCurrent in joinRoom',
       'isCurrent in joinRoom',
+      'canPublish in joinRoom',
+      'canPublish in joinRoom',
+      'isWebinar in joinRoom',
       'updateParticipantIdentities in joinRoom',
+      'canPublish in joinRoom',
       'addMicTrack in joinRoom',
       'failOnDisconnect in joinRoom',
       'isCurrent in joinRoom',
@@ -412,12 +422,12 @@ describe('shared state after await', () => {
       // 同じマイクを使い続けていることを確かめた直後(同期)に使う
       'watchMicrophone in reconnectMicrophone',
       'turnOffMicrophone in switchMicrophone',
-      // isCurrentで確かめた直後(同期)に使う
-      'isCurrent in addMicTrack',
+      // canStillPublish・isCurrentで確かめた直後(同期)に使う
+      'canStillPublish in addMicTrack',
       // 既定のマイクを取り直す前に、まだ要るかを確かめるために渡す
-      'isCurrent in addMicTrack',
-      'isCurrent in addMicTrack',
-      'isCurrent in addMicTrack',
+      'canStillPublish in addMicTrack',
+      'canStillPublish in addMicTrack',
+      'canStillPublish in addMicTrack',
       'isCurrent in addMicTrack',
       'isMicOn in addMicTrack',
       'watchMicrophone in addMicTrack',

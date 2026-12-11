@@ -106,11 +106,17 @@ const fake = vi.hoisted(() => {
     metadata = ''
     state = 'connected'
     setAttributesGate: Promise<void> | undefined
+    connected = false
+    publishGate: Promise<void> | undefined
     localParticipant = {
       identity: 'me_device',
       permissions: { canPublish: true },
       attributes: {} as Record<string, string>,
       trackPublications: new Map<string, unknown>(),
+      getTrackPublication: (source: string) =>
+        Array.from(this.localParticipant.trackPublications.values()).find(
+          p => (p as { source: string }).source === source
+        ),
       setAttributes: vi.fn(async (attributes: Record<string, string>) => {
         await this.setAttributesGate
         const index = await checkpoint('setAttributes')
@@ -122,6 +128,7 @@ const fake = vi.hoisted(() => {
         failLate('setAttributes', index)
       }),
       publishTrack: vi.fn(async (track: FakeTrack) => {
+        await this.publishGate
         await checkpoint('publishTrack')
         track.sid = `TR_${++sidCounter}`
         const publication = {
@@ -204,6 +211,7 @@ const fake = vi.hoisted(() => {
     async connect() {
       await this.connecting
       await checkpoint('connect')
+      this.connected = true
       log.push(`${this.name}.connected`)
     }
     /** LiveKitと同じく、公開中のトラックを止めて外す */
@@ -1117,6 +1125,263 @@ describe('useLiveKitSDK sessions', () => {
     rtcSettings.audioOutputDeviceId.value = ''
   })
 
+  const setCanPublish = (index: number, canPublish: boolean) => {
+    const target = room(index)
+    target.localParticipant.permissions = { canPublish }
+    target.emit(
+      RoomEvent.ParticipantPermissionsChanged,
+      undefined,
+      target.localParticipant
+    )
+  }
+
+  it('releases the microphone when the speaking permission is revoked', async () => {
+    const microphoneTrack = new fake.FakeTrack('audio')
+    getUserMedia.mockImplementation(async () => ({
+      getTracks: () => [microphoneTrack],
+      getAudioTracks: () => [microphoneTrack]
+    }))
+    await sdk.joinRoom('a')
+    const micContext = at(fake.FakeAudioContext.instances, 0)
+
+    setCanPublish(0, false)
+
+    expect(sdk.canPublish.value).toBe(false)
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(microphoneTrack.stopped).toBe(true)
+    await vi.waitFor(() => expect(micContext.closed).toBe(true))
+    expect(fake.log).toContain('room1.unpublish audio')
+    expect(room(0).localParticipant.trackPublications.size).toBe(0)
+  })
+
+  it('stops the video when the speaking permission is revoked', async () => {
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.joinRoom('a')
+    await sdk.addCameraTrack(undefined, 'blur')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const processor = at(fake.FakeProcessor.instances, 0)
+
+    setCanPublish(0, false)
+
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+    expect(processor.stopped).toBe(true)
+    expect(cameraTrack.stopped).toBe(true)
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(sdk.isCameraOn.value).toBe(false)
+    expect(sdk.isScreenSharing.value).toBe(false)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('stops the screen share locally before withdrawing it on revoke', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    const unpublish = localParticipant.unpublishTrack.getMockImplementation()
+    const withdrawing = defer()
+    localParticipant.unpublishTrack.mockImplementation(async (track, stop) => {
+      await withdrawing.promise
+      await unpublish?.(track, stop)
+    })
+
+    setCanPublish(0, false)
+
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    withdrawing.resolve()
+    await vi.waitFor(() =>
+      expect(localParticipant.trackPublications.size).toBe(0)
+    )
+  })
+
+  it('stops video LiveKit could not republish when speaking is revoked', async () => {
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    await sdk.joinRoom('a')
+    await sdk.addCameraTrack(undefined, 'original')
+    const { localParticipant } = room(0)
+    const published = Array.from(
+      localParticipant.trackPublications.values(),
+      p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
+    ).find(t => t.kind === 'video')
+    if (!published) throw new Error('camera is not published')
+    await localParticipant.unpublishTrack(published, false)
+
+    setCanPublish(0, false)
+
+    await vi.waitFor(() => expect(cameraTrack.stopped).toBe(true))
+    expect(at(fake.FakeProcessor.instances, 0).stopped).toBe(true)
+    expect(sdk.isCameraOn.value).toBe(false)
+  })
+
+  it('withdraws the screen share audio left without its video when speaking is revoked', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    // 公開し直しに失敗した映像は、止めずに外したままになる
+    await localParticipant.unpublishTrack(video, false)
+
+    setCanPublish(0, false)
+
+    await vi.waitFor(() =>
+      expect(localParticipant.trackPublications.size).toBe(0)
+    )
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(sdk.isScreenSharing.value).toBe(false)
+  })
+
+  it('does not publish a microphone revoked while it is acquired', async () => {
+    await sdk.joinRoom('a')
+    setCanPublish(0, false)
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+    const microphoneTrack = new fake.FakeTrack('audio')
+    const acquiring = defer<unknown>()
+    getUserMedia.mockImplementation(async () => acquiring.promise)
+
+    setCanPublish(0, true)
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
+    setCanPublish(0, false)
+    acquiring.resolve({
+      getTracks: () => [microphoneTrack],
+      getAudioTracks: () => [microphoneTrack]
+    })
+
+    await vi.waitFor(() => expect(microphoneTrack.stopped).toBe(true))
+    expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    // 参加時の1回だけ
+    expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(1)
+    const pendingContext = at(fake.FakeAudioContext.instances, -1)
+    await vi.waitFor(() => expect(pendingContext.closed).toBe(true))
+    expect(addInfoToast).not.toHaveBeenCalledWith(
+      '発言権限が付与されました。マイクをオンにすると話せます'
+    )
+  })
+
+  it('prepares the microphone again after it could not be prepared on being granted', async () => {
+    await sdk.joinRoom('a')
+    setCanPublish(0, false)
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException('denied', 'NotAllowedError')
+    )
+
+    setCanPublish(0, true)
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+    await new Promise(r => setTimeout(r, 0))
+    expect(room(0).localParticipant.trackPublications.size).toBe(0)
+
+    await sdk.toggleMicTrack()
+
+    expect(room(0).localParticipant.trackPublications.size).toBe(1)
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('prepares the microphone again while a revoked start is still waiting', async () => {
+    await sdk.joinRoom('a')
+    setCanPublish(0, false)
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+    const acquiring = defer<unknown>()
+    getUserMedia.mockImplementationOnce(async () => acquiring.promise)
+    setCanPublish(0, true)
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+    setCanPublish(0, false)
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException('denied', 'NotAllowedError')
+    )
+    setCanPublish(0, true)
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3))
+    await new Promise(r => setTimeout(r, 0))
+
+    await sdk.toggleMicTrack()
+
+    expect(getUserMedia).toHaveBeenCalledTimes(4)
+    expect(room(0).localParticipant.trackPublications.size).toBe(1)
+    expect(sdk.isMicOn.value).toBe(true)
+    acquiring.resolve(microphone())
+    await new Promise(r => setTimeout(r, 0))
+    expect(room(0).localParticipant.trackPublications.size).toBe(1)
+  })
+
+  it('does not prepare the microphone from the button without the speaking permission', async () => {
+    await sdk.joinRoom('a')
+    setCanPublish(0, false)
+    await vi.waitFor(() =>
+      expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    )
+
+    await sdk.toggleMicTrack()
+
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(room(0).localParticipant.trackPublications.size).toBe(0)
+    expect(sdk.isMicOn.value).toBe(false)
+  })
+
+  it('publishes one microphone when the permission is granted while connecting', async () => {
+    const connecting = defer()
+    const publishing = defer()
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
+    const target = room(0)
+    target.localParticipant.permissions = { canPublish: false }
+    target.connecting = connecting.promise
+    target.publishGate = publishing.promise
+    await vi.waitFor(() => expect(target.prepareConnection).toHaveBeenCalled())
+
+    setCanPublish(0, true)
+    connecting.resolve()
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
+    await new Promise(r => setTimeout(r, 0))
+    publishing.resolve()
+    await expect(joining).resolves.toBe(true)
+    await vi.waitFor(() =>
+      expect(target.localParticipant.trackPublications.size).toBe(1)
+    )
+
+    expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(1)
+    // 権限が付いたときは、ミュートで始める
+    expect(sdk.isMicOn.value).toBe(false)
+    const micContexts = fake.FakeAudioContext.instances.slice(0, -1)
+    expect(micContexts.filter(c => !c.closed)).toHaveLength(1)
+  })
+
   it('keeps the media of tracks LiveKit republishes after a reconnect', async () => {
     await sdk.joinRoom('a')
     const cameraTrack = new fake.FakeTrack('video', 'camera')
@@ -1668,6 +1933,78 @@ describe('useLiveKitSDK with injected failures', () => {
     return violations
   }
 
+  /** 発言権限の取り消しと付け直しを繰り返して、守るべきことが破れた箇所を返す */
+  const runWebinarScenario = async () => {
+    const violations: string[] = []
+    const expectThat = (label: string, holds: boolean) => {
+      if (!holds) violations.push(label)
+    }
+    const settle = async () => {
+      for (let i = 0; i < 20; i++) await tick()
+    }
+    const setCanPublish = async (canPublish: boolean) => {
+      const target = fake.FakeRoom.instances[0]
+      // LiveKitは接続してからしか権限の変更を知らせない
+      if (!target?.connected) return false
+      target.localParticipant.permissions = { canPublish }
+      target.emit(
+        RoomEvent.ParticipantPermissionsChanged,
+        undefined,
+        target.localParticipant
+      )
+      await settle()
+      return true
+    }
+    const expectRevoked = (when: string) => {
+      fake.FakeTrack.instances
+        .filter(t => !t.stopped)
+        .forEach(t =>
+          violations.push(`${when} stops every track (${t.kind} ${t.source})`)
+        )
+      // 残ってよいのは効果音のcontextだけ
+      expectThat(
+        `${when} closes the microphone contexts`,
+        fake.FakeAudioContext.instances.filter(c => !c.closed).length <= 1
+      )
+      expectThat(
+        `${when} turns everything off`,
+        !sdk.isMicOn.value &&
+          !sdk.isCameraOn.value &&
+          !sdk.isScreenSharing.value &&
+          !sdk.isCameraStarting.value &&
+          !sdk.isScreenShareStarting.value
+      )
+    }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await step(() => sdk.joinRoom('a'))
+      await step(() => sdk.addCameraTrack(undefined, 'original'))
+      await step(() => sdk.addScreenShareTrack())
+      if (await setCanPublish(false)) expectRevoked('revoking')
+
+      // 付け直した直後、公開を待たずに取り消す
+      void setCanPublish(true)
+      if (await setCanPublish(false)) expectRevoked('revoking during a grant')
+
+      await setCanPublish(true)
+      await step(() => sdk.addCameraTrack(undefined, 'original'))
+      await step(() => sdk.leaveRoom())
+      await vi.runAllTimersAsync()
+      fake.FakeTrack.instances
+        .filter(t => !t.stopped)
+        .forEach(t =>
+          violations.push(`leaving stops every track (${t.kind} ${t.source})`)
+        )
+      expectThat(
+        'leaving closes every audio context',
+        fake.FakeAudioContext.instances.every(c => c.closed)
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+    return violations
+  }
+
   beforeAll(() => {
     vi.stubGlobal('AudioContext', fake.FakeAudioContext)
     Object.defineProperty(navigator, 'mediaDevices', {
@@ -1676,31 +2013,41 @@ describe('useLiveKitSDK with injected failures', () => {
     })
   })
 
-  it('keeps every guarantee when any LiveKit or media call fails or hangs', async () => {
-    reset()
-    fake.faults.target = undefined
-    const clean = await runScenario()
-    expect(clean).toEqual([])
-    const callCounts = new Map(fake.faults.counts)
-    expect(callCounts.size).toBeGreaterThan(5)
+  it.each([
+    ['calls', runScenario],
+    ['webinar permission changes', runWebinarScenario]
+  ])(
+    'keeps every guarantee in %s when any LiveKit or media call fails or hangs',
+    async (_, scenario) => {
+      reset()
+      fake.faults.target = undefined
+      const clean = await scenario()
+      expect(clean).toEqual([])
+      const callCounts = new Map(fake.faults.counts)
+      expect(callCounts.size).toBeGreaterThan(5)
 
-    const findings: string[] = []
-    for (const [op, count] of callCounts) {
-      for (let index = 1; index <= count; index++) {
-        const modes = fake.faults.lateOps.has(op)
-          ? (['reject', 'hang', 'late'] as const)
-          : (['reject', 'hang'] as const)
-        for (const mode of modes) {
-          reset()
-          fake.faults.target = { op, index, mode }
-          fake.faults.fired = false
-          const violations = await runScenario()
-          if (!fake.faults.fired) violations.push('the fault was not injected')
-          findings.push(...violations.map(v => `${op}#${index} ${mode}: ${v}`))
+      const findings: string[] = []
+      for (const [op, count] of callCounts) {
+        for (let index = 1; index <= count; index++) {
+          const modes = fake.faults.lateOps.has(op)
+            ? (['reject', 'hang', 'late'] as const)
+            : (['reject', 'hang'] as const)
+          for (const mode of modes) {
+            reset()
+            fake.faults.target = { op, index, mode }
+            fake.faults.fired = false
+            const violations = await scenario()
+            if (!fake.faults.fired) {
+              violations.push('the fault was not injected')
+            }
+            findings.push(
+              ...violations.map(v => `${op}#${index} ${mode}: ${v}`)
+            )
+          }
         }
       }
+      fake.faults.target = undefined
+      expect(findings).toEqual([])
     }
-    fake.faults.target = undefined
-    expect(findings).toEqual([])
-  })
+  )
 })

@@ -68,6 +68,8 @@ const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
 const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
 const screenShareTrackSidMap = ref<Map<string, string>>(new Map())
 const participantIdentities = ref<string[]>([])
+const canPublish = ref(false)
+const isWebinar = ref(false)
 
 const updateParticipantIdentities = () => {
   const current = room.value
@@ -130,6 +132,49 @@ function handleLocalTrackUnpublished(
     })
   }
   current.forgetTrack(track)
+}
+
+const parseIsWebinar = (metadata: string | undefined) => {
+  if (!metadata) return false
+  try {
+    const parsed: unknown = JSON.parse(metadata)
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'isWebinar' in parsed &&
+      parsed.isWebinar === true
+    )
+  } catch {
+    return false
+  }
+}
+
+function handleRoomMetadataChanged(metadata: string) {
+  isWebinar.value = parseIsWebinar(metadata)
+}
+
+async function handleParticipantPermissionsChanged(
+  _prevPermissions: unknown,
+  participant: Participant
+) {
+  const target = session.value
+  if (!target || participant !== target.room.localParticipant) return
+  const newCanPublish = participant.permissions?.canPublish ?? false
+  if (newCanPublish === canPublish.value) return
+  canPublish.value = newCanPublish
+  target.cancelMicrophoneStarts()
+
+  if (!newCanPublish) {
+    isMicOn.value = false
+    addInfoToast('発言権限がなくなりました')
+    void target.releaseMicrophone()
+    void releaseVideo(target)
+    return
+  }
+  const published = await addMicTrack({ startMuted: true })
+  if (published && !target.isClosed) {
+    addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
+  }
 }
 
 function handleLocalTrackPublished(
@@ -245,7 +290,7 @@ const failOnDisconnect = (room: Room) =>
  */
 const joinRoom = async (
   roomName: string,
-  isWebinar: boolean = false
+  asWebinar: boolean = false
 ): Promise<boolean> => {
   const newSession = new CallSession(
     new Room({ dynacast: true, adaptiveStream: true })
@@ -255,7 +300,7 @@ const joinRoom = async (
   const isCurrent = () => session.value === newSession
   try {
     const endpoint = (await apis.getQallEndpoints()).data.endpoint
-    const token = (await apis.getLiveKitToken(roomName, isWebinar)).data.token
+    const token = (await apis.getLiveKitToken(roomName, asWebinar)).data.token
     if (!isCurrent()) return false
 
     // pre-warm connection, this can be called as early as your page is loaded
@@ -299,6 +344,14 @@ const joinRoom = async (
         RoomEvent.ParticipantDisconnected,
         whileCurrent(newSession, handleParticipantDisconnected)
       )
+      .on(
+        RoomEvent.ParticipantPermissionsChanged,
+        whileCurrent(newSession, handleParticipantPermissionsChanged)
+      )
+      .on(
+        RoomEvent.RoomMetadataChanged,
+        whileCurrent(newSession, handleRoomMetadataChanged)
+      )
 
     // connect to room
     if (!isCurrent()) return false
@@ -308,9 +361,14 @@ const joinRoom = async (
       await newRoom.disconnect()
       return false
     }
+    // 接続中に発言権限が付いたなら、マイクは権限の変更の処理が始めている
+    const grantedWhileConnecting = canPublish.value
+    canPublish.value =
+      newRoom.localParticipant?.permissions?.canPublish ?? false
+    isWebinar.value = parseIsWebinar(newRoom.metadata)
     updateParticipantIdentities()
 
-    if (newRoom.localParticipant?.permissions?.canPublish) {
+    if (canPublish.value && !grantedWhileConnecting) {
       await Promise.race([addMicTrack(), failOnDisconnect(newRoom)])
     }
 
@@ -386,6 +444,8 @@ const resetCallView = () => {
   screenShareTrackSidMap.value.clear()
   isMicOn.value = false
   participantIdentities.value = []
+  canPublish.value = false
+  isWebinar.value = false
 }
 
 /**
@@ -610,7 +670,12 @@ const republishMicrophone = async (
   return isStillUsed()
 }
 
-const addMicTrack = async () => {
+/**
+ * @returns 公開できたか
+ */
+const addMicTrack = async ({
+  startMuted = false
+}: { startMuted?: boolean } = {}): Promise<boolean> => {
   const target = session.value
   let context: AudioContext | undefined
   let stream: MediaStream | undefined
@@ -622,15 +687,22 @@ const addMicTrack = async () => {
     stream?.getTracks().forEach(track => track.stop())
     context?.close().catch(() => undefined)
   }
-  const releaseHold = target?.hold(discard) ?? ((): void => undefined)
-  const isCurrent = () => !!target && !target.isClosed
-  if (target) target.preparingMicrophones++
+  // 発言権限がなくなったら、公開を待たずにここで止める
+  const { isCancelled, finish } = target?.startMicrophone(discard) ?? {
+    isCancelled: () => true,
+    finish: (): void => undefined
+  }
+  const isCurrent = () => !!target && !isCancelled()
+  // 権限が変わった・すでに公開しているときは公開しない
+  const canStillPublish = () =>
+    isCurrent() &&
+    !!target?.room.localParticipant?.permissions?.canPublish &&
+    !target.micTrack &&
+    !target.room.localParticipant.getTrackPublication(Track.Source.Microphone)
 
   const { noiseSuppression, noiseGateThreshold } = rtcSettings
   try {
-    if (!target?.room.localParticipant?.permissions?.canPublish) {
-      throw new Error('権限がありません')
-    }
+    if (!target || !canStillPublish()) return false
 
     const suppressor = noiseSuppression.value
     const usesSuppressor = suppressor === 'rnnoise' || suppressor === 'speex'
@@ -647,20 +719,20 @@ const addMicTrack = async () => {
       canProcess && usesNoiseGate
         ? await createNoiseGate(context, noiseGateThreshold.value)
         : undefined
-    if (!isCurrent()) {
+    if (!canStillPublish()) {
       discard()
-      return
+      return false
     }
     const browserSuppression =
       suppressor === 'browser' || (usesSuppressor && !suppressorNode)
     const { stream: acquired, usedFallback } = await getMicrophoneStream(
       browserSuppression,
-      isCurrent
+      canStillPublish
     )
     stream = acquired
-    if (!isCurrent()) {
+    if (!canStillPublish()) {
       discard()
-      return
+      return false
     }
     const source = context.createMediaStreamSource(stream)
     const destination = context.createMediaStreamDestination()
@@ -684,19 +756,27 @@ const addMicTrack = async () => {
     livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, true)
     livekitAudioTrack.source = Track.Source.Microphone
 
-    if (!isCurrent()) {
+    if (startMuted) {
+      await livekitAudioTrack.mute()
+    }
+    if (!canStillPublish()) {
       discard()
-      return
+      return false
     }
     // Publish the processed stream
     await target.room.localParticipant.publishTrack(
       livekitAudioTrack,
       microphonePublishOptions
     )
-    if (!isCurrent()) {
+    if (
+      !isCurrent() ||
+      !target.room.localParticipant.permissions?.canPublish ||
+      // 同時に始まった別の公開が先に引き取っていたら、こちらを取り下げる
+      !!target.micTrack
+    ) {
       discard()
       await withdrawTrack(target.room.localParticipant, livekitAudioTrack)
-      return
+      return false
     }
     target.adoptMicrophone({
       context,
@@ -722,13 +802,14 @@ const addMicTrack = async () => {
         '設定されたマイクが見つからないため、既定のマイクを使用します'
       )
     }
-    isMicOn.value = true
+    isMicOn.value = !startMuted
     watchMicrophone(target, stream)
+    return true
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
     discard()
-    if (!isCurrent()) return
+    if (!isCurrent()) return false
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       addErrorToast(
         'マイクの使用が許可されていません。ブラウザの設定を確認してください'
@@ -736,9 +817,9 @@ const addMicTrack = async () => {
     } else {
       addErrorToast('マイクの共有に失敗しました')
     }
+    return false
   } finally {
-    if (target) target.preparingMicrophones--
-    releaseHold()
+    finish()
   }
 }
 const toggleMicTrack = async () => {
@@ -1379,6 +1460,37 @@ const stopVideoSources = (isScreenShare: boolean) =>
     if (failure) throw failure.reason
   })
 
+/**
+ * 発言権限がなくなったとき、開始中のものも含めて映像を止める。
+ * サーバーがすでに取り下げていることもあるので、失敗は知らせない
+ */
+const releaseVideo = async (target: CallSession) => {
+  target.cancelVideoStarts('camera')
+  target.cancelVideoStarts('screenShare')
+  const publications = Array.from(
+    target.room.localParticipant.trackPublications.values()
+  ).filter(p => p.kind === Track.Kind.Video)
+  const warn = (e: unknown) => {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to stop the video', e)
+  }
+  // 手元で全部止めてから取り下げる
+  const withdrawals = publications.map(p =>
+    unpublishVideo(target, p).catch(warn)
+  )
+  // 再接続で映像だけ公開し直せなかった共有は、残った音声の公開も取り下げる
+  const held = [
+    ...target.stopUnpublishedVideo('camera'),
+    ...target.stopUnpublishedVideo('screenShare')
+  ]
+  if (held.length > 0) {
+    withdrawals.push(
+      withdrawTracks(target.room.localParticipant, held).catch(warn)
+    )
+  }
+  await Promise.all(withdrawals)
+}
+
 const stopCamera = () => {
   session.value?.cancelVideoStarts('camera')
   return stopVideoSources(false)
@@ -1439,6 +1551,8 @@ export const useLiveKitSDK = () => {
     screenShareTracks,
     speakerIdentities,
     isMicOn,
+    canPublish,
+    isWebinar,
     qallMitt
   }
 }
