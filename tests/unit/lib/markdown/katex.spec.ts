@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { createRuntime, presets } from '@traq-flavored-markdown/sdk'
 import { createHtmlRenderer } from '@traq-flavored-markdown/sdk/renderer'
 
-import { messageRenderers, withDefaultAdapters } from '/@/lib/markdown/runtime'
+import { createMessageRenderer, withDefaultAdapters } from '/@/lib/markdown/runtime'
 
 const runtime = await createRuntime(
   await readFile('node_modules/@traq-flavored-markdown/sdk/dist/parser.wasm')
@@ -44,7 +44,7 @@ $$`,
   })
 
   it('renders chemistry in condensed previews', () => {
-    const { condensed } = messageRenderers({
+    const { condensed } = createMessageRenderer({
       ...withDefaultAdapters(),
       origin: 'https://example.com'
     })

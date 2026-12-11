@@ -24,17 +24,20 @@ it.each([
 
     expect(literals.length).toBeGreaterThan(0)
     expect(
-      literals.some(node => text.slice(node.from, node.to).includes('@alice'))
+      literals.some(node =>
+        text.slice(node.range.from, node.range.to).includes('@alice')
+      )
     ).toBe(true)
     expect(normalizeMessageSource(text)).toBe(text)
 
     for (const node of analysis.nodes) {
-      expect(node.from).toBeGreaterThanOrEqual(0)
-      expect(node.to).toBeLessThanOrEqual(text.length)
+      expect(node.range.from).toBeGreaterThanOrEqual(0)
+      expect(node.range.to).toBeLessThanOrEqual(text.length)
+
       for (const range of node.content) {
-        expect(range.from).toBeGreaterThanOrEqual(node.from)
+        expect(range.from).toBeGreaterThanOrEqual(node.range.from)
         expect(range.to).toBeGreaterThanOrEqual(range.from)
-        expect(range.to).toBeLessThanOrEqual(node.to)
+        expect(range.to).toBeLessThanOrEqual(node.range.to)
       }
     }
   }
@@ -48,7 +51,7 @@ it.each(['```\n```', '~~~\n~~~~  ', '> ```\n> ```', '- ```\n  ```'])(
     )
     expect(literal).toBeDefined()
     expect(
-      literal?.syntax.map(range => text.slice(range.from, range.to))
+      literal?.markers.map(range => text.slice(range.from, range.to))
     ).toHaveLength(2)
     expect(
       [...markdownParser.parse(text).walk()].find(
@@ -66,7 +69,9 @@ it('maps links and styles back through CRLF, tab indentation and container prefi
   )
   const link = nodes.find(node => node.kind === 'link')
 
-  expect(strong && text.slice(strong.from, strong.to)).toBe('**a\r\n>   b**')
+  expect(strong && text.slice(strong.range.from, strong.range.to)).toBe(
+    '**a\r\n>   b**'
+  )
   expect(link).toMatchObject({ kind: 'link', href: 'https://example.com' })
   expect(
     link && link.content.map(range => text.slice(range.from, range.to)).join('')

@@ -27,7 +27,7 @@ vi.mock('/@/lib/markdown/runtime', () => ({
   }),
   presets: { traq: { v1: {} } },
   withDefaultAdapters: (options: unknown) => options,
-  messageRenderers: () => ({
+  createMessageRenderer: () => ({
     standard: { render: vi.fn() },
     condensed: { render: vi.fn() }
   })

@@ -65,7 +65,7 @@ export const findSuggestionTarget = (
   const start = before.length - word.length
   const closesStamp = (position: number) =>
     analyze(before).nodes.some(
-      node => node.kind === 'stamp' && node.to === position + 1
+      node => node.kind === 'stamp' && node.range.to === position + 1
     )
 
   // スタンプの終端を、次のスタンプやユーザーアイコンの開始に使わない。
@@ -75,7 +75,7 @@ export const findSuggestionTarget = (
     // 閉じればスタンプになる範囲でだけ、エフェクト候補を表示する。
     const closed = before.slice(0, start) + ':'
     const stamp = analyze(closed).nodes.find(
-      node => node.kind === 'stamp' && node.to === closed.length
+      node => node.kind === 'stamp' && node.range.to === closed.length
     )
     if (!stamp) return
 
@@ -85,7 +85,7 @@ export const findSuggestionTarget = (
       word,
       from: cursor - word.length,
       to: cursor,
-      stampPrefix: before.slice(stamp.from, start)
+      stampPrefix: before.slice(stamp.range.from, start)
     }
   }
 
