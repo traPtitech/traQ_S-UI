@@ -29,7 +29,7 @@ window.addEventListener('vite:preloadError', () => {
   )
 })
 
-import('katex/dist/katex.css')
+import('./styles/markdown-assets.scss')
 
 const bootstrap = async () => {
   await initializeMeta()
