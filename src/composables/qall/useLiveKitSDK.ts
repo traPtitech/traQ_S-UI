@@ -172,7 +172,7 @@ async function handleParticipantPermissionsChanged(
     return
   }
   const published = await addMicTrack({ startMuted: true })
-  if (published) {
+  if (published && !target.isClosed) {
     addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
   }
 }
