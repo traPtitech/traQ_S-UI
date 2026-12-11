@@ -5,6 +5,10 @@ import FormButton from '/@/components/UI/FormButton.vue'
 import QallTab from '/@/views/Settings/QallTab.vue'
 
 const toast = vi.hoisted(() => ({ addErrorToast: vi.fn() }))
+// 許可を求めて断られる
+const ensureDeviceIds = vi.hoisted(() =>
+  vi.fn(async (): Promise<MediaDeviceInfo[] | undefined> => undefined)
+)
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
 vi.mock('/@/store/app/rtcSettings', async () => {
   const { ref } = await import('vue')
@@ -20,8 +24,7 @@ vi.mock('/@/store/app/rtcSettings', async () => {
     voiceRate: ref(1.2),
     voiceVolume: ref(1),
     isMute: ref(false),
-    // 許可を求めて断られる
-    ensureDeviceIds: async () => false,
+    ensureDeviceIds,
     selectAvailableAudioInput: () => false
   }
   return { useRtcSettings: () => settings }
@@ -65,5 +68,23 @@ describe('QallTab', () => {
 
     expect(button).toBeDefined()
     expect(toast.addErrorToast).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the microphones listed while the microphone was open', async () => {
+    // 使っている間しか名前を返さないブラウザと同じく、止めたあとの一覧には名前がない
+    ensureDeviceIds.mockResolvedValueOnce([
+      { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }
+    ] as MediaDeviceInfo[])
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    await flushPromises()
+
+    const button = wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
+    button?.vm.$emit('click')
+    await flushPromises()
+
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Microphone')
   })
 })

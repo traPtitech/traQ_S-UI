@@ -146,8 +146,14 @@ const useDevicesInfo = () => {
 
   const { addErrorToast } = useToastStore()
   const requestPermission = async () => {
-    await ensureDeviceIds()
-    await fetchDeviceList()
+    // 使っている間しか名前を返さないブラウザがあるので、マイクを開いている間の一覧を使う
+    const listed = await ensureDeviceIds()
+    if (listed) {
+      devices.value = listed
+      fetchFailed.value = listed.length === 0
+    } else {
+      await fetchDeviceList()
+    }
     if (needsPermission.value) {
       addErrorToast(
         'マイクを使えませんでした。ブラウザの許可や、ほかのアプリが使っていないかを確認してください'
