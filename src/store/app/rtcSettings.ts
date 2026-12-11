@@ -126,19 +126,25 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
     return true
   }
 
+  /**
+   * マイクを開いて機器の一覧を取り、使えるマイクを選ぶ
+   *
+   * @returns マイクを開いている間に取った一覧。取れなければundefined
+   */
   const ensureDeviceIds = async () => {
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
-      return false
+      return undefined
     }
     // 使っている間しか名前を返さないブラウザがあるので、止める前に一覧を取る
     try {
       const devices = await navigator.mediaDevices.enumerateDevices()
-      return selectAvailableAudioInput(devices)
+      selectAvailableAudioInput(devices)
+      return devices
     } catch {
-      return false
+      return undefined
     } finally {
       stream.getTracks().forEach(track => track.stop())
     }

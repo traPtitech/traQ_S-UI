@@ -131,7 +131,9 @@ describe('rtcSettings migrations', () => {
     const { useRtcSettings } = await import('/@/store/app/rtcSettings')
     const { ensureDeviceIds, audioInputDeviceId } = useRtcSettings()
 
-    await expect(ensureDeviceIds()).resolves.toBe(true)
+    await expect(ensureDeviceIds()).resolves.toEqual([
+      { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }
+    ])
     expect(audioInputDeviceId.value).toBe('mic')
     expect(capturing).toBe(false)
   })

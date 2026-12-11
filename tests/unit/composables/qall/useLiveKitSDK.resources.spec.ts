@@ -100,6 +100,7 @@ describe('useLiveKitSDK resources', () => {
         'speakerIdentities',
         'tracksMap',
         'virtualBackgroundAssetsPath',
+        'microphonePublishOptions',
         'WITHDRAWAL_WAIT_MS'
       ].sort()
     )
@@ -167,6 +168,8 @@ describe('useLiveKitSDK resources', () => {
       // 使われなくなっていれば止め、使うならreplaceMicrophoneSourceでsessionが引き取る。失敗したら止める
       'call getMicrophoneStream in reconnectMicrophone',
       'call source.connect in reconnectMicrophone',
+      // すでにsessionが持つマイクを公開し直すだけ。退出時の切断で取り下がる
+      'call target.room.localParticipant.publishTrack in republishMicrophone',
       // 公開できるまではaddMicTrackがholdしてdiscardで止め、公開したらadoptMicrophoneでsessionが引き取る
       'new AudioContext in addMicTrack',
       'call getMicrophoneStream in addMicTrack',
@@ -363,9 +366,12 @@ describe('shared state after await', () => {
         'rtcSettings',
         'sinkOperations',
         'decoder',
+        'microphonePublishOptions',
         'WITHDRAWAL_WAIT_MS'
       ])
     ).toEqual([
+      // 退出していないこと、同じマイクのままかを確かめた直後(同期)に使う
+      'turnOffMicrophone in handleReconnected',
       // isCurrentで確かめた直後(同期)に使う
       'isCurrent in joinRoom',
       // 登録するだけ。呼ばれるときはwhileCurrentで確かめる
@@ -377,6 +383,8 @@ describe('shared state after await', () => {
       'handleActiveSpeakerChange in joinRoom',
       'whileCurrent in joinRoom',
       'handleDisconnect in joinRoom',
+      'whileCurrent in joinRoom',
+      'handleReconnected in joinRoom',
       'whileCurrent in joinRoom',
       'handleLocalTrackUnpublished in joinRoom',
       'whileCurrent in joinRoom',
@@ -400,6 +408,7 @@ describe('shared state after await', () => {
       'updateParticipantIdentities in joinRoom',
       'canPublish in joinRoom',
       'addMicTrack in joinRoom',
+      'failOnDisconnect in joinRoom',
       'isCurrent in joinRoom',
       'setScreenShareAudio in joinRoom',
       'applyAudioOutputDevice in joinRoom',
@@ -412,14 +421,14 @@ describe('shared state after await', () => {
       'handleBeforeUnload in joinRoom',
       // 同じマイクを使い続けていることを確かめた直後(同期)に使う
       'watchMicrophone in reconnectMicrophone',
-      'isMicOn in switchMicrophone',
+      'turnOffMicrophone in switchMicrophone',
       // canStillPublish・isCurrentで確かめた直後(同期)に使う
       'canStillPublish in addMicTrack',
       'canStillPublish in addMicTrack',
       'canStillPublish in addMicTrack',
       'isCurrent in addMicTrack',
-      'watchMicrophone in addMicTrack',
       'isMicOn in addMicTrack',
+      'watchMicrophone in addMicTrack',
       'isCurrent in addMicTrack',
       // マイクを用意し直す分岐は待った後に戻るので、この呼び出しの前には待たない
       'reconnectMicrophone in toggleMicTrack',
