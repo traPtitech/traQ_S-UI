@@ -59,7 +59,7 @@
     "@shiguredo/virtual-background": "2023.2.0",
     "@tanstack/vue-virtual": "3.13.54",
     "@traptitech/traq": "3.31.0-0",
-    "@traptitech/traq-markdown-it": "7.1.2",
+    "@traptitech/traq-markdown-it": "7.1.3",
     "@vueuse/core": "15.0.0",
     "autosize": "6.0.1",
     "browser-image-compression": "2.0.2",
