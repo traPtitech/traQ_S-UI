@@ -55,17 +55,21 @@ export const useTraqInputAdapter = (
         hide: current.hide,
         onKeyDown: current.onKeyDown,
         accessibility: () => {
-          const candidate =
-            current.candidates.value[current.selectedIndex.value]
-          const expanded =
-            current.shown.value && current.candidates.value.length > 0
+          const candidates = current.candidates.value
+          if (!current.shown.value || candidates.length === 0) {
+            return { popupRole: 'grid', expanded: false }
+          }
+
+          const selectedIndex = current.selectedIndex.value
+          const candidate = candidates[selectedIndex]
+
           return {
             popupRole: 'grid',
-            expanded,
-            ...(expanded && candidate
+            expanded: true,
+            ...(candidate
               ? {
                   activeId: candidateRowId(context.popupId, candidate.word),
-                  announcement: `${candidateLabel(candidate.word, candidate.display)}、${current.selectedIndex.value + 1} / ${current.candidates.value.length}`
+                  announcement: `${candidateLabel(candidate.word, candidate.display)}、${selectedIndex + 1} / ${candidates.length}`
                 }
               : {})
           }
@@ -85,7 +89,7 @@ export const useTraqInputAdapter = (
       return
     }
 
-    // vue-editor 0.4.0 expects the paste range to be inside the input paragraph.
+    // Clipboard operations use ranges inside the input paragraph.
     editor.commands.setTextSelection({
       from: 1,
       to: editor.state.doc.content.size - 1

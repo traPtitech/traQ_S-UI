@@ -1,5 +1,5 @@
+import { endsWithResourceCard } from '@traq-flavored-markdown/sdk'
 import type { SourceAnalysis } from '@traq-flavored-markdown/sdk/editor'
-import { endsWithResourceCard } from '@traq-flavored-markdown/sdk/renderer'
 import type { ReferenceReplacement } from '@traq-flavored-markdown/vue-editor'
 
 import { isLiteralSource } from '../markdown/analysis'
@@ -24,6 +24,7 @@ export const planMessageReferenceReplacements = (
       : analyzeProjectedInput(projectedText)
   ).nodes
     .filter(isLiteralSource)
+    .map(node => node.range)
     .sort((a, b) => a.from - b.from)
 
   const replacements: ReferenceReplacement[] = []
