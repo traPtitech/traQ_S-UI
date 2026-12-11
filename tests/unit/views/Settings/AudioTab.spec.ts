@@ -1,0 +1,104 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { AxiosError, AxiosHeaders } from 'axios'
+
+import boolAttr from '/@/bool-attr'
+import FormButton from '/@/components/UI/FormButton.vue'
+import AudioTab from '/@/views/Settings/AudioTab.vue'
+
+const toast = vi.hoisted(() => ({
+  addErrorToast: vi.fn(),
+  addSuccessToast: vi.fn()
+}))
+vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
+vi.mock('/@/store/ui/stampPicker', () => ({
+  useStampPickerInvoker: () => ({ toggleStampPicker: vi.fn() })
+}))
+const apis = vi.hoisted(() => ({
+  getSoundboardList: vi.fn(async () => ({ data: [] })),
+  postSoundboard: vi.fn()
+}))
+vi.mock('/@/lib/apis', () => ({ default: apis }))
+vi.mock('/@/components/UI/AStamp.vue', () => ({
+  default: { render: () => null }
+}))
+
+const selectFile = async (name: string) => {
+  const wrapper = mount(AudioTab, { global: { plugins: [boolAttr] } })
+  await flushPromises()
+  const input = wrapper.get('input[type="file"]')
+  Object.defineProperty(input.element, 'files', {
+    value: [new File(['sound'], name, { type: 'audio/mpeg' })]
+  })
+  await input.trigger('change')
+  return wrapper
+}
+
+const rejection = (status: number) =>
+  new AxiosError('failed', undefined, undefined, undefined, {
+    status,
+    statusText: '',
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+    data: {}
+  })
+
+describe('AudioTab', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('keeps the name from the file within what the server accepts', async () => {
+    const wrapper = await selectFile(`${'🔊'.repeat(40)}.mp3`)
+
+    const nameInput = wrapper.get<HTMLInputElement>('#audioName')
+    expect(nameInput.element.value).toBe('🔊'.repeat(32))
+  })
+
+  it('checks the name before uploading', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    const nameInput = wrapper.get<HTMLInputElement>('#audioName')
+    const upload = async (name: string) => {
+      await nameInput.setValue(name)
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === 'アップロード')
+        ?.vm.$emit('click')
+      await flushPromises()
+    }
+
+    await upload('   ')
+    await upload('a'.repeat(33))
+    expect(apis.postSoundboard).not.toHaveBeenCalled()
+    expect(toast.addErrorToast).toHaveBeenCalledTimes(2)
+
+    await upload(` ${'🔊'.repeat(32)} `)
+    expect(apis.postSoundboard).toHaveBeenCalledWith(
+      expect.anything(),
+      '🔊'.repeat(32),
+      undefined
+    )
+  })
+
+  it('tells which files are accepted only when the server rejects the file', async () => {
+    const upload = async (status: number) => {
+      const wrapper = await selectFile('sound.mp3')
+      apis.postSoundboard.mockRejectedValueOnce(rejection(status))
+      const button = wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === 'アップロード')
+      button?.vm.$emit('click')
+      await flushPromises()
+      expect(apis.postSoundboard).toHaveBeenCalled()
+      apis.postSoundboard.mockClear()
+    }
+    await upload(400)
+    await upload(500)
+
+    expect(toast.addErrorToast.mock.calls).toEqual([
+      [
+        'アップロードできない音声です (30秒以内の mp3 / wav / ogg に対応しています)'
+      ],
+      ['アップロードに失敗しました']
+    ])
+  })
+})

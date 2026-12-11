@@ -5,7 +5,7 @@ import type {
   User
 } from '@traptitech/traq'
 
-import { readonly, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
@@ -35,41 +35,35 @@ const getRooms = createSingleflight(
 )
 
 const useRoomsStorePinia = defineStore('domain/rooms', () => {
-  const rooms = ref<Rooms>([])
+  type RoomStates =
+    QallRoomStateChangedEventRoomStatesInner[] | QallRoomWithParticipants[]
+
+  const roomStates = shallowRef<RoomStates>([])
   const roomsFetched = ref(false)
 
-  const { channelsMap, bothChannelsMapInitialFetchPromise } = useChannelsStore()
+  const { channelsMap } = useChannelsStore()
   const { usersMap } = useUsersStore()
 
-  const purifyRoomData = async (
-    data:
-      QallRoomStateChangedEventRoomStatesInner[] | QallRoomWithParticipants[]
-  ): Promise<Rooms> => {
-    if (!data) return []
-    await bothChannelsMapInitialFetchPromise
-    return data
+  const rooms = computed<Rooms>(() =>
+    roomStates.value
       .filter(room => room.participants && room.participants.length > 0)
-      .map(room => {
-        return {
-          channel: channelsMap.value.get(room.roomId),
-          participants:
-            room.participants
-              ?.map(p => ({
-                joinedAt: p.joinedAt,
-                user:
-                  p.identity && usersMap.value.get(p.identity.slice(0, -37)),
-                canPublish: p.canPublish,
-                attributes: p.attributes
-              }))
-              .filter((p): p is Participant => !!p.user) ?? [],
-          isWebinar: room.isWebinar
-        }
-      })
-      .filter((room): room is Room => {
-        if (!room.channel) return false
-        return !room.channel.archived
-      })
-  }
+      .map(room => ({
+        channel: channelsMap.value.get(room.roomId),
+        participants:
+          room.participants
+            ?.map(p => ({
+              joinedAt: p.joinedAt,
+              user: p.identity && usersMap.value.get(p.identity.slice(0, -37)),
+              canPublish: p.canPublish,
+              attributes: p.attributes
+            }))
+            .filter((p): p is Participant => !!p.user) ?? [],
+        isWebinar: room.isWebinar
+      }))
+      .filter((room): room is Room => !!room.channel && !room.channel.archived)
+  )
+
+  let receivedEvents = 0
 
   const fetchRooms = async ({
     ignoreCache = false
@@ -78,16 +72,19 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
       return rooms.value
     }
 
+    const receivedEventsBeforeFetch = receivedEvents
     const [{ data }, shared] = await getRooms()
-    if (!shared) {
-      rooms.value = await purifyRoomData(data)
+    if (!shared && receivedEvents === receivedEventsBeforeFetch) {
+      roomStates.value = data ?? []
       roomsFetched.value = true
     }
     return rooms.value
   }
 
-  wsListener.on('QALL_ROOM_STATE_CHANGED', async ({ roomStates }) => {
-    rooms.value = await purifyRoomData(roomStates)
+  wsListener.on('QALL_ROOM_STATE_CHANGED', ({ roomStates: states }) => {
+    receivedEvents++
+    roomStates.value = states ?? []
+    roomsFetched.value = true
   })
 
   wsListener.on('reconnect', () => {
@@ -95,7 +92,7 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
   })
 
   return {
-    rooms: readonly(rooms),
+    rooms,
     fetchRooms
   }
 })

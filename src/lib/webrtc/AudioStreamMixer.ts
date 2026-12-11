@@ -4,6 +4,7 @@ import qallEndMp3 from '/@/assets/se/qall_end.mp3'
 import qallJoinedMp3 from '/@/assets/se/qall_joined.mp3'
 import qallLeftMp3 from '/@/assets/se/qall_left.mp3'
 import qallStartMp3 from '/@/assets/se/qall_start.mp3'
+import { masterVolumeToGain } from '/@/lib/qall/audio'
 
 import type ExtendedAudioContext from './ExtendedAudioContext'
 import NodeMerger from './NodeMerger'
@@ -31,6 +32,8 @@ export default class AudioStreamMixer {
 
   readonly context: ExtendedAudioContext
   private readonly audioBufferMap = new Map<string, AudioBuffer>()
+  private playingFileCount = 0
+  private resumedForFiles = false
   private readonly streamMap = new Map<string, MediaStream>()
   private readonly streamNodesMap = new Map<string, StreamNodes>()
   private readonly nodeMerger: NodeMerger
@@ -42,7 +45,6 @@ export default class AudioStreamMixer {
 
   private readonly maxFileGain = 1
   private readonly maxStreamGain = 5
-  private readonly maxMasterGain = 3
 
   readonly listener = mitt<AudioStreamMixerEvents>()
 
@@ -53,10 +55,8 @@ export default class AudioStreamMixer {
     this.masterVolume = masterVolume
 
     this.nodeMerger = new NodeMerger(context)
-    this.masterVolumeGain = this.context.createGainNode(
-      this.masterVolume,
-      this.maxMasterGain
-    )
+    this.masterVolumeGain = this.context.createGain()
+    this.setMasterVolume(this.masterVolume)
 
     this.nodeMerger.addOutput(this.masterVolumeGain)
     this.masterVolumeGain.connect(context.destination)
@@ -112,7 +112,6 @@ export default class AudioStreamMixer {
   /* play methods */
 
   async playFileSource(key: string) {
-    const suspended = this.context.state === 'suspended'
     const buffer = this.audioBufferMap.get(key)
     if (!buffer) {
       throw new Error(`Unloaded buffer: key name of ${key}}`)
@@ -125,31 +124,46 @@ export default class AudioStreamMixer {
     )
     source.connect(fileVolumeGain)
     this.nodeMerger.addInput(fileVolumeGain)
+    this.playingFileCount++
 
-    if (suspended) {
-      await this.context.resume()
-    }
-
-    return new Promise<void>(resolve => {
-      source.addEventListener(
-        'ended',
-        async () => {
-          source.disconnect()
-          fileVolumeGain.disconnect()
-
-          if (suspended) {
-            await this.context.suspend()
-          }
-          resolve()
-        },
-        { once: true }
-      )
-
-      source.start(0)
+    let finished = false
+    let finishPlaying = (): void => undefined
+    const played = new Promise<void>(resolve => {
+      finishPlaying = () => {
+        if (finished) return
+        finished = true
+        clearTimeout(timer)
+        source.disconnect()
+        fileVolumeGain.disconnect()
+        this.playingFileCount--
+        // 効果音のために動かしたときだけ、どの効果音も鳴っていなければ止める
+        if (this.resumedForFiles && this.playingFileCount === 0) {
+          this.resumedForFiles = false
+          this.context.suspend().catch(() => undefined)
+        }
+        resolve()
+      }
     })
+    source.addEventListener('ended', finishPlaying, { once: true })
+    // コンテキストが止まる・閉じる、再開が返ってこないとendedが来ないので、長さを過ぎたら終える
+    const timer = setTimeout(finishPlaying, buffer.duration * 1000 + 1000)
+
+    if (this.context.state === 'suspended') {
+      this.resumedForFiles = true
+      try {
+        await Promise.race([this.context.resume(), played])
+      } catch (e) {
+        finishPlaying()
+        throw e
+      }
+    }
+    if (!finished) source.start(0)
+    return played
   }
 
   async playStream(key: string) {
+    // 通話の音声のためにも動かすので、効果音が終わっても止めない
+    this.resumedForFiles = false
     if (this.context.state === 'suspended') {
       await this.context.resume()
     }
@@ -229,7 +243,7 @@ export default class AudioStreamMixer {
 
   setMasterVolume(volume: number) {
     const v = Math.max(0, Math.min(1, volume))
-    this.context.setGainNodeVolume(this.masterVolumeGain, v, this.maxMasterGain)
+    this.masterVolumeGain.gain.value = masterVolumeToGain(v)
   }
 
   /* analyze methods */
