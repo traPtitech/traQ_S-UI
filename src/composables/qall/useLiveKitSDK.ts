@@ -1470,15 +1470,24 @@ const releaseVideo = async (target: CallSession) => {
   const publications = Array.from(
     target.room.localParticipant.trackPublications.values()
   ).filter(p => p.kind === Track.Kind.Video)
+  const warn = (e: unknown) => {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to stop the video', e)
+  }
   // 手元で全部止めてから取り下げる
   const withdrawals = publications.map(p =>
-    unpublishVideo(target, p).catch(e => {
-      // eslint-disable-next-line no-console
-      console.warn('[Qall] failed to stop the video', e)
-    })
+    unpublishVideo(target, p).catch(warn)
   )
-  target.stopUnpublishedVideo('camera')
-  target.stopUnpublishedVideo('screenShare')
+  // 再接続で映像だけ公開し直せなかった共有は、残った音声の公開も取り下げる
+  const held = [
+    ...target.stopUnpublishedVideo('camera'),
+    ...target.stopUnpublishedVideo('screenShare')
+  ]
+  if (held.length > 0) {
+    withdrawals.push(
+      withdrawTracks(target.room.localParticipant, held).catch(warn)
+    )
+  }
   await Promise.all(withdrawals)
 }
 

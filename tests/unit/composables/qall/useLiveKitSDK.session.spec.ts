@@ -1239,6 +1239,29 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isCameraOn.value).toBe(false)
   })
 
+  it('withdraws the screen share audio left without its video when speaking is revoked', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    // 公開し直しに失敗した映像は、止めずに外したままになる
+    await localParticipant.unpublishTrack(video, false)
+
+    setCanPublish(0, false)
+
+    await vi.waitFor(() =>
+      expect(localParticipant.trackPublications.size).toBe(0)
+    )
+    expect(video.stopped).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(sdk.isScreenSharing.value).toBe(false)
+  })
+
   it('does not publish a microphone revoked while it is acquired', async () => {
     await sdk.joinRoom('a')
     setCanPublish(0, false)
