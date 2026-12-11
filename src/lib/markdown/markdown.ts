@@ -3,8 +3,11 @@ import type {
   Parser,
   ReferenceKind
 } from '@traq-flavored-markdown/sdk'
-import type { HtmlRendererOptions } from '@traq-flavored-markdown/sdk/renderer'
-import type { messageRenderers } from '@traq-flavored-markdown/sdk/renderer'
+import type {
+  HtmlRendererOptions,
+  MessageRenderer,
+  RenderedMessage
+} from '@traq-flavored-markdown/sdk/renderer'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import { buildFilePath, embeddingOrigin } from '/@/lib/apis'
@@ -60,14 +63,12 @@ const presentation: HtmlRendererOptions = {
 
 let parser: Parser
 let extractor: Extractor
-let renderers: ReturnType<typeof messageRenderers>
+let renderer: MessageRenderer
 let loading: Promise<void> | undefined
 let initialization: Promise<void> | undefined
 let isReady = false
 
-const toRenderResult = (
-  result: ReturnType<ReturnType<typeof messageRenderers>['standard']['render']>
-): MarkdownRenderResult => ({
+const toRenderResult = (result: RenderedMessage): MarkdownRenderResult => ({
   rawText: result.rawText,
   embeddings: result.cards,
   renderedText: result.html.replace(
@@ -99,7 +100,7 @@ const withFallback = async <T>(
 
 const loadMarkdown = () =>
   (loading ??= (async () => {
-    const { loadRuntime, presets, messageRenderers, withDefaultAdapters } =
+    const { createMessageRenderer, loadRuntime, presets, withDefaultAdapters } =
       await import('./runtime')
 
     const runtime = await loadRuntime()
@@ -108,7 +109,7 @@ const loadMarkdown = () =>
     extractor = runtime.createExtractor({
       origin: embeddingOrigin
     })
-    renderers = messageRenderers({
+    renderer = createMessageRenderer({
       ...withDefaultAdapters(presentation),
       origin: embeddingOrigin
     })
@@ -147,11 +148,11 @@ export const parse = async (text: string) => {
 export const render = (text: string) =>
   withFallback(fallbackRender(text), async () => {
     const document = await parse(text)
-    return toRenderResult(renderers.standard.render(document))
+    return toRenderResult(renderer.standard.render(document))
   })
 
 const renderCondensedNow = (text: string) =>
-  toRenderResult(renderers.condensed.render(parser.parse(text)))
+  toRenderResult(renderer.condensed.render(parser.parse(text)))
 
 export const renderCondensedIfReady = (text: string) => {
   if (!isReady) return
