@@ -24,6 +24,7 @@ export const planMessageReferenceReplacements = (
       : analyzeProjectedInput(projectedText)
   ).nodes
     .filter(isLiteralSource)
+    .map(node => node.range)
     .sort((a, b) => a.from - b.from)
 
   const replacements: ReferenceReplacement[] = []

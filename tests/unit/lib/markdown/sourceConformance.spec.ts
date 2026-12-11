@@ -6,7 +6,9 @@ it.each(markdownCorpus)(
   'maps the supported syntax without dropping ranges in corpus $name',
   ({ source }) => {
     const { nodes } = analyzeMarkdownSource(source)
-    const mapped = nodes.map(node => source.slice(node.from, node.to))
+    const mapped = nodes.map(node =>
+      source.slice(node.range.from, node.range.to)
+    )
     expect(mapped).toEqual(
       expect.arrayContaining([
         '**bold**',
@@ -24,18 +26,19 @@ it.each(markdownCorpus)(
     )
 
     for (const node of nodes) {
-      expect(node.from).toBeGreaterThanOrEqual(0)
-      expect(node.to).toBeLessThanOrEqual(source.length)
+      expect(node.range.from).toBeGreaterThanOrEqual(0)
+      expect(node.range.to).toBeLessThanOrEqual(source.length)
+
       for (const range of node.content) {
-        expect(range.from).toBeGreaterThanOrEqual(node.from)
+        expect(range.from).toBeGreaterThanOrEqual(node.range.from)
         expect(range.to).toBeGreaterThanOrEqual(range.from)
-        expect(range.to).toBeLessThanOrEqual(node.to)
+        expect(range.to).toBeLessThanOrEqual(node.range.to)
       }
 
-      for (const range of node.syntax) {
-        expect(range.from).toBeGreaterThanOrEqual(node.from)
+      for (const range of node.markers) {
+        expect(range.from).toBeGreaterThanOrEqual(node.range.from)
         expect(range.to).toBeGreaterThanOrEqual(range.from)
-        expect(range.to).toBeLessThanOrEqual(node.to)
+        expect(range.to).toBeLessThanOrEqual(node.range.to)
       }
     }
   }

@@ -21,8 +21,8 @@ export const pastedChannelLinks = (
   for (const node of analyzeMarkdownSource(before + text + after).nodes) {
     if (node.kind !== 'link') continue
 
-    const from = node.from - before.length
-    const to = node.to - before.length
+    const from = node.range.from - before.length
+    const to = node.range.to - before.length
 
     if (from < offset || to > text.length) continue
 
