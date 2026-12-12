@@ -16,12 +16,23 @@
         prevent-modal
       />
     </div>
-    <div :class="$style.editIconWrapper">
-      <AIcon
-        name="pencil-outline"
-        mdi
-        :class="$style.editIcon"
+    <div :class="$style.actions">
+      <IconButton
+        icon-name="pencil-outline"
+        icon-mdi
+        title="編集"
+        :aria-label="`${group.name}を編集`"
+        :class="$style.actionButton"
         @click="emit('clickEdit')"
+      />
+      <IconButton
+        icon-name="delete"
+        icon-mdi
+        title="削除"
+        :aria-label="`${group.name}を削除`"
+        :disabled="isDeleting"
+        :class="[$style.actionButton, $style.deleteButton]"
+        @click="onClickDelete"
       />
     </div>
   </div>
@@ -30,27 +41,53 @@
 <script lang="ts" setup>
 import type { UserGroup } from '@traptitech/traq'
 
+import { ref } from 'vue'
+
 import AIcon from '/@/components/UI/AIcon.vue'
+import IconButton from '/@/components/UI/IconButton.vue'
 import UserGroupMemberCount from '/@/components/UI/UserGroupMemberCount.vue'
 import UserIconEllipsisList from '/@/components/UI/UserIconEllipsisList.vue'
+import apis from '/@/lib/apis'
+import { useToastStore } from '/@/store/ui/toast'
 
-defineProps<{
+const props = defineProps<{
   group: UserGroup
 }>()
 
 const emit = defineEmits<{
   (e: 'clickEdit'): void
 }>()
+
+const { addErrorToast } = useToastStore()
+const isDeleting = ref(false)
+
+const onClickDelete = async () => {
+  if (isDeleting.value) return
+  if (!confirm(`本当にグループ「${props.group.name}」を削除しますか？`)) return
+
+  isDeleting.value = true
+  try {
+    await apis.deleteUserGroup(props.group.id)
+  } catch {
+    addErrorToast('グループの削除に失敗しました')
+  } finally {
+    isDeleting.value = false
+  }
+}
 </script>
 
 <style lang="scss" module>
 .container {
   display: grid;
   grid-template:
-    'name edit'
-    'adminList edit' / minmax(0, 1fr) min-content;
+    'name actions'
+    'adminList actions' / minmax(0, 1fr) min-content;
   align-items: center;
+  row-gap: 4px;
+  column-gap: 12px;
+  padding: 8px 4px;
 }
+
 .name {
   @include color-ui-primary;
   grid-area: name;
@@ -60,26 +97,58 @@ const emit = defineEmits<{
   font-weight: bold;
   text-align: left;
 }
+
 .nameText {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .memberCount {
-  margin-left: 0.35rem;
+  margin-left: 0.5rem;
 }
+
 .adminList {
   @include color-ui-secondary;
   grid-area: adminList;
   display: flex;
   align-items: center;
+  min-height: 40px;
+  gap: 6px;
 }
-.editIconWrapper {
-  @include color-ui-primary;
-  grid-area: edit;
+
+.actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.editIcon {
-  cursor: pointer;
+
+.actionButton {
+  @include color-ui-primary-inactive;
+  padding: 4px;
+  border-radius: 4px;
+
+  &:hover,
+  &:focus-visible {
+    @include color-ui-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $theme-accent-focus-default;
+    outline-offset: -2px;
+  }
+
+  &[aria-disabled='true'] {
+    opacity: 0.5;
+  }
+}
+
+.deleteButton {
+  &:hover,
+  &:focus-visible {
+    color: $theme-accent-error-default;
+  }
 }
 </style>

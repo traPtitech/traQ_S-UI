@@ -60,7 +60,7 @@
 </template>
 
 <script lang="ts" setup generic="T extends string | number">
-import { onMounted, shallowRef, useId } from 'vue'
+import { computed, onMounted, shallowRef, useId } from 'vue'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import LengthCount from '/@/components/UI/LengthCount.vue'
@@ -78,6 +78,7 @@ const props = withDefaults(
     name?: string
     autocomplete?: string
     label?: string
+    inputId?: string
     prefix?: string
     suffix?: string
     min?: string
@@ -122,7 +123,8 @@ const onFocus = () => {
   }
 }
 
-const id = useId()
+const generatedId = useId()
+const id = computed(() => props.inputId ?? generatedId)
 
 const { isPasswordShown, togglePassword, typeWithShown } =
   useShowPassword(props)
