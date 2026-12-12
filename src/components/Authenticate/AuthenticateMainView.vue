@@ -2,7 +2,7 @@
   <transition name="zoom" appear>
     <!-- https://github.com/vuejs/rfcs/blob/master/active-rfcs/0017-transition-as-root.md -->
     <div v-if="shouldShow" :class="$style.container">
-      <AuthenticateModal>
+      <AuthenticateModal :class="$style.card">
         <LoginForm
           v-if="type === 'login'"
           :external-login="externalLogin"
@@ -11,6 +11,7 @@
         <RegistrationForm v-if="type === 'registration'" />
         <ConsentForm v-if="type === 'consent'" />
       </AuthenticateModal>
+      <OssLicensesLink :class="$style.licenses" />
     </div>
   </transition>
 </template>
@@ -18,6 +19,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
 
+import OssLicensesLink from '/@/components/UI/OssLicensesLink.vue'
 import useVersion from '/@/composables/useVersion'
 import { RouteName } from '/@/router'
 import type { PageType } from '/@/views/AuthPage.vue'
@@ -55,11 +57,27 @@ const shouldShow = computed(
 
 <style lang="scss" module>
 .container {
-  width: 100vw;
-  height: 100vh;
-  display: flex;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  // 画面が低いときは上下の余白を詰め、フォームとリンクの高さを確保する。
+  grid-template: minmax(0, 1fr) auto 1fr / minmax(0, 1fr);
+  justify-items: center;
   overflow: auto;
-  padding: 48px 24px;
+  padding-inline: 24px;
   scrollbar-gutter: stable;
+}
+
+.card {
+  grid-row: 2;
+}
+
+.licenses {
+  grid-row: 3;
+  align-self: start;
+}
+
+.container .licenses:focus-visible {
+  outline-offset: -2px;
 }
 </style>

@@ -1,8 +1,11 @@
 <template>
-  <div :class="$style.container" @click="onClick">
-    <div :class="$style.title">traQ</div>
-    <div>Client: v{{ clientVersion }}</div>
-    <div>Server: {{ serverVersion ?? '-----' }}</div>
+  <div :class="$style.container">
+    <div @click="onClick">
+      <div :class="$style.title">traQ</div>
+      <div>Client: v{{ clientVersion }}</div>
+      <div>Server: {{ serverVersion ?? '-----' }}</div>
+    </div>
+    <OssLicensesLink />
   </div>
 </template>
 
@@ -38,6 +41,8 @@ const useManualUpdateCheck = () => {
 </script>
 
 <script lang="ts" setup>
+import OssLicensesLink from './OssLicensesLink.vue'
+
 const { version: serverVersionData } = useVersion()
 const serverVersion = computed(() => serverVersionData.value?.version)
 

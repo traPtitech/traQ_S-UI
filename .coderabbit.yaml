@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://www.coderabbit.ai/integrations/schema.v2.json
+
+reviews:
+  path_filters:
+    # Re-enable the lockfile so transitive-only updates receive a review.
+    - '**/package-lock.json'
+
+  path_instructions:
+    - path: '{package.json,package-lock.json}'
+      instructions: |
+        Review npm packages added or updated by this PR, including transitive
+        dependencies shipped in the production app or Service Worker.
+        Check the license and notice files for the exact published version.
+        For updates, compare those files with the previous published version.
+
+        Inspect prebuilt bundles for third-party code that needs attribution.
+        Flag omissions in the generated license reports or in
+        build/licenses/NOTICE.txt. Cite the npm archive or the corresponding
+        upstream LICENSE or NOTICE file for each finding. Identify the package
+        and version if its license or bundled code needs manual verification.

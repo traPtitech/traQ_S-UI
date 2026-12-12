@@ -1,4 +1,4 @@
-# traQ-S_UI - traP Internal Messenger Application
+# traQ_S-UI - traP Internal Messenger Application
 
 [![GitHub release](https://img.shields.io/github/release/traPtitech/traQ_S-UI.svg)](https://GitHub.com/traPtitech/traQ_S-UI/releases/)
 ![CI](https://github.com/traPtitech/traQ_S-UI/workflows/CI/badge.svg)
@@ -42,3 +42,9 @@ If you want to contribute to traQ (Frontend), please read the [contribution guid
 ## License
 
 Code licensed under [the MIT License](https://github.com/traPtitech/traQ_S-UI/blob/master/LICENSE).
+
+Production builds publish an OSS license page at `/assets/licenses/<version>/index.html`.
+The build collects license files from bundled dependencies. It also uses source maps and npm archives to append notices for dependencies embedded in prebuilt bundles to the published `NOTICE.txt`.
+
+Keep [supplemental notices](./build/licenses/NOTICE.txt) up to date for assets, copied source files, and packages whose npm distributions omit their license files.
+Run `npm run --silent gen-embedded-licenses` to preview the generated appendix.

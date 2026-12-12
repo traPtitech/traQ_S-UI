@@ -25,6 +25,7 @@ export default defineConfig({
   },
   define: {
     __VERSION__: JSON.stringify(packageJson.version),
+    __LICENSES_URL__: JSON.stringify(null),
     __DEV_SERVER__: JSON.stringify('')
   },
   plugins: [
