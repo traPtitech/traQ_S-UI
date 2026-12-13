@@ -1,8 +1,24 @@
 <template>
-  <a :class="$style.link" v-bind="linkAttributes">
-    <span>OSS ライセンス</span>
-    <AIcon name="open-in-new" mdi :size="14" aria-hidden="true" />
-  </a>
+  <span :class="$style.links">
+    <a :class="[$style.link, $style.label]" v-bind="linkAttributes">
+      OSS ライセンス
+    </a>
+    <a
+      :class="[$style.link, $style.iconLink]"
+      v-bind="linkAttributes"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="OSS ライセンスを新しいタブで開く"
+    >
+      <AIcon
+        :class="$style.icon"
+        name="open-in-new"
+        mdi
+        :size="14"
+        aria-hidden="true"
+      />
+    </a>
+  </span>
 </template>
 
 <script lang="ts" setup>
@@ -11,12 +27,7 @@ import { LICENSES_URL } from '/@/lib/define'
 import AIcon from './AIcon.vue'
 
 const linkAttributes = LICENSES_URL
-  ? {
-      href: LICENSES_URL,
-      target: '_blank',
-      rel: 'noopener noreferrer',
-      'aria-label': 'OSS ライセンス'
-    }
+  ? { href: LICENSES_URL }
   : {
       role: 'link',
       'aria-disabled': true
@@ -24,9 +35,15 @@ const linkAttributes = LICENSES_URL
 </script>
 
 <style lang="scss" module>
+.links {
+  @include size-body2;
+
+  display: inline-flex;
+  align-items: center;
+}
+
 .link {
   @include color-ui-primary;
-  @include size-body2;
 
   color: color-mix(
     in srgb,
@@ -34,21 +51,28 @@ const linkAttributes = LICENSES_URL
     $theme-ui-primary-default
   );
 
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 4px;
   min-height: 44px;
-  padding: 0 8px;
   border-radius: 4px;
-
-  span {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
 
   &:focus-visible {
     outline: 2px solid currentColor;
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
+}
+
+.label {
+  padding-inline: 8px 2px;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.iconLink {
+  padding-inline: 2px 8px;
+}
+
+.icon {
+  transform: translateY(2.5px);
 }
 </style>
