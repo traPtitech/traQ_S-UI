@@ -4,6 +4,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { getServerRequestUrl } from '/@/lib/apis'
 import { sessionStorageRedirectKey } from '/@/lib/dom/storage'
 
+import { groupManagerRoute } from './groups'
+import { redirectRoutes } from './redirects'
 import { settingsRoutes } from './settings'
 
 export enum RouteName {
@@ -18,7 +20,6 @@ export enum RouteName {
   Registration = 'registration',
   ResetPassword = 'reset-password',
   Consent = 'consent',
-  GroupManager = 'group-manager',
   Settings = 'settings',
   NotFound = 'not-found'
 }
@@ -44,7 +45,6 @@ export const isMessageScrollerRoute = (
 }
 
 const MainPage = () => import('/@/views/MainPage.vue')
-const GroupManagerPage = () => import('/@/views/GroupManagerPage.vue')
 const SettingsPage = () => import('/@/views/SettingsPage.vue')
 const ShareTargetPage = () => import('/@/views/ShareTargetPage.vue')
 const AuthPage = () => import('/@/views/AuthPage.vue')
@@ -81,11 +81,7 @@ const routes: RouteRecordRaw[] = [
     name: RouteName.ClipFolders,
     component: MainPage
   },
-  {
-    path: '/group-manager',
-    name: RouteName.GroupManager,
-    component: GroupManagerPage
-  },
+  groupManagerRoute,
   {
     path: '/settings/:setting?',
     name: RouteName.Settings,
@@ -115,6 +111,7 @@ const routes: RouteRecordRaw[] = [
     component: AuthPage,
     props: { type: 'consent' }
   },
+  ...redirectRoutes,
   {
     path: '/:catchAll(.*)',
     name: RouteName.NotFound,

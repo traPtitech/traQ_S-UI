@@ -663,36 +663,36 @@ test('ネイティブのタッチ入力で大きな検索結果の一覧をス�
     const x = box.x + 2,
       y = box.y + 70
 
-    const sampling = scroller.evaluate(sampleRows, { duration: 2200 })
-
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x, y }]
-    })
-
-    for (let i = 1; i <= 16; i++) {
+    const inputFinishedEvent = 'virtual-scroll-input-finished'
+    const sendTouchInput = async () => {
       await session.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: [{ x, y: y + i * 20 }]
+        type: 'touchStart',
+        touchPoints: [{ x, y }]
       })
 
-      await page.waitForTimeout(16)
+      for (let i = 1; i <= 16; i++) {
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y + i * 20 }]
+        })
+
+        await page.waitForTimeout(16)
+      }
+
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: []
+      })
+
+      await scroller.dispatchEvent(inputFinishedEvent)
     }
 
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: []
-    })
+    const [sample] = await Promise.all([
+      scroller.evaluate(sampleRows, { settleAfter: inputFinishedEvent }),
+      sendTouchInput()
+    ])
 
-    const sample = await sampling
     expectCovered(sample)
-
-    const tail = sample.frames
-      .filter(frame => frame.time > 1800)
-      .map(frame => frame.scrollTop)
-
-    expect(tail.length).toBeGreaterThan(1)
-    expect(Math.max(...tail) - Math.min(...tail)).toBeLessThanOrEqual(1)
     expect(sample.frames.at(-1)?.scrollTop).toBeLessThan(14000)
   } finally {
     await session.detach()

@@ -5,6 +5,8 @@ import { createPinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
 import { initializeMeta } from '/@/lib/apis'
+import { groupManagerRoute } from '/@/router/groups'
+import { redirectRoutes } from '/@/router/redirects'
 import '/@/styles/global.scss'
 
 await initializeMeta()
@@ -21,7 +23,14 @@ createApp(defineAsyncComponent(() => import('./App.vue')))
   .use(
     createRouter({
       history: createMemoryHistory(),
-      routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }]
+      routes: [
+        {
+          ...groupManagerRoute,
+          component: () => import('/@/components/GroupManager/GroupManager.vue')
+        },
+        ...redirectRoutes,
+        { path: '/:pathMatch(.*)*', component: { render: () => null } }
+      ]
     })
   )
   .use(boolAttr)
