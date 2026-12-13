@@ -76,8 +76,4 @@ const shouldShow = computed(
   grid-row: 3;
   align-self: start;
 }
-
-.container .licenses:focus-visible {
-  outline-offset: -2px;
-}
 </style>
