@@ -1,7 +1,7 @@
 <template>
   <div :class="$style.container">
     <div :class="$style.name">
-      <bdi :class="$style.nameText" dir="auto">{{ group.name }}</bdi>
+      <bdi :class="$style.nameText" dir="auto">{{ groupName }}</bdi>
       <UserGroupMemberCount
         :admin-count="group.admins.length"
         :member-count="group.members.length"
@@ -21,7 +21,7 @@
         icon-name="pencil-outline"
         icon-mdi
         title="編集"
-        :aria-label="`${group.name}を編集`"
+        :aria-label="`${groupName}を編集`"
         :class="$style.actionButton"
         @click="emit('clickEdit')"
       />
@@ -29,7 +29,7 @@
         icon-name="delete"
         icon-mdi
         title="削除"
-        :aria-label="`${group.name}を削除`"
+        :aria-label="`${groupName}を削除`"
         :disabled="isDeleting"
         :class="[$style.actionButton, $style.deleteButton]"
         @click="onClickDelete"
@@ -41,13 +41,17 @@
 <script lang="ts" setup>
 import type { UserGroup } from '@traptitech/traq'
 
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import IconButton from '/@/components/UI/IconButton.vue'
 import UserGroupMemberCount from '/@/components/UI/UserGroupMemberCount.vue'
 import UserIconEllipsisList from '/@/components/UI/UserIconEllipsisList.vue'
 import apis from '/@/lib/apis'
+import {
+  isolateBidiText,
+  makeInvisibleCharactersRemover
+} from '/@/lib/basic/string'
 import { useToastStore } from '/@/store/ui/toast'
 
 const props = defineProps<{
@@ -60,10 +64,19 @@ const emit = defineEmits<{
 
 const { addErrorToast } = useToastStore()
 const isDeleting = ref(false)
+const removeDirectionalCharacters = makeInvisibleCharactersRemover({
+  basic: false,
+  directional: true
+})
+const groupName = computed(
+  () => removeDirectionalCharacters(props.group.name) || props.group.id
+)
 
 const onClickDelete = async () => {
   if (isDeleting.value) return
-  if (!confirm(`本当にグループ「${props.group.name}」を削除しますか？`)) return
+
+  const isolatedName = isolateBidiText(groupName.value)
+  if (!confirm(`本当にグループ「${isolatedName}」を削除しますか？`)) return
 
   isDeleting.value = true
   try {
