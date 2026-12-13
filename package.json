@@ -10,6 +10,7 @@
     "dev": "vite",
     "format": "prettier --cache --write .",
     "gen-fonts": "node build/gen-mplus.js",
+    "gen-embedded-licenses": "tsx build/gen-embedded-licenses.ts",
     "gen-unicode_emojis": "tsx build/gen-unicode_emojis.ts",
     "generate-schema": "node scripts/generate-schema.js",
     "husky:prepare": "husky",

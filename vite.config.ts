@@ -9,6 +9,10 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import svgLoader from 'vite-svg-loader'
 
+import {
+  dependencyLicenses,
+  licenseDirectory
+} from './build/dependency-licenses.ts'
 import { DEV_SERVER_PROXY_HOST } from './dev.config'
 import packageJson from './package.json'
 import { getBackendOrigin } from './tests/e2e/config'
@@ -26,7 +30,7 @@ const localhostCerts =
       }
     : {}
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ command, mode }) => ({
   resolve: {
     alias: {
       '/@': path.resolve(__dirname, 'src')
@@ -109,6 +113,11 @@ export default defineConfig(({ mode }) => ({
   // /@/lib/define.tsを参照
   define: {
     __VERSION__: JSON.stringify(mode === 'test' ? 'test' : packageJson.version),
+    __LICENSES_URL__: JSON.stringify(
+      command === 'build'
+        ? `/${licenseDirectory(packageJson.version)}/index.html`
+        : null
+    ),
     __DEV_SERVER__: JSON.stringify(
       mode === 'development' ? DEV_SERVER_PROXY_HOST : ''
     )
@@ -117,6 +126,7 @@ export default defineConfig(({ mode }) => ({
     stringify: true
   },
   plugins: [
+    dependencyLicenses(packageJson.version, 'application'),
     VitePWA({
       strategies: 'injectManifest',
       manifest: webManifest,
@@ -125,8 +135,17 @@ export default defineConfig(({ mode }) => ({
       filename: 'sw.ts',
       includeAssets: ['fonts/*.woff2'],
       injectManifest: {
+        buildPlugins: {
+          vite: [dependencyLicenses(packageJson.version, 'service-worker')]
+        },
+        // ライセンス文書は同じバージョンの再ビルドでも更新される。
+        dontCacheBustURLsMatching: /^assets\/(?!licenses\/)/,
         globIgnores: ['**/node_modules/**/*', 'config.js'],
-        globPatterns: ['**/*.{js,css,html}' /* default */, '**/assets/**/*.svg']
+        globPatterns: [
+          '**/*.{js,css,html}' /* default */,
+          '**/assets/**/*.svg',
+          'assets/licenses/**/*.txt'
+        ]
       }
     }),
     VuePlugin(),
