@@ -8,7 +8,7 @@
     "build:may-with-font": "MAY_SKIP_FONT_GEN=1 npm run gen-fonts && npm run build",
     "build:with-font": "npm run gen-fonts && npm run build",
     "dev": "vite",
-    "dev:local": "vite",
+    "dev:local": "vite --config vite.local.config.ts",
     "format": "prettier --cache --write .",
     "gen-fonts": "node build/gen-mplus.js",
     "gen-embedded-licenses": "tsx build/gen-embedded-licenses.ts",
