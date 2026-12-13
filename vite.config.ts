@@ -13,7 +13,7 @@ import {
   dependencyLicenses,
   licenseDirectory
 } from './build/dependency-licenses.ts'
-import { DEV_SERVER_PROXY_HOST } from './dev.config'
+import { DEV_SERVER_PROXY_HOST, LOCAL_SERVER_PROXY_HOST } from './dev.config'
 import packageJson from './package.json'
 import { getBackendOrigin } from './tests/e2e/config'
 import webManifest from './webmanifest'
@@ -30,164 +30,176 @@ const localhostCerts =
       }
     : {}
 
-export default defineConfig(({ command, mode }) => ({
-  resolve: {
-    alias: {
-      '/@': path.resolve(__dirname, 'src')
-    }
-  },
-  server: {
-    port: 8080,
-    proxy: {
-      '/api/v3': {
-        target: DEV_SERVER_PROXY_HOST,
-        changeOrigin: true,
-        ws: true,
-        agent: keepAliveAgent
-      },
-      '/api/auth': {
-        target: DEV_SERVER_PROXY_HOST,
-        changeOrigin: true,
-        ws: true,
-        agent: keepAliveAgent
+export default defineConfig(({ command, mode }) => {
+  const useLocalBackend =
+    command === 'serve' &&
+    mode === 'development' &&
+    process.env.npm_lifecycle_event === 'dev:local'
+  const proxyTarget = useLocalBackend
+    ? LOCAL_SERVER_PROXY_HOST
+    : DEV_SERVER_PROXY_HOST
+  const proxyAgent =
+    new URL(proxyTarget).protocol === 'https:' ? keepAliveAgent : undefined
+
+  return {
+    resolve: {
+      alias: {
+        '/@': path.resolve(__dirname, 'src')
       }
     },
-    ...(mode === 'e2e' ? {} : localhostCerts)
-  },
-  preview: {
-    ...(mode === 'e2e'
-      ? {
-          proxy: {
-            '/api/v3': {
-              target: getBackendOrigin(),
-              changeOrigin: true,
-              ws: true
-            },
-            '/api/auth': {
-              target: getBackendOrigin(),
-              changeOrigin: true,
-              ws: true
-            }
-          }
-        }
-      : {})
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/katex')) return 'katex'
-          if (['@traptitech/traq/', 'axios'].some(t => id.includes(t))) {
-            return 'apis'
-          }
-          const hljsLangs = 'node_modules/highlight.js/lib/languages/'
-          const hljsLangIndex = id.indexOf(hljsLangs)
-          if (id.includes(hljsLangs)) {
-            // hljsは適当に三つに分割する
-            const firstLetter = id[hljsLangIndex + hljsLangs.length]
-            if (firstLetter < 'i') {
-              return 'hljs'
-            }
-            if (firstLetter < 'r') {
-              return 'hljs2'
-            }
-            return 'hljs3'
-          }
-        }
-      }
-    }
-  },
-  css: {
-    preprocessorOptions: {
-      scss: {
-        api: 'modern-compiler',
-        additionalData: `
-          @use "sass:math";
-          @use "/@/styles/common.scss" as *;
-        `,
-        charset: false
-      }
-    },
-    devSourcemap: true
-  },
-  // /@/lib/define.tsを参照
-  define: {
-    __VERSION__: JSON.stringify(mode === 'test' ? 'test' : packageJson.version),
-    __LICENSES_URL__: JSON.stringify(
-      command === 'build'
-        ? `/${licenseDirectory(packageJson.version)}/index.html`
-        : null
-    ),
-    __DEV_SERVER__: JSON.stringify(
-      mode === 'development' ? DEV_SERVER_PROXY_HOST : ''
-    )
-  },
-  json: {
-    stringify: true
-  },
-  plugins: [
-    dependencyLicenses(packageJson.version, 'application'),
-    VitePWA({
-      strategies: 'injectManifest',
-      manifest: webManifest,
-      injectRegister: null,
-      srcDir: 'src',
-      filename: 'sw.ts',
-      includeAssets: ['fonts/*.woff2'],
-      injectManifest: {
-        buildPlugins: {
-          vite: [dependencyLicenses(packageJson.version, 'service-worker')]
+    server: {
+      port: 8080,
+      proxy: {
+        '/api/v3': {
+          target: proxyTarget,
+          changeOrigin: true,
+          ws: true,
+          agent: proxyAgent
         },
-        // ライセンス文書は同じバージョンの再ビルドでも更新される。
-        dontCacheBustURLsMatching: /^assets\/(?!licenses\/)/,
-        globIgnores: ['**/node_modules/**/*', 'config.js'],
-        globPatterns: [
-          '**/*.{js,css,html}' /* default */,
-          '**/assets/**/*.svg',
-          'assets/licenses/**/*.txt'
-        ]
-      }
-    }),
-    VuePlugin(),
-    svgLoader({
-      defaultImport: 'component',
-      svgoConfig: {
-        plugins: [
-          {
-            name: 'preset-default',
-            params: {
-              overrides: {
-                removeViewBox: false,
-                convertColors: {
-                  currentColor: true
-                }
+        '/api/auth': {
+          target: proxyTarget,
+          changeOrigin: true,
+          ws: true,
+          agent: proxyAgent
+        }
+      },
+      ...(mode === 'e2e' ? {} : localhostCerts)
+    },
+    preview: {
+      ...(mode === 'e2e'
+        ? {
+            proxy: {
+              '/api/v3': {
+                target: getBackendOrigin(),
+                changeOrigin: true,
+                ws: true
+              },
+              '/api/auth': {
+                target: getBackendOrigin(),
+                changeOrigin: true,
+                ws: true
               }
             }
-          },
-          'removeDimensions'
-        ]
-      }
-    }),
-    brotli()
-  ],
-  test: {
-    env: {
-      TZ: 'UTC'
+          }
+        : {})
     },
-    include: ['tests/unit/**/*.spec.ts'],
-    globals: true,
-    setupFiles: [
-      'tests/unit/setup.ts',
-      'tests/unit/expectExtends.ts',
-      'fake-indexeddb/auto'
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/katex')) return 'katex'
+            if (['@traptitech/traq/', 'axios'].some(t => id.includes(t))) {
+              return 'apis'
+            }
+            const hljsLangs = 'node_modules/highlight.js/lib/languages/'
+            const hljsLangIndex = id.indexOf(hljsLangs)
+            if (id.includes(hljsLangs)) {
+              // hljsは適当に三つに分割する
+              const firstLetter = id[hljsLangIndex + hljsLangs.length]
+              if (firstLetter < 'i') {
+                return 'hljs'
+              }
+              if (firstLetter < 'r') {
+                return 'hljs2'
+              }
+              return 'hljs3'
+            }
+          }
+        }
+      }
+    },
+    css: {
+      preprocessorOptions: {
+        scss: {
+          api: 'modern-compiler',
+          additionalData: `
+            @use "sass:math";
+            @use "/@/styles/common.scss" as *;
+          `,
+          charset: false
+        }
+      },
+      devSourcemap: true
+    },
+    // /@/lib/define.tsを参照
+    define: {
+      __VERSION__: JSON.stringify(
+        mode === 'test' ? 'test' : packageJson.version
+      ),
+      __LICENSES_URL__: JSON.stringify(
+        command === 'build'
+          ? `/${licenseDirectory(packageJson.version)}/index.html`
+          : null
+      ),
+      __DEV_SERVER__: JSON.stringify(mode === 'development' ? proxyTarget : '')
+    },
+    json: {
+      stringify: true
+    },
+    plugins: [
+      dependencyLicenses(packageJson.version, 'application'),
+      VitePWA({
+        strategies: 'injectManifest',
+        manifest: webManifest,
+        injectRegister: null,
+        srcDir: 'src',
+        filename: 'sw.ts',
+        includeAssets: ['fonts/*.woff2'],
+        injectManifest: {
+          buildPlugins: {
+            vite: [dependencyLicenses(packageJson.version, 'service-worker')]
+          },
+          // ライセンス文書は同じバージョンの再ビルドでも更新される。
+          dontCacheBustURLsMatching: /^assets\/(?!licenses\/)/,
+          globIgnores: ['**/node_modules/**/*', 'config.js'],
+          globPatterns: [
+            '**/*.{js,css,html}' /* default */,
+            '**/assets/**/*.svg',
+            'assets/licenses/**/*.txt'
+          ]
+        }
+      }),
+      VuePlugin(),
+      svgLoader({
+        defaultImport: 'component',
+        svgoConfig: {
+          plugins: [
+            {
+              name: 'preset-default',
+              params: {
+                overrides: {
+                  removeViewBox: false,
+                  convertColors: {
+                    currentColor: true
+                  }
+                }
+              }
+            },
+            'removeDimensions'
+          ]
+        }
+      }),
+      brotli()
     ],
-    environment: 'jsdom',
-    reporters:
-      process.env.GITHUB_ACTIONS === 'true'
-        ? ['default', 'github-actions']
-        : 'default',
-    coverage: {
-      reporter: ['text', 'lcov']
+    test: {
+      env: {
+        TZ: 'UTC'
+      },
+      include: ['tests/unit/**/*.spec.ts'],
+      globals: true,
+      setupFiles: [
+        'tests/unit/setup.ts',
+        'tests/unit/expectExtends.ts',
+        'fake-indexeddb/auto'
+      ],
+      environment: 'jsdom',
+      reporters:
+        process.env.GITHUB_ACTIONS === 'true'
+          ? ['default', 'github-actions']
+          : 'default',
+      coverage: {
+        reporter: ['text', 'lcov']
+      }
     }
   }
-}))
+})
