@@ -51,13 +51,16 @@ import {
   INVALID_GROUP_NAME_ERROR_MESSAGE,
   isValidGroupName
 } from '/@/lib/validate'
+import { groupEditRouteName } from '/@/router/groups'
 import { useMeStore } from '/@/store/domain/me'
+import { useGroupsStore } from '/@/store/entities/groups'
 import { useModalStore } from '/@/store/ui/modal'
 import { useToastStore } from '/@/store/ui/toast'
 
 import ModalFrame from '../Common/ModalFrame.vue'
 
 const { myId } = useMeStore()
+const { setUserGroup } = useGroupsStore()
 const { addErrorToast } = useToastStore()
 const { popModal } = useModalStore()
 
@@ -85,12 +88,16 @@ const create = async () => {
       description: desc.value,
       type: type.value
     })
+    setUserGroup(group)
+
     if (addMember.value) {
       await apis.addUserGroupMember(group.id, { id: myIdV, role: '' })
     }
+
     await popModal()
     void router.replace({
-      hash: `#${group.id}`
+      name: groupEditRouteName,
+      params: { groupId: group.id }
     })
   } catch (e) {
     if (e instanceof AxiosError && e.response?.status === 409) {

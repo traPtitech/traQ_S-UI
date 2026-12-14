@@ -16,11 +16,11 @@ describe('Markdown source positions', () => {
     '$x^2$ and !!secret!!\n\n```\nexample.com\n```'
   ])('preserves the message renderer output and embeddings for %s', text => {
     expect(markdownParser.parseWithSyntax(text).document.document).toEqual(
-      markdownParser.parse(text).document
+      markdownParser.parse(text).ast().document
     )
     expect(
       markdownParser.parseInlineWithSyntax(text).document.document
-    ).toEqual(markdownParser.parseInline(text).document)
+    ).toEqual(markdownParser.parseInline(text).ast().document)
   })
 
   it('retains stamp data alongside its original source position', () => {

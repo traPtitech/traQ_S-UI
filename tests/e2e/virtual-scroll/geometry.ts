@@ -2,6 +2,7 @@ interface SampleOptions {
   duration?: number
   scrollTo?: number
   scrollDuration?: number
+  settleAfter?: string
   animation?: {
     direction: 'expand' | 'collapse'
     toggleSelector: string
@@ -135,7 +136,33 @@ export const sampleRows = async (
 
   const duration = options.duration ?? 0
   const scrollDuration = options.scrollDuration ?? 0
+  const settleAfter = options.settleAfter
   let inputFinished = false
+  let inputEndedAt: number | undefined
+
+  const markInputEnd = () => {
+    inputEndedAt = performance.now() - startTime
+  }
+
+  const scrollHasSettled = (time: number) => {
+    if (inputEndedAt === undefined) return false
+
+    const stableWindowStart = frames.findLastIndex(
+      frame => frame.time <= time - 400
+    )
+    const firstFrame = frames[stableWindowStart]
+    if (!firstFrame || firstFrame.time < inputEndedAt) return false
+
+    const positions = frames
+      .slice(stableWindowStart)
+      .map(frame => frame.scrollTop)
+
+    return Math.max(...positions) - Math.min(...positions) <= 1
+  }
+
+  if (settleAfter) {
+    element.addEventListener(settleAfter, markInputEnd, { once: true })
+  }
 
   await new Promise<void>((resolve, reject) => {
     const schedule = () =>
@@ -151,6 +178,18 @@ export const sampleRows = async (
         sample.animation !== options.animation.direction
       ) {
         resolve()
+        return
+      }
+
+      if (settleAfter) {
+        if (scrollHasSettled(time)) {
+          resolve()
+        } else if (time >= 15_000) {
+          reject(new Error('Scroll position did not settle after input'))
+        } else {
+          schedule()
+        }
+
         return
       }
 
@@ -183,6 +222,8 @@ export const sampleRows = async (
     }
 
     schedule()
+  }).finally(() => {
+    if (settleAfter) element.removeEventListener(settleAfter, markInputEnd)
   })
 
   return { frames }

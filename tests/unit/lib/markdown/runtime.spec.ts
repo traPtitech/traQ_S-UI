@@ -1,10 +1,9 @@
-import { readFile } from 'node:fs/promises'
-
 import { vi } from 'vitest'
 
 import {
   detectMentionOfMe,
   embedInternalLinks,
+  endsWithEmbeddedLink,
   render,
   renderCondensed,
   unembedInternalLinks
@@ -12,15 +11,11 @@ import {
 
 const id = '00000000-0000-0000-0000-000000000001'
 
-vi.mock('/@/lib/markdown/runtime', async () => {
-  const sdk = await import('@traq-flavored-markdown/sdk')
-  const renderer = await import('@traq-flavored-markdown/sdk/renderer')
-  const adapters = await import('@traq-flavored-markdown/sdk/adapters')
-  const runtime = await sdk.createRuntime(
-    await readFile('node_modules/@traq-flavored-markdown/sdk/dist/parser.wasm')
-  )
+vi.mock('@traq-flavored-markdown/runtime-traq/browser', async () => {
+  const { createTestRuntime } = await import('./testRuntime')
+  const runtime = await createTestRuntime()
   afterAll(() => runtime.dispose())
-  return { ...sdk, ...renderer, ...adapters, loadRuntime: async () => runtime }
+  return { loadRuntime: async () => runtime }
 })
 vi.mock('/@/composables/useChannelPath', () => ({
   default: () => ({ channelIdToLink: () => '/channels/general' })
@@ -85,6 +80,7 @@ it('adapts resource cards for standard and condensed message views', async () =>
   const condensed = await renderCondensed(text)
   expect(standard.embeddings).toEqual([{ type: 'file', id }])
   expect(condensed.embeddings).toEqual(standard.embeddings)
+  await expect(endsWithEmbeddedLink(text)).resolves.toBe(true)
   expect(standard.renderedText).toContain('hello')
   expect(condensed.renderedText).toContain('hello')
 })
