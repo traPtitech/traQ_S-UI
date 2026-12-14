@@ -1,6 +1,6 @@
 {
   "name": "traq_s-ui",
-  "version": "3.34.11",
+  "version": "3.35.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,8 +8,10 @@
     "build:may-with-font": "MAY_SKIP_FONT_GEN=1 npm run gen-fonts && npm run build",
     "build:with-font": "npm run gen-fonts && npm run build",
     "dev": "vite",
+    "dev:local": "vite --config vite.local.config.ts",
     "format": "prettier --cache --write .",
     "gen-fonts": "node build/gen-mplus.js",
+    "gen-embedded-licenses": "tsx build/gen-embedded-licenses.ts",
     "gen-unicode_emojis": "tsx build/gen-unicode_emojis.ts",
     "generate-schema": "node scripts/generate-schema.js",
     "husky:prepare": "husky",
@@ -74,7 +76,7 @@
     "highlight.js": "11.12.0",
     "idb-keyval": "6.3.0",
     "katex": "0.19.1",
-    "livekit-client": "2.21.0",
+    "livekit-client": "2.26.2",
     "mitt": "3.0.1",
     "party-js": "2.2.0",
     "sortablejs": "1.15.7",

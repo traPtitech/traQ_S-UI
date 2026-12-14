@@ -50,13 +50,13 @@ const useChannelTreeVirtualizer = ({
   scrollElement,
   scrollMargin
 }: ChannelTreeVirtualizerOptions) => {
-  const scrollCorrectionHandlers = createScrollCorrectionHandlers()
+  const isVisible = useNavigationVisibility()
+  const scrollCorrectionHandlers = createScrollCorrectionHandlers(isVisible)
   const touchInteraction = useTouchScrollInteraction(
     scrollElement,
     TOUCH_SCROLL_SETTLE_DELAY_MS
   )
 
-  const isVisible = useNavigationVisibility()
   const useCachedMeasurements = ref(!isVisible.value)
   const { pause, resume } = useRafFn(
     () => {

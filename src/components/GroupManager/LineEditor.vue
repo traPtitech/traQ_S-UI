@@ -10,41 +10,55 @@
     </div>
     <div v-if="isEditing" :class="$style.inputWrapper">
       <FormInput
-        :id="id"
         ref="inputRef"
         v-model="localValue"
+        :input-id="id"
         :class="$style.input"
         :max-length="maxLength"
         on-secondary
         :error-message="hasError ? '' : null"
         @input="emit('update:localValue', localValue)"
       />
-      <AIcon
-        name="check"
-        mdi
-        :class="$style.icon"
-        :size="20"
-        :data-has-error="$boolAttr(hasError)"
+      <button
+        type="button"
+        :class="$style.confirmButton"
+        :aria-label="`${label}の編集を確定`"
+        :disabled="hasError"
         @click="endEditing"
-      />
+      >
+        <AIcon name="check" mdi :size="20" aria-hidden="true" />
+      </button>
     </div>
-    <div v-else :class="$style.valueWrapper">
-      <div :class="$style.value" :data-is-empty="localValue === ''" dir="auto">
+    <button
+      v-else
+      ref="editButton"
+      type="button"
+      :class="$style.valueWrapper"
+      :aria-label="`${label}を編集`"
+      :aria-describedby="valueId"
+      @click="startEditing"
+    >
+      <span
+        :id="valueId"
+        :class="$style.value"
+        :data-is-empty="localValue === ''"
+        dir="auto"
+      >
         {{ localValue || `${label}が設定されていません` }}
-      </div>
+      </span>
       <AIcon
         name="pencil-outline"
         mdi
-        :class="$style.icon"
+        :class="$style.editIcon"
         :size="20"
-        @click="startEditing"
+        aria-hidden="true"
       />
-    </div>
+    </button>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
 import type { ComponentExposed } from 'vue-component-type-helpers'
 
 import AIcon from '/@/components/UI/AIcon.vue'
@@ -54,6 +68,7 @@ import useToggle from '/@/composables/utils/useToggle'
 
 const remoteValue = defineModel<string>({ required: true })
 const id = useId()
+const valueId = `${id}-value`
 
 const props = withDefaults(
   defineProps<{
@@ -73,6 +88,7 @@ const emit = defineEmits<{
 const hasError = computed(() => props.errorMessage !== null)
 
 const inputRef = ref<ComponentExposed<typeof FormInput> | null>(null)
+const editButton = useTemplateRef('editButton')
 
 const { localValue, isEditing } = useLocalInput(
   remoteValue,
@@ -92,9 +108,12 @@ const startEditing = async () => {
   }
 }
 
-const endEditing = () => {
+const endEditing = async () => {
   if (hasError.value) return
+
   close()
+  await nextTick()
+  editButton.value?.focus({ preventScroll: true })
 }
 </script>
 
@@ -111,15 +130,38 @@ const endEditing = () => {
 .errorMessage {
   color: $theme-accent-error-default;
 }
-.icon {
-  @include color-ui-primary-inactive;
-  margin-left: 4px;
+
+.valueWrapper,
+.confirmButton {
   cursor: pointer;
-  &:not([data-has-error]):hover {
+
+  &:focus-visible {
+    outline: 2px solid $theme-accent-focus-default;
+    outline-offset: -2px;
+  }
+}
+
+.confirmButton {
+  @include color-ui-primary-inactive;
+  display: flex;
+  flex-shrink: 0;
+  margin-inline-start: 4px;
+
+  &:not(:disabled):hover {
     @include color-ui-primary;
   }
-  &[data-has-error] {
+
+  &:disabled {
     cursor: not-allowed;
+  }
+}
+
+.editIcon {
+  @include color-ui-primary-inactive;
+  flex-shrink: 0;
+
+  .valueWrapper:hover & {
+    @include color-ui-primary;
   }
 }
 
@@ -135,6 +177,8 @@ const endEditing = () => {
 .valueWrapper {
   display: flex;
   align-items: center;
+  gap: 4px;
+  width: 100%;
 }
 .value {
   @include color-ui-primary;

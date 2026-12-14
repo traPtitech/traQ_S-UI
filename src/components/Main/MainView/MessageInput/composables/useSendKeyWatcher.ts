@@ -176,7 +176,11 @@ const useSendKeyWatcher = (
   }
 
   const onKeyUp = (event: KeyboardEvent) => {
-    if (!touchDeviceFlag && isModifierKey(event, modifierKey.value)) {
+    if (
+      !touchDeviceFlag &&
+      isModifierKey(event, modifierKey.value) &&
+      !withModifierKey(event, modifierKey.value)
+    ) {
       emit('modifierKeyUp')
     }
   }

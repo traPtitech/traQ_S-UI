@@ -1,17 +1,18 @@
 <template>
   <NavigationContentContainer subtitle="ユーザーグループ">
-    <router-link to="/group-manager">
+    <RouterLink :to="groupsPath">
       <button :class="$style.button">
         <AIcon name="group" :class="$style.icon" />
         グループ管理
       </button>
-    </router-link>
+    </RouterLink>
   </NavigationContentContainer>
 </template>
 
 <script lang="ts" setup>
 import NavigationContentContainer from '/@/components/Main/NavigationBar/NavigationContentContainer.vue'
 import AIcon from '/@/components/UI/AIcon.vue'
+import { groupsPath } from '/@/router/groups'
 </script>
 
 <style lang="scss" module>
