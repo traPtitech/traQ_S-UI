@@ -1,4 +1,4 @@
-import type { HtmlRendererOptions } from '@traq-flavored-markdown/sdk/renderer'
+import type { HtmlRendererOptions } from '@traq-flavored-markdown/profile-traq/renderer'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import { buildFilePath, embeddingOrigin } from '/@/lib/apis'

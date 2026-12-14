@@ -1,14 +1,9 @@
-import { readFile } from 'node:fs/promises'
-
 import { vi } from 'vitest'
 
-// The browser loader fetches an asset URL; Node tests load the same published
-// Wasm bytes without a server, while exercising the real runtime and parser.
-vi.mock('@traq-flavored-markdown/sdk/browser', async () => {
-  const sdk = await import('@traq-flavored-markdown/sdk')
-  const runtime = await sdk.createRuntime(
-    await readFile('node_modules/@traq-flavored-markdown/sdk/dist/parser.wasm')
-  )
+// Load the published Wasm from disk so tests can use the browser runtime without a server.
+vi.mock('@traq-flavored-markdown/runtime-traq/browser', async () => {
+  const { createTestRuntime } = await import('./lib/markdown/testRuntime')
+  const runtime = await createTestRuntime()
   afterAll(() => runtime.dispose())
-  return { ...sdk, loadRuntime: async () => runtime }
+  return { loadRuntime: async () => runtime }
 })

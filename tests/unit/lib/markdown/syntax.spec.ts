@@ -16,6 +16,6 @@ it.each([
   '```js\nconst x = 1\n```\r\n\r\nend'
 ])('matches the message syntax for %s', source => {
   expect(markdownParser.parseWithSyntax(source).document.document).toEqual(
-    markdownParser.parse(source).document
+    markdownParser.parse(source).ast().document
   )
 })

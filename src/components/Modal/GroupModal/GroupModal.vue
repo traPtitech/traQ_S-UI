@@ -45,6 +45,7 @@ import type { UserGroupMember } from '@traptitech/traq'
 import { computed } from 'vue'
 
 import UserGroupMemberCount from '/@/components/UI/UserGroupMemberCount.vue'
+import { constructGroupPath } from '/@/router/groups'
 import { useMeStore } from '/@/store/domain/me'
 import { useGroupsStore } from '/@/store/entities/groups'
 import { useUsersStore } from '/@/store/entities/users'
@@ -96,7 +97,7 @@ const isAdmin = computed(() => {
 const { openLinkAndClearModal } = useOpenLinkAndClearModal()
 
 const onGroupEdit = (event: MouseEvent) => {
-  openLinkAndClearModal(event, `/group-manager#${group.value?.id}`)
+  openLinkAndClearModal(event, constructGroupPath(props.id))
 }
 </script>
 
