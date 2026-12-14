@@ -1,13 +1,15 @@
-import type {
-  Extractor,
-  Parser,
-  ReferenceKind
-} from '@traq-flavored-markdown/sdk'
+import type { NodeVariant } from '@traq-flavored-markdown/profile-traq/nodes'
 import type {
   HtmlRendererOptions,
   MessageRenderer,
+  MessageViewRenderer,
   RenderedMessage
-} from '@traq-flavored-markdown/sdk/renderer'
+} from '@traq-flavored-markdown/profile-traq/renderer'
+import type {
+  Extractor,
+  ReferenceKind
+} from '@traq-flavored-markdown/runtime-traq/processing'
+import type { DocumentBuilder, Parser } from '@traq-flavored-markdown/sdk'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import { buildFilePath, embeddingOrigin } from '/@/lib/apis'
@@ -61,7 +63,7 @@ const presentation: HtmlRendererOptions = {
   }
 }
 
-let parser: Parser
+let parser: Parser<NodeVariant>
 let extractor: Extractor
 let renderer: MessageRenderer
 let loading: Promise<void> | undefined
@@ -100,12 +102,16 @@ const withFallback = async <T>(
 
 const loadMarkdown = () =>
   (loading ??= (async () => {
-    const { createMessageRenderer, loadRuntime, presets, withDefaultAdapters } =
-      await import('./runtime')
+    const {
+      createMessageRenderer,
+      loadMarkdownRuntime,
+      v1,
+      withDefaultAdapters
+    } = await import('./runtime')
 
-    const runtime = await loadRuntime()
+    const runtime = await loadMarkdownRuntime()
 
-    parser = runtime.createParser(presets.traq.v1)
+    parser = runtime.createParser(v1)
     extractor = runtime.createExtractor({
       origin: embeddingOrigin
     })
@@ -145,14 +151,22 @@ export const parse = async (text: string) => {
   return parser.parse(text)
 }
 
+const renderView = (
+  document: DocumentBuilder<NodeVariant>,
+  view: MessageViewRenderer
+) => {
+  const rendered = view.render(document)
+  return toRenderResult(document.collect().get(rendered))
+}
+
 export const render = (text: string) =>
   withFallback(fallbackRender(text), async () => {
     const document = await parse(text)
-    return toRenderResult(renderer.standard.render(document))
+    return renderView(document, renderer.standard)
   })
 
 const renderCondensedNow = (text: string) =>
-  toRenderResult(renderer.condensed.render(parser.parse(text)))
+  renderView(parser.parse(text), renderer.condensed)
 
 export const renderCondensedIfReady = (text: string) => {
   if (!isReady) return
@@ -180,13 +194,20 @@ export const endsWithEmbeddedLink = (text: string) =>
 
     const { endsWithResourceCard } = await import('./runtime')
 
-    return endsWithResourceCard(parser.parse(text), embeddingOrigin)
+    const document = parser.parse(text)
+    const endsWithCard = document.project(ast =>
+      endsWithResourceCard(ast, embeddingOrigin)
+    )
+
+    return document.collect().get(endsWithCard)
   })
 
 const extractMarkdown = async (text: string) => {
   await loadMarkdown()
 
-  return extractor.extract(parser.parse(text))
+  const document = parser.parse(text)
+  const extraction = extractor.extract(document)
+  return document.collect().get(extraction)
 }
 
 export const embedInternalLinks = (

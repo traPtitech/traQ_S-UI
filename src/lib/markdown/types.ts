@@ -1,4 +1,4 @@
-import type { ResourceCard } from '@traq-flavored-markdown/sdk/renderer'
+import type { ResourceCard } from '@traq-flavored-markdown/profile-traq/messages'
 
 export interface MarkdownRenderResult {
   rawText: string

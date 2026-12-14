@@ -1,14 +1,16 @@
-import { readFile } from 'node:fs/promises'
+import { v1 } from '@traq-flavored-markdown/profile-traq'
+import { createHtmlRenderer } from '@traq-flavored-markdown/profile-traq/renderer'
 
-import { createRuntime, presets } from '@traq-flavored-markdown/sdk'
-import { createHtmlRenderer } from '@traq-flavored-markdown/sdk/renderer'
+import {
+  createMessageRenderer,
+  withDefaultAdapters
+} from '/@/lib/markdown/runtime'
 
-import { createMessageRenderer, withDefaultAdapters } from '/@/lib/markdown/runtime'
+import { createTestRuntime } from './testRuntime'
 
-const runtime = await createRuntime(
-  await readFile('node_modules/@traq-flavored-markdown/sdk/dist/parser.wasm')
-)
-const parser = runtime.createParser(presets.traq.v1)
+const runtime = await createTestRuntime()
+const parser = runtime.createParser(v1)
+const parse = (text: string) => parser.parse(text).ast()
 const renderer = createHtmlRenderer(withDefaultAdapters())
 afterAll(() => runtime.dispose())
 
@@ -20,7 +22,7 @@ describe('Markdown math', () => {
 $$`
   ])('renders %s with the KaTeX stylesheet classes', text => {
     const container = document.createElement('div')
-    container.innerHTML = renderer.render(parser.parse(text))
+    container.innerHTML = renderer.render(parse(text))
 
     expect(container.querySelector('.katex .katex-base .mfrac')).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()
@@ -37,7 +39,7 @@ $$`,
     [String.raw`$\pu{123 kJ//mol}$`, '.katex .mfrac']
   ])('renders %s with mhchem', (text, selector) => {
     const container = document.createElement('div')
-    container.innerHTML = renderer.render(parser.parse(text))
+    container.innerHTML = renderer.render(parse(text))
 
     expect(container.querySelector(selector)).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()
@@ -49,9 +51,7 @@ $$`,
       origin: 'https://example.com'
     })
     const container = document.createElement('div')
-    container.innerHTML = condensed.render(
-      parser.parse(String.raw`$\ce{H2O}$`)
-    ).html
+    container.innerHTML = condensed.render(parse(String.raw`$\ce{H2O}$`)).html
 
     expect(container.querySelector('.katex .msupsub')).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()
@@ -60,7 +60,7 @@ $$`,
   it('does not enable trusted HTML commands', () => {
     const container = document.createElement('div')
     container.innerHTML = renderer.render(
-      parser.parse(String.raw`$\href{https://example.com}{link}$`)
+      parse(String.raw`$\href{https://example.com}{link}$`)
     )
 
     expect(container.querySelector('a')).toBeNull()

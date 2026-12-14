@@ -1,15 +1,13 @@
-import { readFile } from 'node:fs/promises'
-
-import { createRuntime, presets } from '@traq-flavored-markdown/sdk'
+import { v1 } from '@traq-flavored-markdown/profile-traq'
 
 import { format } from '/@/lib/tts/format'
 
+import { createTestRuntime } from '../markdown/testRuntime'
+
 const embeddingOrigin = 'https://example.com'
-const runtime = await createRuntime(
-  await readFile('node_modules/@traq-flavored-markdown/sdk/dist/parser.wasm')
-)
-const parser = runtime.createParser(presets.traq.v1)
-const parse = (text: string) => parser.parse(text)
+const runtime = await createTestRuntime()
+const parser = runtime.createParser(v1)
+const parse = (text: string) => parser.parse(text).ast()
 afterAll(() => runtime.dispose())
 describe('tts format', () => {
   it('can format', () => {
