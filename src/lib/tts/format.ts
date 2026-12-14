@@ -1,5 +1,9 @@
-import type { ParsedDocument, ReadonlyNode } from '@traq-flavored-markdown/sdk'
-import { names } from '@traq-flavored-markdown/sdk/nodes'
+import {
+  type NodeVariant,
+  type ReadonlyNode,
+  names
+} from '@traq-flavored-markdown/profile-traq/nodes'
+import type { ParsedDocument } from '@traq-flavored-markdown/sdk'
 
 export const formatUrl = (text: string, embeddingOrigin: string) => {
   try {
@@ -25,7 +29,10 @@ export const formatUrl = (text: string, embeddingOrigin: string) => {
   }
 }
 
-export const format = (document: ParsedDocument, embeddingOrigin: string) => {
+export const format = (
+  document: ParsedDocument<NodeVariant>,
+  embeddingOrigin: string
+) => {
   const render = (node: ReadonlyNode): string => {
     switch (node.kind) {
       case names.Text:

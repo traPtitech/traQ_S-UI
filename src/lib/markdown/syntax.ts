@@ -1,4 +1,6 @@
-import { loadRuntime, presets } from '@traq-flavored-markdown/sdk/browser'
+import { v1 } from '@traq-flavored-markdown/profile-traq'
+import { schema } from '@traq-flavored-markdown/profile-traq/nodes'
+import { loadRuntime } from '@traq-flavored-markdown/runtime-traq/browser'
 
-const runtime = await loadRuntime()
-export const markdownParser = runtime.createParser(presets.traq.v1)
+const runtime = await loadRuntime(schema)
+export const markdownParser = runtime.createParser(v1)

@@ -1,4 +1,4 @@
-import { endsWithResourceCard } from '@traq-flavored-markdown/sdk'
+import { endsWithResourceLink } from '@traq-flavored-markdown/profile-traq/messages'
 import type { SourceAnalysis } from '@traq-flavored-markdown/sdk/editor'
 import type { ReferenceReplacement } from '@traq-flavored-markdown/vue-editor'
 
@@ -72,7 +72,7 @@ export const createMessageContentBuilder = (
   const trimmed = source.trimEnd()
   const endsWithEmbed =
     trimmed !== '' &&
-    endsWithResourceCard(markdownParser.parse(trimmed), embeddingOrigin)
+    endsWithResourceLink(markdownParser.parse(trimmed).ast(), embeddingOrigin)
   const text = endsWithEmbed ? trimmed : source
   const delimiter = trimmed === '' || endsWithEmbed ? '\n' : '\n\n'
 

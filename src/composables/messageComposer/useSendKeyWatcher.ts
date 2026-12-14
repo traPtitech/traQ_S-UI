@@ -144,7 +144,8 @@ const useSendKeyWatcher = (
   const onKeyUp = (event: KeyboardEvent) => {
     if (
       !usesMobileSubmissionPolicy &&
-      isModifierKey(event, modifierKey.value)
+      isModifierKey(event, modifierKey.value) &&
+      !withModifierKey(event, modifierKey.value)
     ) {
       emit('modifierKeyUp')
     }
