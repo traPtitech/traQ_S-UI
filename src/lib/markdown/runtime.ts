@@ -6,11 +6,13 @@ import { loadRuntime } from '@traq-flavored-markdown/runtime-traq/browser'
 import 'katex/contrib/mhchem'
 
 export { v1 } from '@traq-flavored-markdown/profile-traq'
-export { endsWithResourceCard } from '@traq-flavored-markdown/profile-traq/messages'
+export { endsWithResourceLink } from '@traq-flavored-markdown/profile-traq/messages'
 export { createMessageRenderer } from '@traq-flavored-markdown/profile-traq/renderer'
 export {
   embedReferences,
-  mentionsUser
+  mentionsUser,
+  planReferenceEmbedding,
+  unembedReferences
 } from '@traq-flavored-markdown/runtime-traq/processing'
 
 export const loadMarkdownRuntime = () => loadRuntime(schema)

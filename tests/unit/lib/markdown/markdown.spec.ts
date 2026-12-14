@@ -29,11 +29,14 @@ vi.mock('/@/lib/markdown/runtime', () => ({
     createExtractor: () => ({ extract: vi.fn() })
   }),
   v1: {},
-  endsWithResourceCard: vi.fn(),
+  endsWithResourceLink: vi.fn(),
+  planReferenceEmbedding: vi.fn(),
+  unembedReferences: vi.fn(),
   withDefaultAdapters: (options: unknown) => options,
   createMessageRenderer: () => ({
-    standard: { render: vi.fn() },
-    condensed: { render: vi.fn() }
+    renderStandard: vi.fn(),
+    renderCondensed: vi.fn(),
+    extractResourceLinks: vi.fn()
   })
 }))
 

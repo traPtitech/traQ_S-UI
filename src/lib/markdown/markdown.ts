@@ -1,15 +1,13 @@
 import type { NodeVariant } from '@traq-flavored-markdown/profile-traq/nodes'
 import type {
   HtmlRendererOptions,
-  MessageRenderer,
-  MessageViewRenderer,
-  RenderedMessage
+  MessageRenderer
 } from '@traq-flavored-markdown/profile-traq/renderer'
 import type {
   Extractor,
   ReferenceKind
 } from '@traq-flavored-markdown/runtime-traq/processing'
-import type { DocumentBuilder, Parser } from '@traq-flavored-markdown/sdk'
+import type { Parser } from '@traq-flavored-markdown/sdk'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import { buildFilePath, embeddingOrigin } from '/@/lib/apis'
@@ -69,15 +67,6 @@ let renderer: MessageRenderer
 let loading: Promise<void> | undefined
 let initialization: Promise<void> | undefined
 let isReady = false
-
-const toRenderResult = (result: RenderedMessage): MarkdownRenderResult => ({
-  rawText: result.rawText,
-  embeddings: result.cards,
-  renderedText: result.html.replace(
-    /<(p|h[1-6]|li|th|td)(?=[\s>])/g,
-    '<$1 dir="auto"'
-  )
-})
 
 const fallbackRender = (text: string): MarkdownRenderResult => ({
   rawText: text,
@@ -151,28 +140,38 @@ export const parse = async (text: string) => {
   return parser.parse(text)
 }
 
-const renderView = (
-  document: DocumentBuilder<NodeVariant>,
-  view: MessageViewRenderer
-) => {
-  const rendered = view.render(document)
-  return toRenderResult(document.collect().get(rendered))
+type MessageView = 'renderStandard' | 'renderCondensed'
+
+const renderView = (text: string, view: MessageView): MarkdownRenderResult => {
+  const document = parser.parse(text)
+  const html = renderer[view](document)
+  const resourceLinks = renderer.extractResourceLinks(document)
+  const result = document.collect()
+
+  return {
+    rawText: text,
+    renderedText: result
+      .get(html)
+      .replace(/<(p|h[1-6]|li|th|td)(?=[\s>])/g, '<$1 dir="auto"'),
+    embeddings: [...result.get(resourceLinks)]
+  }
 }
 
-export const render = (text: string) =>
+const renderWithFallback = (text: string, view: MessageView) =>
   withFallback(fallbackRender(text), async () => {
-    const document = await parse(text)
-    return renderView(document, renderer.standard)
+    await waitForMarkdownReady()
+
+    return renderView(text, view)
   })
 
-const renderCondensedNow = (text: string) =>
-  renderView(parser.parse(text), renderer.condensed)
+export const render = (text: string) =>
+  renderWithFallback(text, 'renderStandard')
 
 export const renderCondensedIfReady = (text: string) => {
   if (!isReady) return
 
   try {
-    return renderCondensedNow(text)
+    return renderView(text, 'renderCondensed')
   } catch {
     // Let the asynchronous path handle rendering errors and return a fallback.
     return undefined
@@ -180,11 +179,7 @@ export const renderCondensedIfReady = (text: string) => {
 }
 
 export const renderCondensed = (text: string) =>
-  withFallback(fallbackRender(text), async () => {
-    await waitForMarkdownReady()
-
-    return renderCondensedNow(text)
-  })
+  renderWithFallback(text, 'renderCondensed')
 
 export const renderInline = renderCondensed
 
@@ -192,14 +187,14 @@ export const endsWithEmbeddedLink = (text: string) =>
   withFallback(false, async () => {
     await waitForMarkdownReady()
 
-    const { endsWithResourceCard } = await import('./runtime')
+    const { endsWithResourceLink } = await import('./runtime')
 
     const document = parser.parse(text)
-    const endsWithCard = document.project(ast =>
-      endsWithResourceCard(ast, embeddingOrigin)
+    const endsWithLink = document.project(ast =>
+      endsWithResourceLink(ast, embeddingOrigin)
     )
 
-    return document.collect().get(endsWithCard)
+    return document.collect().get(endsWithLink)
   })
 
 const extractMarkdown = async (text: string) => {
@@ -215,17 +210,24 @@ export const embedInternalLinks = (
   resolve: (kind: ReferenceKind, name: string) => string | undefined
 ) =>
   withFallback(text, async () => {
-    const result = await extractMarkdown(text)
-    const { embedReferences } = await import('./runtime')
+    await loadMarkdown()
 
-    return embedReferences(text, result.referenceEmbedding, resolve)
+    const { embedReferences, planReferenceEmbedding } =
+      await import('./runtime')
+    const document = parser.parse(text)
+    const plan = planReferenceEmbedding(document)
+
+    return embedReferences(text, document.collect().get(plan), resolve)
   })
 
 export const unembedInternalLinks = (text: string) =>
   withFallback(text, async () => {
-    const result = await extractMarkdown(text)
+    await loadMarkdown()
 
-    return result.referenceEmbedding.unembeddedText
+    const { unembedReferences } = await import('./runtime')
+    const document = parser.parse(text)
+    const restored = unembedReferences(document)
+    return document.collect().get(restored)
   })
 
 export const detectMentionOfMe = async (

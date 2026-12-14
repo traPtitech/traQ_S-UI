@@ -46,12 +46,12 @@ $$`,
   })
 
   it('renders chemistry in condensed previews', () => {
-    const { condensed } = createMessageRenderer({
+    const { renderCondensed } = createMessageRenderer({
       ...withDefaultAdapters(),
       origin: 'https://example.com'
     })
     const container = document.createElement('div')
-    container.innerHTML = condensed.render(parse(String.raw`$\ce{H2O}$`)).html
+    container.innerHTML = renderCondensed(parse(String.raw`$\ce{H2O}$`))
 
     expect(container.querySelector('.katex .msupsub')).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()
