@@ -2,7 +2,7 @@ import { ref } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
-import { isExternalUrl, isFile, isMessage } from '/@/lib/guard/embeddingOrUrl'
+import { isFile, isMessage, isOgpLink } from '/@/lib/guard/embeddingOrUrl'
 import { render } from '/@/lib/markdown/markdown'
 import type { EmbeddingOrUrl, ExternalUrl } from '/@/lib/markdown/types'
 import { useMessagesStore } from '/@/store/entities/messages'
@@ -60,7 +60,7 @@ const useMessagesViewPinia = defineStore('domain/messagesView', () => {
         }
       })
     const urlPromises = rendered.embeddings
-      .filter(isExternalUrl)
+      .filter(isOgpLink)
       .filter(isIncludedHost)
       .slice(0, 2) // OGPが得られるかにかかわらず2個に制限
       .map(async e => {
