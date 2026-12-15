@@ -1,5 +1,6 @@
 <template>
   <RouterLink
+    ref="card"
     :to="to"
     :class="$style.thread"
     :data-is-archived="$boolAttr(archived)"
@@ -13,19 +14,23 @@
         :is-noticeable="unread?.noticeable"
       />
     </div>
-    <div v-if="creatorName" :class="$style.creator">
-      作成者：<bdi>@{{ creatorName }}</bdi>
+    <div :class="$style.creator">
+      作成者：<bdi>@{{ creatorName ?? 'unknown' }}</bdi>
     </div>
     <div v-if="parentPreview" :class="$style.quote">
       <div :class="$style.author">
         <img
+          v-if="parentPreview.authorIconUrl"
           :class="$style.avatar"
           :src="parentPreview.authorIconUrl"
           width="24"
           height="24"
           alt=""
+          loading="lazy"
         />
-        <bdi :class="$style.authorName">@{{ parentPreview.authorName }}</bdi>
+        <bdi :class="$style.authorName">
+          @{{ parentPreview.authorName ?? 'unknown' }}
+        </bdi>
       </div>
       <RenderContent :content="parentPreview.content" line-clamp-content />
       <time
@@ -42,12 +47,16 @@
 <script setup lang="ts">
 import type { UnreadChannel } from '@traptitech/traq'
 
+import { type ComponentPublicInstance, useTemplateRef } from 'vue'
 import { type RouteLocationRaw, RouterLink } from 'vue-router'
 
 import RenderContent from '/@/components/UI/MessagePanel/RenderContent.vue'
 import UnreadBadge from '/@/components/UI/UnreadBadge.vue'
 import { useDateRepresentation } from '/@/composables/useDateRepresentation'
 import { getFullDayWithTimeString } from '/@/lib/basic/date'
+import type { MessageId } from '/@/types/entity-ids'
+
+import useThreadParentMessage from './useThreadParentMessage'
 
 const props = defineProps<{
   to: RouteLocationRaw
@@ -55,16 +64,13 @@ const props = defineProps<{
   archived: boolean
   creatorName?: string
   unread?: Pick<UnreadChannel, 'count' | 'noticeable'>
-  parentPreview?: {
-    authorName: string
-    authorIconUrl: string
-    content: string
-    createdAt: string
-  }
+  parentMessageId: MessageId
 }>()
 
+const card = useTemplateRef<ComponentPublicInstance>('card')
+const parentPreview = useThreadParentMessage(() => props.parentMessageId, card)
 const parentDate = useDateRepresentation(
-  () => props.parentPreview?.createdAt ?? ''
+  () => parentPreview.value?.createdAt ?? ''
 )
 </script>
 

@@ -9,31 +9,54 @@
         title="スレッドのタイトルを検索"
       />
       <IconToggleButton
-        v-model="showArchived"
+        v-model="showArchivedOnly"
         :class="$style.archiveToggle"
         icon-name="archive"
         icon-mdi
         title="アーカイブ済みのスレッドのみ表示"
       />
     </div>
-    <div>
+    <EmptyState v-if="threadListState.failed" role="alert">
+      <div>
+        {{
+          threadListState.threads
+            ? 'スレッド一覧を更新できませんでした'
+            : 'スレッド一覧を取得できませんでした'
+        }}
+        <button type="button" :class="$style.retry" @click="emit('retry')">
+          再試行
+        </button>
+      </div>
+    </EmptyState>
+    <EmptyState v-else-if="!threadListState.threads" role="status">
+      読み込み中…
+    </EmptyState>
+    <div v-if="threadListState.threads" :aria-busy="threadListState.loading">
       <h3 :class="$style.heading">
-        {{ showArchived ? 'アーカイブ済み' : 'アクティブ' }}
+        {{ showArchivedOnly ? 'アーカイブ済み' : 'アクティブ' }}
         ({{ filteredThreads.length }})
       </h3>
       <div v-if="filteredThreads.length" :class="$style.cards">
-        <ChannelThreadsSidebarThreadCard
-          v-for="{ id, card } in filteredThreads"
-          :key="id"
-          :to="constructChannelPath(`${channelPath}/${id}`)"
-          v-bind="card"
+        <ChannelThreadsSidebarCard
+          v-for="thread in filteredThreads"
+          :key="thread.id"
+          :to="constructChannelPath(`${channelPath}/${thread.id}`)"
+          :title="thread.name"
+          :archived="thread.archived"
+          :creator-name="
+            thread.creatorId ? usersMap.get(thread.creatorId)?.name : undefined
+          "
+          :unread="
+            thread.archived ? undefined : unreadChannelsMap.get(thread.id)
+          "
+          :parent-message-id="thread.parentMessageId"
         />
       </div>
       <EmptyState v-else>
         {{
           query.trim()
             ? '一致するスレッドがありません'
-            : showArchived
+            : showArchivedOnly
               ? 'アーカイブ済みのスレッドがありません'
               : 'アクティブなスレッドがありません'
         }}
@@ -50,53 +73,37 @@ import FilterInput from '/@/components/UI/FilterInput.vue'
 import IconToggleButton from '/@/components/UI/IconToggleButton.vue'
 import useChannelPath from '/@/composables/useChannelPath'
 import { constructChannelPath } from '/@/router'
+import { useSubscriptionStore } from '/@/store/domain/subscription'
+import type { ThreadListState } from '/@/store/domain/threadList'
+import { useUsersStore } from '/@/store/entities/users'
+import type { ChannelId } from '/@/types/entity-ids'
 
-import ChannelThreadsSidebarThreadCard from './ChannelThreadsSidebarThreadCard.vue'
-import { getMockThreadItems } from './mockThreads'
-
-const mockAuthorIconUrl = '/img/icons/android-chrome-192x192.png'
+import ChannelThreadsSidebarCard from './ChannelThreadsSidebarCard.vue'
 
 const props = defineProps<{
-  channelId: string
+  channelId: ChannelId
+  threadListState: ThreadListState
+}>()
+const emit = defineEmits<{
+  retry: []
 }>()
 
+const { usersMap } = useUsersStore()
+const { unreadChannelsMap } = useSubscriptionStore()
 const { channelIdToPathString } = useChannelPath()
 const channelPath = computed(
   () => channelIdToPathString(props.channelId) ?? props.channelId
 )
 
-const threads = getMockThreadItems()
-  .sort((a, b) =>
-    (b.latestMessage?.createdAt ?? '').localeCompare(
-      a.latestMessage?.createdAt ?? ''
-    )
-  )
-  .map(({ thread, creator, parentPreview, unread }) => ({
-    id: thread.id,
-    card: {
-      title: thread.name,
-      archived: thread.archived,
-      creatorName: creator?.name,
-      unread: thread.archived ? undefined : unread,
-      parentPreview: parentPreview
-        ? {
-            authorName: parentPreview.author.name,
-            authorIconUrl: mockAuthorIconUrl,
-            content: parentPreview.message.content,
-            createdAt: parentPreview.message.createdAt
-          }
-        : undefined
-    }
-  }))
-
 const query = ref('')
-const showArchived = ref(false)
+const showArchivedOnly = ref(false)
 const filteredThreads = computed(() => {
   const normalizedQuery = query.value.trim().toLowerCase()
-  return threads.filter(
-    ({ card }) =>
-      card.archived === showArchived.value &&
-      card.title.toLowerCase().includes(normalizedQuery)
+
+  return (props.threadListState.threads ?? []).filter(
+    thread =>
+      thread.archived === showArchivedOnly.value &&
+      thread.name.toLowerCase().includes(normalizedQuery)
   )
 })
 
@@ -104,7 +111,7 @@ watch(
   () => props.channelId,
   () => {
     query.value = ''
-    showArchived.value = false
+    showArchivedOnly.value = false
   }
 )
 </script>
@@ -146,5 +153,12 @@ watch(
   @include size-body2;
   margin: 0 0 8px;
   font-weight: bold;
+}
+
+.retry {
+  @include color-accent-primary;
+  display: block;
+  margin: 8px auto 0;
+  cursor: pointer;
 }
 </style>
