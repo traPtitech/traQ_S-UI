@@ -1,5 +1,7 @@
 import type { Ref } from 'vue'
-import { computed, reactive, watch } from 'vue'
+import { computed, onScopeDispose, reactive, watch } from 'vue'
+
+import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 
 import type { SwipeDetectorState } from './useSwipeDetector'
 
@@ -26,15 +28,15 @@ const useSwipeDrawer = (
   onInteractionStart?: (isAppearing: boolean) => void,
   animationDurationMs = 700
 ) => {
+  const animationFrame = createAnimationFrameController()
+  onScopeDispose(animationFrame.cancel)
+
   const state = reactive({
     /** 現在のメインビューの位置 */
     currentPosition: 0,
 
     /** スワイプ開始時のメインビューの位置 */
     startPosition: 0,
-
-    /** requestAnimationFrameのId */
-    requestId: -1,
 
     /** 引き出しはじめか */
     isInitial: true
@@ -58,30 +60,33 @@ const useSwipeDrawer = (
 
   /** 指定した位置まで`state.currentPosition`をアニメーションさせる */
   const animatePosition = (to: number) => {
+    animationFrame.cancel()
+
     const startTime = Date.now()
     const diffPerMs = (to - state.currentPosition) / animationDurationMs
-    const animationDirectonSign = diffPerMs / Math.abs(diffPerMs)
+    const animationDirection = Math.sign(diffPerMs)
+
     const animate = () => {
       const currentTime = Date.now()
       state.currentPosition += diffPerMs * (currentTime - startTime)
       state.startPosition = state.currentPosition
-      if (animationDirectonSign * (to - state.currentPosition) > 0) {
-        state.requestId = requestAnimationFrame(animate)
+
+      if (animationDirection * (to - state.currentPosition) > 0) {
+        animationFrame.request(animate)
       } else {
         state.currentPosition = to
         state.startPosition = to
-        cancelAnimationFrame(state.requestId)
-        state.requestId = -1
       }
     }
+
     animate()
   }
 
   /** 状態初期化 */
   const resetState = () => {
+    animationFrame.cancel()
     state.currentPosition = 0
     state.startPosition = 0
-    state.requestId = -1
     state.isInitial = true
   }
 
@@ -108,20 +113,21 @@ const useSwipeDrawer = (
       if (inactive?.value) {
         return
       }
+
       if (swipeDirection === supporsedDirection.value) {
         state.startPosition = state.currentPosition
+
         if (state.isInitial && onInteractionStart) {
           onInteractionStart(supporsedDirection.value === direction)
           state.isInitial = false
         }
       }
+
       if (
         swipeDirection === supporsedDirection.value &&
-        state.requestId !== -1
+        animationFrame.isActive
       ) {
-        // スワイプ開始時にanimationFrameをキャンセル
-        cancelAnimationFrame(state.requestId)
-        state.requestId = -1
+        animationFrame.cancel()
       } else if (
         normalize(swipeDetectorState.swipeSpeedX) < 0 ||
         state.currentPosition < hideThreshould

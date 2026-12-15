@@ -124,7 +124,7 @@ test('opens group links only when the user can manage the group', async ({
   )
 })
 
-test('opens the path of a newly created group before receiving updates', async ({
+test('opens a new group immediately and restores the list', async ({
   page
 }) => {
   const group = { ...createGroups()[0], id: 'new-group', name: 'CreatedGroup' }
@@ -144,17 +144,29 @@ test('opens the path of a newly created group before receiving updates', async (
     window.virtualScrollHarness.loadGroups({ managesAllGroups: false })
   )
 
+  const panel = page.getByTestId('panel')
+  const list = page.getByRole('region', { name: 'グループ一覧' })
+
+  const scrollOffset = await list.evaluate(element => {
+    element.scrollTop = 4000
+    return element.scrollTop
+  })
+  expect(scrollOffset).toBeGreaterThan(0)
+
   await page.getByRole('button', { name: '新規作成' }).click()
   await page
     .getByRole('textbox', { name: 'グループ名', exact: true })
     .fill(group.name)
   await page.getByRole('button', { name: '作成', exact: true }).click()
 
-  await expect(page.getByTestId('panel')).toHaveAttribute(
-    'data-route-path',
-    `/groups/${group.id}`
-  )
+  await expect(panel).toHaveAttribute('data-route-path', `/groups/${group.id}`)
   await expect(page.getByText(group.name, { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'グループ一覧に戻る' }).click()
+  await expect(panel).toHaveAttribute('data-route-path', '/groups')
+  await expect
+    .poll(() => list.evaluate(element => element.scrollTop))
+    .toBe(scrollOffset)
 })
 
 test('redirects the legacy group manager links', async ({ page }) => {
