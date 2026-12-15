@@ -5,7 +5,7 @@
     </template>
     <template #content>
       <div :class="$style.container">
-        <ChannelThreadsSidebarNotification />
+        <ChannelThreadsSidebarSubscription :channel-id="channelId" />
         <ChannelThreadsSidebarList v-bind="props" @retry="emit('retry')" />
       </div>
     </template>
@@ -19,7 +19,7 @@ import type { ThreadListState } from '/@/store/domain/threadList'
 import type { ChannelId } from '/@/types/entity-ids'
 
 import ChannelThreadsSidebarList from './ChannelThreadsSidebarList.vue'
-import ChannelThreadsSidebarNotification from './ChannelThreadsSidebarNotification.vue'
+import ChannelThreadsSidebarSubscription from './ChannelThreadsSidebarSubscription.vue'
 
 const props = defineProps<{
   channelId: ChannelId

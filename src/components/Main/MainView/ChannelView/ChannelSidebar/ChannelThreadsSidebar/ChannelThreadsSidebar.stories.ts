@@ -1,4 +1,7 @@
-import { UserPermission } from '@traptitech/traq'
+import {
+  ThreadSubscriptionDefaultLevel,
+  UserPermission
+} from '@traptitech/traq'
 
 import {
   getCurrentInstance,
@@ -114,10 +117,26 @@ const meta = {
         homeChannel: null,
         permissions: [UserPermission.EditChannelSubscription]
       }
-      const { unreadChannelsMap } = useSubscriptionStore()
-
+      const subscriptions = useSubscriptionStore()
+      const {
+        unreadChannelsMap,
+        threadSubscriptionDefaultMap,
+        threadSubscriptionDefaultLoadState
+      } = subscriptions
+      threadSubscriptionDefaultLoadState.value = 'ready'
+      subscriptions.saveThreadSubscriptionDefaultLevel = async (
+        channelId,
+        level
+      ) => {
+        if (level === ThreadSubscriptionDefaultLevel.inherit) {
+          threadSubscriptionDefaultMap.value.delete(channelId)
+        } else {
+          threadSubscriptionDefaultMap.value.set(channelId, level)
+        }
+      }
       onUnmounted(() => {
         channels.channelsMap.value.delete(channelId)
+        threadSubscriptionDefaultMap.value.delete(channelId)
       })
       for (const unread of mockThreadUnreadChannels) {
         unreadChannelsMap.value.set(unread.channelId, unread)

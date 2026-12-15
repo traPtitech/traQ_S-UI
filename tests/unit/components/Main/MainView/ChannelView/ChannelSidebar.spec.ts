@@ -113,7 +113,7 @@ const mountSidebar = () => {
     global: {
       plugins: [boolAttr, pinia],
       stubs: {
-        ChannelThreadsSidebarNotification: true,
+        ChannelThreadsSidebarSubscription: true,
         RenderContent: { props: ['content'], template: '<p>{{ content }}</p>' },
         RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         UserIconEllipsisList: true
