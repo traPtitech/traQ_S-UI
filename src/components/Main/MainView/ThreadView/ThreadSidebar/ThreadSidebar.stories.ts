@@ -18,7 +18,10 @@ import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useStampsStore } from '/@/store/entities/stamps'
-import { type ThreadChannel, useThreadsStore } from '/@/store/entities/threads'
+import {
+  type ThreadChannelDetail,
+  useThreadsStore
+} from '/@/store/entities/threads'
 import { useUsersStore } from '/@/store/entities/users'
 import { MainViewComponentState, useMainViewStore } from '/@/store/ui/mainView'
 
@@ -108,7 +111,7 @@ const meta = {
       onMounted(() => {
         isReady.value = true
       })
-      let thread: ThreadChannel = {
+      let thread: ThreadChannelDetail = {
         id: threadId,
         name: 'スレッドタイトル'.repeat(3),
         parentId,
