@@ -36,7 +36,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  useTemplateRef,
+  watch
+} from 'vue'
 import { useRouter } from 'vue-router'
 
 import FilterInput from '/@/components/UI/FilterInput.vue'
@@ -87,8 +93,7 @@ const emptyMessage = computed(() => {
 const searchInput = useTemplateRef('searchInput')
 const groupList = useTemplateRef('groupList')
 
-const openGroup = (groupId: UserGroupId, offset: number) => {
-  scrollOffset.value = offset
+const openGroup = (groupId: UserGroupId) => {
   void router.push({ name: groupEditRouteName, params: { groupId } })
 }
 
@@ -102,6 +107,10 @@ onMounted(() => {
 
   const focusTarget = groupList.value ?? searchInput.value
   focusTarget?.focus()
+})
+
+onBeforeUnmount(() => {
+  scrollOffset.value = groupList.value?.getScrollOffset() ?? 0
 })
 </script>
 
