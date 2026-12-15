@@ -1,12 +1,5 @@
 @use 'sass:meta';
-@use '@traq-flavored-markdown/profile-traq/styles/markdown';
-@use '@traq-flavored-markdown/plugin-traq/styles/base';
-@use '@traq-flavored-markdown/plugin-extensions/styles/base' as extensions;
-
-.markdown-inline-body {
-  --tfm-stamp-large-size: var(--tfm-stamp-normal-size, 24px);
-  --tfm-stamp-ex-large-size: var(--tfm-stamp-normal-size, 24px);
-}
+@use '@traq-flavored-markdown/profile-traq/index.css';
 
 .markdown-body,
 .markdown-inline-body {
@@ -15,27 +8,20 @@
   --tfm-h6-color: var(--markdown-h6-text);
   --tfm-quote-text-color: var(--markdown-quote-text);
   --tfm-quote-bar-color: var(--markdown-quote-bar);
-  --tfm-code-background-color: var(--markdown-code-background);
-  --tfm-code-file-name-background-color: var(
-    --markdown-code-file-name-background
-  );
-  --tfm-table-td-border-color: var(--markdown-table-td-border);
-  --tfm-table-tr-border-color: var(--markdown-table-tr-border);
-  --tfm-table-tr-background-color: var(--markdown-table-tr-background);
-  --tfm-table-tr-background-color2: var(--markdown-table-tr-background2);
-  --tfm-img-background-color: var(--markdown-img-background);
+  --tfm-code-bg: var(--markdown-code-background);
+  --tfm-code-filename-bg: var(--markdown-code-file-name-background);
+  --tfm-table-cell-border-color: var(--markdown-table-td-border);
+  --tfm-table-row-border-color: var(--markdown-table-tr-border);
+  --tfm-table-row-bg: var(--markdown-table-tr-background);
+  --tfm-table-row-alt-bg: var(--markdown-table-tr-background2);
   --tfm-mark-color: var(--markdown-mark-text);
-  --tfm-mark-background-color: var(--markdown-mark-background);
-  --tfm-spoiler-background-color: var(--markdown-spoiler-background);
-  --tfm-spoiler-shown-background-color: var(
-    --markdown-spoiler-shown-background
-  );
-  --tfm-link-text-color: var(--markdown-embed-link-text);
-  --tfm-link-background-color: var(--markdown-embed-link-background);
-  --tfm-link-highlight-text-color: var(--markdown-embed-link-highlight-text);
-  --tfm-link-highlight-background-color: var(
-    --markdown-embed-link-highlight-background
-  );
+  --tfm-mark-bg: var(--markdown-mark-background);
+  --tfm-spoiler-bg: var(--markdown-spoiler-background);
+  --tfm-spoiler-revealed-bg: var(--markdown-spoiler-shown-background);
+  --tfm-mention-color: var(--markdown-embed-link-text);
+  --tfm-mention-bg: var(--markdown-embed-link-background);
+  --tfm-mention-highlight-color: var(--markdown-embed-link-highlight-text);
+  --tfm-mention-highlight-bg: var(--markdown-embed-link-highlight-background);
 }
 
 html[data-code-highlight='light'] {
@@ -54,15 +40,4 @@ html[data-stamp-edge='true'] {
       drop-shadow(-0.1px 0.1px 0 rgb(255, 255, 255, 0.1))
       drop-shadow(-0.1px -0.1px 0 rgb(255, 255, 255, 0.1));
   }
-}
-
-.markdown-body .katex {
-  display: inline-flex;
-  max-width: 100%;
-  overflow: auto hidden;
-  padding: 2px;
-}
-
-.markdown-body a {
-  font-variant-ligatures: no-contextual;
 }
