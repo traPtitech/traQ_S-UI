@@ -13,6 +13,9 @@ import { useEventListener } from '@vueuse/core'
 import { unrefElement } from '/@/lib/dom/unrefElement'
 import { useModalStore } from '/@/store/ui/modal'
 
+const PRIMARY_BUTTON = 0
+const PRIMARY_BUTTON_MASK = 1 << PRIMARY_BUTTON
+
 /**
  * コメントや文字列のVNodeを取り除く
  */
@@ -78,6 +81,10 @@ export default defineComponent({
     }
 
     const onPointerDown = (e: PointerEvent) => {
+      // ページ外でボタンを離すとpointerupが届かないことがある
+      if (pointerDown?.pointerId === e.pointerId) resetPointerDown()
+
+      if (e.button !== PRIMARY_BUTTON) return
       if (!element.value) return
       if (props.unableWhileModalOpen && shouldShowModal.value) return
       if (isInside(e)) return
@@ -95,7 +102,7 @@ export default defineComponent({
       if (!pointerDown) return
       if (pointerDown.pointerId !== e.pointerId) return
 
-      if (e.buttons === 0) {
+      if ((e.buttons & PRIMARY_BUTTON_MASK) === 0) {
         resetPointerDown()
         return
       }
@@ -113,6 +120,11 @@ export default defineComponent({
     const onPointerUp = (e: PointerEvent) => {
       if (!pointerDown) return
       if (pointerDown.pointerId !== e.pointerId) return
+
+      if (e.button !== PRIMARY_BUTTON) {
+        resetPointerDown()
+        return
+      }
 
       emitClickOutside(e)
     }
