@@ -1,11 +1,11 @@
-import type { ResourceLink } from '@traq-flavored-markdown/profile-traq/messages'
+import type { MessageResourceLink } from '@traq-flavored-markdown/profile-traq/messages'
 
 export interface MarkdownRenderResult {
   rawText: string
   renderedText: string
-  embeddings: ResourceLink[]
+  embeddings: EmbeddingOrUrl[]
 }
-export type EmbeddingOrUrl = ResourceLink
-export type EmbeddingFile = ResourceLink & { type: 'file' }
-export type EmbeddingMessage = ResourceLink & { type: 'message' }
-export type ExternalUrl = ResourceLink & { type: 'url' }
+export type EmbeddingOrUrl = MessageResourceLink
+export type EmbeddingFile = MessageResourceLink & { type: 'file' }
+export type EmbeddingMessage = MessageResourceLink & { type: 'message' }
+export type ExternalUrl = Extract<MessageResourceLink, { type: 'url' }>
