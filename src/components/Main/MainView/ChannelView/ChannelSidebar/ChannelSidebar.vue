@@ -17,7 +17,12 @@
           :active-viewing-users="activeViewingUsers"
           :inactive-viewing-users="inactiveViewingUsers"
         />
-        <ChannelThreadsSidebar v-else :channel-id="channelId" />
+        <ChannelThreadsSidebar
+          v-else
+          :channel-id="channelId"
+          :thread-list-state="threadListState"
+          @retry="refresh"
+        />
       </div>
     </template>
     <template #opener>
@@ -44,8 +49,9 @@ import ChannelInformationSidebar from './ChannelInformationSidebar/ChannelInform
 import ChannelSidebarControls from './ChannelSidebarControls.vue'
 import ChannelSidebarHidden from './ChannelSidebarHidden.vue'
 import ChannelThreadsSidebar from './ChannelThreadsSidebar/ChannelThreadsSidebar.vue'
+import useChannelThreadsSidebar from './ChannelThreadsSidebar/useChannelThreadsSidebar'
 
-defineProps<{
+const props = defineProps<{
   channelId: ChannelId
   isSidebarOpenerReady: boolean
   pinnedMessages: Pin[]
@@ -55,7 +61,12 @@ defineProps<{
 
 const sidebarMode = ref<'information' | 'threads'>('information')
 const isViewersDetailOpen = ref(false)
-const { openSidebar, closeSidebar } = useSidebar()
+const { openSidebar, closeSidebar, shouldShowSidebar } = useSidebar()
+
+const { threadListState, refresh } = useChannelThreadsSidebar(
+  () => props.channelId,
+  () => shouldShowSidebar.value && sidebarMode.value === 'threads'
+)
 
 const openInformationViewers = () => {
   sidebarMode.value = 'information'

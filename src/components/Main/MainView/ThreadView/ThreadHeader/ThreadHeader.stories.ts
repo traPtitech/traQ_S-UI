@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { setup } from '@storybook/vue3-vite'
 
 import { useChannelsStore } from '/@/store/entities/channels'
-import type { ThreadChannel } from '/@/store/entities/threads'
+import type { ThreadChannelDetail } from '/@/store/entities/threads'
 import { useThreadsStore } from '/@/store/entities/threads'
 
 import ThreadHeader from './ThreadHeader.vue'
@@ -51,7 +51,7 @@ const channels = [
   }
 ]
 
-const thread: ThreadChannel = {
+const thread: ThreadChannelDetail = {
   id: 'thread-header-thread',
   name: 'スレッドヘッダーのデザイン',
   parentId: 'thread-header-channel',
@@ -61,7 +61,7 @@ const thread: ThreadChannel = {
   archived: false,
   force: false
 }
-const threads: ThreadChannel[] = [
+const threads: ThreadChannelDetail[] = [
   thread,
   { ...thread, id: 'thread-header-top-level', parentId: 'thread-header-root' },
   {

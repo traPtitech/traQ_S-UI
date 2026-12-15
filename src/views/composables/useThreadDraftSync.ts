@@ -1,7 +1,7 @@
 import { onScopeDispose, watchEffect } from 'vue'
 
 import { useMessagesStore } from '/@/store/entities/messages'
-import type { ThreadChannel } from '/@/store/entities/threads'
+import type { ThreadChannelDetail } from '/@/store/entities/threads'
 import { useThreadsStore } from '/@/store/entities/threads'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import { useMessageInputStateStore } from '/@/store/ui/messageInputStateStore'
@@ -18,7 +18,7 @@ const useThreadDraftSync = () => {
   const { threadDrafts, restoringPromise, moveThreadDraft } =
     useMessageInputStateStore()
 
-  const matchesDraft = ({ parentId, parentMessageId }: ThreadChannel) =>
+  const matchesDraft = ({ parentId, parentMessageId }: ThreadChannelDetail) =>
     threadDrafts.value.get(parentMessageId)?.parentChannelId === parentId
 
   watchEffect(() => {
