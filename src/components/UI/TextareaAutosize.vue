@@ -26,6 +26,7 @@ import autosize from 'autosize'
 
 import useBoxSize from '/@/composables/dom/useBoxSize'
 import useOnInput from '/@/composables/useOnInput'
+import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 
 const modelValue = defineModel<string>({
   required: true
@@ -52,6 +53,7 @@ const onInput = useOnInput(modelValue)
 
 const textareaEle = ref<HTMLTextAreaElement | null>(null)
 const { width } = useBoxSize(textareaEle)
+const widthUpdateFrame = createAnimationFrameController()
 
 const focus = () => {
   textareaEle.value?.focus()
@@ -75,12 +77,15 @@ onMounted(() => {
 })
 
 watch(modelValue, autosizeUpdateTextarea)
+
 watch(width, () => {
   // ResizeObserver の通知中に高さを変更すると、同じ要素の再計測が発生する。
-  requestAnimationFrame(autosizeUpdateTextarea)
+  widthUpdateFrame.request(autosizeUpdateTextarea)
 })
 
 onBeforeUnmount(() => {
+  widthUpdateFrame.cancel()
+
   if (textareaEle.value) {
     autosize.destroy(textareaEle.value)
   }
