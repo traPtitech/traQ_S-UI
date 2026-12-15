@@ -16,7 +16,10 @@
         :aria-posinset="item.index + 1"
         :aria-setsize="groups.length"
       >
-        <GroupListGroupView :group="group" @click-edit="select(group.id)" />
+        <GroupListGroupView
+          :group="group"
+          @click-edit="emit('select', group.id)"
+        />
       </li>
     </ul>
   </div>
@@ -44,7 +47,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'select', id: UserGroupId, scrollOffset: number): void
+  (e: 'select', id: UserGroupId): void
 }>()
 
 const { isMobile } = useResponsive()
@@ -78,9 +81,7 @@ const listStyle = computed(() => ({
   }px`
 }))
 
-const select = (id: UserGroupId) => {
-  emit('select', id, scrollElement.value?.scrollTop ?? 0)
-}
+const getScrollOffset = () => scrollElement.value?.scrollTop ?? 0
 
 const scrollToTop = () => {
   virtualizer.value.scrollToOffset(0)
@@ -90,7 +91,7 @@ const focus = () => {
   scrollElement.value?.focus({ preventScroll: true })
 }
 
-defineExpose({ focus, scrollToTop })
+defineExpose({ focus, getScrollOffset, scrollToTop })
 </script>
 
 <style lang="scss" module>

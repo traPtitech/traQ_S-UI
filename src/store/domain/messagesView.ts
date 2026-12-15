@@ -13,9 +13,9 @@ const ignoredHostNamesSet = new Set<string>(
   window.traQConfig.ogpIgnoreHostNames
 )
 
-const isIncludedHost = (url: ExternalUrl) => {
+const isIncludedHost = (link: ExternalUrl) => {
   try {
-    const hostName = new URL(url.url).hostname
+    const hostName = new URL(link.destination.url).hostname
     return !ignoredHostNamesSet.has(hostName)
   } catch {
     return false // 不正なURL
@@ -66,7 +66,7 @@ const useMessagesViewPinia = defineStore('domain/messagesView', () => {
       .map(async e => {
         try {
           await messagesStore.fetchOgpData({
-            url: e.url
+            url: e.destination.url
           })
         } catch {
           // TODO: エラー処理、無効な埋め込みの扱いを考える必要あり

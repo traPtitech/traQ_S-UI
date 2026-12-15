@@ -60,7 +60,7 @@ export const format = (
       case names.Link:
         return node.data.form === 'explicit'
           ? (node.children ?? []).map(render).join('')
-          : formatUrl(node.data.destination, embeddingOrigin)
+          : formatUrl(node.data.destination.url, embeddingOrigin)
       default:
         return (node.children ?? []).map(render).join('')
     }
