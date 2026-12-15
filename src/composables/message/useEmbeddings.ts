@@ -18,7 +18,8 @@ const useEmbeddings = (props: { messageId: MessageId }) => {
     externalUrls: computed(() =>
       [
         ...new Set(
-          embeddings.value?.filter(isExternalUrl).map(e => e.url) ?? []
+          embeddings.value?.filter(isExternalUrl).map(e => e.destination.url) ??
+            []
         )
       ].slice(0, 2)
     )

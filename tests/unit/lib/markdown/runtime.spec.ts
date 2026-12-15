@@ -85,6 +85,18 @@ it('adapts resource cards for standard and condensed message views', async () =>
   expect(condensed.renderedText).toContain('hello')
 })
 
+it('retains the destination of an external link', async () => {
+  const result = await render('trap.jp')
+
+  expect(result.embeddings).toEqual([
+    {
+      type: 'url',
+      form: 'linkify',
+      destination: { kind: 'bareDomain', url: 'https://trap.jp' }
+    }
+  ])
+})
+
 it('embeds and restores references and detects mentions from the parsed document', async () => {
   const embedded = await embedInternalLinks('@someone', () => id)
   expect(embedded).toContain(id)

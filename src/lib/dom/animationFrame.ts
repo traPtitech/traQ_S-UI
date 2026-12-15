@@ -1,17 +1,23 @@
 export const createAnimationFrameController = () => {
   let frameId: number | null = null
 
+  const cancel = () => {
+    if (frameId === null) return
+    window.cancelAnimationFrame(frameId)
+    frameId = null
+  }
+
   return {
     request(callback: FrameRequestCallback) {
-      if (frameId !== null) window.cancelAnimationFrame(frameId)
-      frameId = window.requestAnimationFrame(callback)
+      cancel()
+
+      frameId = window.requestAnimationFrame(timestamp => {
+        frameId = null
+        callback(timestamp)
+      })
     },
 
-    cancel() {
-      if (frameId === null) return
-      window.cancelAnimationFrame(frameId)
-      frameId = null
-    },
+    cancel,
 
     get isActive() {
       return frameId !== null
