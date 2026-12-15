@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 
+import { isOgpLink } from '/@/lib/guard/embeddingOrUrl'
 import {
   detectMentionOfMe,
   embedInternalLinks,
@@ -85,16 +86,21 @@ it('adapts resource cards for standard and condensed message views', async () =>
   expect(condensed.renderedText).toContain('hello')
 })
 
-it('retains the destination of an external link', async () => {
-  const result = await render('trap.jp')
+it.each([
+  ['trap.jp', false],
+  ['//trap.jp', false],
+  ['https://trap.jp', true],
+  ['<trap.jp>', true],
+  ['<//trap.jp>', true],
+  ['[traP](https://trap.jp)', true]
+])('renders %s and applies the OGP policy', async (source, hasOgp) => {
+  const result = await render(source)
+  const url = 'https://trap.jp'
 
-  expect(result.embeddings).toEqual([
-    {
-      type: 'url',
-      form: 'linkify',
-      destination: { kind: 'bareDomain', url: 'https://trap.jp' }
-    }
-  ])
+  expect(result.renderedText).toContain(`href="${url}"`)
+  expect(
+    result.embeddings.filter(isOgpLink).map(link => link.destination.url)
+  ).toEqual(hasOgp ? [url] : [])
 })
 
 it('embeds and restores references and detects mentions from the parsed document', async () => {
