@@ -18,15 +18,8 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, ref, watch } from 'vue'
-
 import useMarkdownInternalHandler from '/@/composables/markdown/useMarkdownInternalHandler'
-import {
-  render,
-  renderCondensed,
-  renderCondensedIfReady
-} from '/@/lib/markdown/markdown'
-import type { MarkdownRenderResult } from '/@/lib/markdown/types'
+import { useRenderedMarkdown } from '/@/composables/markdown/useRenderedMarkdown'
 
 const props = withDefaults(
   defineProps<{
@@ -45,29 +38,10 @@ const emit = defineEmits<{
   render: []
 }>()
 
-const rendered = ref<MarkdownRenderResult>()
-watch(
-  () => [props.inline, props.content] as const,
-  async ([inline, content], _previous, onCleanup) => {
-    let cancelled = false
-    onCleanup(() => {
-      cancelled = true
-    })
-
-    const result = inline
-      ? (renderCondensedIfReady(content) ?? (await renderCondensed(content)))
-      : await render(content)
-
-    if (cancelled) return
-
-    rendered.value = result
-    await nextTick()
-    if (!cancelled) emit('render')
-  },
-  { immediate: true }
-)
-
-const renderedContent = computed(() => rendered.value?.renderedText)
+const { renderedContent } = useRenderedMarkdown(() => props.content, {
+  inline: () => props.inline,
+  onRendered: () => emit('render')
+})
 
 const { onClick } = useMarkdownInternalHandler(() =>
   props.beforeNavigate ? props.beforeNavigate() : Promise.resolve()

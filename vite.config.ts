@@ -1,22 +1,26 @@
 /// <reference types="vitest" />
-import * as path from 'path'
 import fs from 'fs'
 import { Agent as HttpsAgent } from 'https'
 
-import VuePlugin from '@vitejs/plugin-vue'
 import brotli from 'rollup-plugin-brotli'
-import { defineConfig } from 'vite'
+import { defineConfig, mergeConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import svgLoader from 'vite-svg-loader'
 
+import { createComponentConfig } from './build/component.vite.config.ts'
 import {
   dependencyLicenses,
   licenseDirectory
 } from './build/dependency-licenses.ts'
-import { DEV_SERVER_PROXY_HOST } from './dev.config'
-import packageJson from './package.json'
-import { getBackendOrigin } from './tests/e2e/config'
-import webManifest from './webmanifest'
+import { DEV_SERVER_PROXY_HOST } from './dev.config.ts'
+import packageJson from './package.json' with { type: 'json' }
+import { getBackendOrigin } from './tests/e2e/config.ts'
+import webManifest from './webmanifest.ts'
+
+const nodeTests = [
+  'tests/unit/lib/basic/!(timer).spec.ts',
+  'tests/unit/lib/markdown/{source,syntax}.spec.ts',
+  'tests/unit/lib/referenceInput/suggestion.spec.ts'
+]
 
 const keepAliveAgent = new HttpsAgent({ keepAlive: true })
 
@@ -35,12 +39,7 @@ export const createViteConfig = (proxyTarget: string) =>
     const proxyAgent =
       new URL(proxyTarget).protocol === 'https:' ? keepAliveAgent : undefined
 
-    return {
-      resolve: {
-        alias: {
-          '/@': path.resolve(__dirname, 'src')
-        }
-      },
+    return mergeConfig(createComponentConfig(), {
       server: {
         port: 8080,
         proxy: {
@@ -105,12 +104,7 @@ export const createViteConfig = (proxyTarget: string) =>
       css: {
         preprocessorOptions: {
           scss: {
-            api: 'modern-compiler',
-            additionalData: `
-            @use "sass:math";
-            @use "/@/styles/common.scss" as *;
-          `,
-            charset: false
+            api: 'modern-compiler'
           }
         },
         devSourcemap: true
@@ -156,40 +150,42 @@ export const createViteConfig = (proxyTarget: string) =>
             ]
           }
         }),
-        VuePlugin(),
-        svgLoader({
-          defaultImport: 'component',
-          svgoConfig: {
-            plugins: [
-              {
-                name: 'preset-default',
-                params: {
-                  overrides: {
-                    removeViewBox: false,
-                    convertColors: {
-                      currentColor: true
-                    }
-                  }
-                }
-              },
-              'removeDimensions'
-            ]
-          }
-        }),
         brotli()
       ],
       test: {
         env: {
           TZ: 'UTC'
         },
-        include: ['tests/unit/**/*.spec.ts'],
         globals: true,
-        setupFiles: [
-          'tests/unit/setup.ts',
-          'tests/unit/expectExtends.ts',
-          'fake-indexeddb/auto'
+        projects: [
+          {
+            extends: true,
+            test: {
+              name: 'node',
+              include: nodeTests,
+              environment: 'node',
+              setupFiles: [
+                'tests/unit/markdownRuntime.ts',
+                'tests/unit/expectExtends.ts'
+              ]
+            }
+          },
+          {
+            extends: true,
+            test: {
+              name: 'dom',
+              include: ['tests/unit/**/*.spec.ts'],
+              exclude: nodeTests,
+              environment: 'jsdom',
+              setupFiles: [
+                'tests/unit/markdownRuntime.ts',
+                'tests/unit/setup.ts',
+                'tests/unit/expectExtends.ts',
+                'fake-indexeddb/auto'
+              ]
+            }
+          }
         ],
-        environment: 'jsdom',
         reporters:
           process.env.GITHUB_ACTIONS === 'true'
             ? ['default', 'github-actions']
@@ -198,7 +194,7 @@ export const createViteConfig = (proxyTarget: string) =>
           reporter: ['text', 'lcov']
         }
       }
-    }
+    })
   })
 
 export default createViteConfig(DEV_SERVER_PROXY_HOST)

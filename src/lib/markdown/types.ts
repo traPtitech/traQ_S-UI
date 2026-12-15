@@ -1,5 +1,7 @@
 import type { MessageResourceLink } from '@traq-flavored-markdown/profile-traq/messages'
 
+export type SourceRange = Readonly<{ from: number; to: number }>
+
 export interface MarkdownRenderResult {
   rawText: string
   renderedText: string
