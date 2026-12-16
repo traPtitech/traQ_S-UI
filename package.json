@@ -59,6 +59,7 @@
     "@mdi/js": "7.4.47",
     "@sapphi-red/web-noise-suppressor": "0.4.2",
     "@shiguredo/virtual-background": "2023.2.0",
+    "@tanstack/vue-query": "5.108.7",
     "@tanstack/vue-virtual": "3.13.54",
     "@traptitech/traq": "3.31.0-0",
     "@traptitech/traq-markdown-it": "7.1.4",

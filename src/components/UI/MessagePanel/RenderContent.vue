@@ -32,7 +32,7 @@ import type { AttachmentType } from '/@/lib/basic/file'
 import { mimeToFileType } from '/@/lib/basic/file'
 import { isFile } from '/@/lib/guard/embeddingOrUrl'
 import { renderInline } from '/@/lib/markdown/markdown'
-import { useMessagesStore } from '/@/store/entities/messages'
+import { useFileMetadata } from '/@/queries/messageResources'
 
 const getUniqueFileTypes = (fileTypes: Array<[AttachmentType, boolean]>) => {
   const res: Array<[AttachmentType, boolean]> = []
@@ -67,8 +67,6 @@ const props = withDefaults(
   }
 )
 
-const { fileMetaDataMap, fetchFileMetaData } = useMessagesStore()
-
 const rendered = ref<MarkdownRenderResult>()
 watchEffect(async () => {
   rendered.value = await renderInline(props.content)
@@ -76,14 +74,11 @@ watchEffect(async () => {
 
 const files = computed(() => rendered.value?.embeddings.filter(isFile) ?? [])
 
-watchEffect(() => {
-  files.value.forEach(file => fetchFileMetaData({ fileId: file.id }))
-})
+const metadata = useFileMetadata(() => files.value.map(file => file.id))
 
 const fileTypes = computed(() =>
   getUniqueFileTypes(
-    files.value.map(file => {
-      const meta = fileMetaDataMap.value.get(file.id)
+    metadata.value.map(({ data: meta }) => {
       return [
         meta ? mimeToFileType(meta.mime) : 'file',
         meta?.isAnimatedImage ?? false
