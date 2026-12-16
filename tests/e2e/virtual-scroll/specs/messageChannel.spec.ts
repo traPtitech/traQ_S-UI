@@ -18,6 +18,53 @@ const message = (id: number) => {
   }
 }
 
+test('複数画像の応答が前後しても単体用の大きな画像を挟まない', async ({
+  page
+}) => {
+  const ids = [
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000002'
+  ]
+  const second = Promise.withResolvers<void>()
+  const content = ids
+    .map(id => new URL('/files/' + id, page.url()).href)
+    .join('\n')
+
+  await page.route('**/api/v3/users/me/unread/test', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: [{ ...message(60), content }],
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+  await page.route('**/api/v3/files/*/meta', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)
+    if (id === ids[1]) await second.promise
+
+    await route.fulfill({
+      json: {
+        id,
+        name: id + '.png',
+        mime: 'image/png',
+        thumbnails: [{ type: 'image', width: 300, height: 450 }]
+      }
+    })
+  })
+  await page.route('**/api/v3/files/*/thumbnail', route =>
+    route.fulfill({ path: 'public/img/icons/favicon-32x32.png' })
+  )
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const images = page.getByTestId('messages-scroll').locator('img[alt$=".png"]')
+  await expect(images).toHaveCount(1)
+  await expect(images.first()).not.toHaveAttribute('height')
+  second.resolve()
+  await expect(images).toHaveCount(2)
+  await expect(images.first()).not.toHaveAttribute('height')
+})
+
 test('上端で過去ログを待っている間も、追加後も先頭の本文の位置を保つ', async ({
   page
 }) => {
