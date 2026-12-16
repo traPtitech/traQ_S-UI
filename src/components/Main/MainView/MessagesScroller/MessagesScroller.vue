@@ -61,7 +61,7 @@ import type { MessageId } from '/@/types/entity-ids'
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
 import { useInitialLayout } from './composables/useInitialLayout'
 import { useMessageVirtualizer } from './composables/useMessageVirtualizer'
-import { getPrefetchPlan } from './messageScroll'
+import { getPrefetchPlan, getPreparationIds } from './messageScroll'
 import { createPrefetchLogger } from './prefetchLogger'
 
 const props = defineProps<{
@@ -77,6 +77,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   load: [direction: 'older' | 'newer', limit: number]
+  prepare: [ids: MessageId[]]
   anchor: [id: MessageId]
   latestVisible: [messageId: MessageId | undefined]
 }>()
@@ -159,9 +160,21 @@ const update = () => {
     return
   }
 
-  const range = virtualizer.value.range
+  const { range, options } = virtualizer.value
   const anchor = range && props.messageIds[range.startIndex]
   if (anchor) emit('anchor', anchor)
+
+  if (revealed.value && range) {
+    emit(
+      'prepare',
+      getPreparationIds(
+        props.messageIds,
+        range,
+        options.overscan,
+        motion.direction
+      )
+    )
+  }
 
   const distance = el.scrollHeight - el.scrollTop - el.clientHeight
   const last = props.messageIds.at(-1)

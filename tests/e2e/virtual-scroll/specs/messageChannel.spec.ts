@@ -18,6 +18,46 @@ const message = (id: number) => {
   }
 }
 
+test('描画範囲の外で準備したリンクプレビューをスクロール後に再利用する', async ({
+  page
+}) => {
+  const previews: string[] = []
+
+  await page.route('**/api/v3/users/me/unread/test', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: Array.from({ length: 30 }, (_, i) => ({
+        ...message(60 - i),
+        content: `Message ${60 - i}\n\nhttps://example.com/${60 - i}`
+      })),
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+  await page.route('**/api/v3/ogp?*', async route => {
+    const url = new URL(route.request().url()).searchParams.get('url') ?? ''
+    previews.push(url)
+    await route.fulfill({
+      json: url.endsWith('/42')
+        ? { type: 'website', title: 'Preview 42', images: [], videos: [] }
+        : { type: 'empty' }
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const scroll = page.getByTestId('messages-scroll')
+  await expect.poll(() => previews).toContain('https://example.com/42')
+  await expect(scroll.locator('[data-message-id="42"]')).toHaveCount(0)
+  expect(previews).not.toContain('https://example.com/31')
+
+  await scroll.evaluate(el => {
+    el.scrollTop = 900
+  })
+  await expect(scroll.getByText('Preview 42')).toBeVisible()
+  expect(previews.filter(url => url.endsWith('/42'))).toHaveLength(1)
+})
+
 test('複数画像の応答が前後しても単体用の大きな画像を挟まない', async ({
   page
 }) => {
