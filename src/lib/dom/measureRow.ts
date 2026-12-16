@@ -7,10 +7,9 @@ export const measureElementHeight = (
   entry?.borderBoxSize?.[0]?.blockSize ??
   element.getBoundingClientRect().height / (element.currentCSSZoom ?? 1)
 
-export const measureRow: VirtualizerOptions<
-  HTMLElement,
-  HTMLElement
->['measureElement'] = (element, entry, instance) => {
+export const measureRow: NonNullable<
+  VirtualizerOptions<HTMLElement, HTMLElement>['measureElement']
+> = (element, entry, instance) => {
   // ref は親要素が DOM に接続される前にも呼ばれる。
   // 接続前の高さ 0 をキャッシュすると描画範囲がずれるため、
   // キャッシュ済みの高さか推定される高さを使う。

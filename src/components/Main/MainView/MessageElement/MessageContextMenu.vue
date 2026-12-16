@@ -64,6 +64,7 @@ import useCopyLink from '/@/composables/contextMenu/useCopyLink'
 import usePinToggler from '/@/composables/contextMenu/usePinToggler'
 import useSearchLink from '/@/composables/contextMenu/useSearchLink'
 import { useCloseOnMainViewInactive } from '/@/composables/mainView/useMainViewActivity'
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import useCopyText from '/@/composables/toast/useCopyText'
 import useExecWithToast from '/@/composables/toast/useExecWithToast'
 import apis from '/@/lib/apis'
@@ -143,12 +144,10 @@ const { showWidgetCopyButton, enableSearch } = window.traQConfig
 
 const messageId = toRef(props, 'messageId')
 const { myId } = useMeStore()
-const { messagesMap } = useMessagesStore()
+const message = useRetainedMessage(() => messageId.value)
 
-const isPinned = computed(() => messagesMap.value.get(messageId.value)?.pinned)
-const isMine = computed(
-  () => messagesMap.value.get(messageId.value)?.userId === myId.value
-)
+const isPinned = computed(() => message.value?.pinned)
+const isMine = computed(() => message.value?.userId === myId.value)
 
 const { copyLink, copyEmbedded } = useCopyLink(messageId)
 const { searchLink } = useSearchLink(messageId)

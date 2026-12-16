@@ -1,70 +1,28 @@
 <template>
   <div :class="$style.container">
-    <ScrollLoadingBar :class="$style.loadingBar" :show="isLoading" />
-    <MessagesScroller
-      ref="scrollerRef"
-      :message-ids="messageIds"
-      :is-reached-end="isReachedEnd"
-      :is-reached-latest="isReachedLatest"
-      :is-loading="isLoading"
-      :last-loading-direction="lastLoadingDirection"
-      @request-load-former="onLoadFormerMessagesRequest"
-    >
-      <template #default="{ messageId, onChangeHeight, onEntryMessageLoaded }">
-        <ClipElement
-          :class="$style.element"
-          :message-id="messageId"
-          @change-height="onChangeHeight"
-          @entry-message-loaded="onEntryMessageLoaded"
-        />
+    <TimelineView :timeline="timeline">
+      <template #default="{ messageId }">
+        <ClipElement :class="$style.element" :message-id="messageId" />
       </template>
-    </MessagesScroller>
+    </TimelineView>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { shallowRef } from 'vue'
-
-import MessagesScroller, {
-  type MessageScrollerInstance
-} from '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue'
-import ScrollLoadingBar from '/@/components/Main/MainView/ScrollLoadingBar.vue'
+import { useClipsTimeline } from '/@/composables/message/useTimeline'
 import type { ClipFolderId } from '/@/types/entity-ids'
 
 import ClipElement from '../../MessageElement/ClipElement.vue'
-import useClipsFetcher from './composables/useClipsFetcher'
+import TimelineView from '../../MessagesScroller/TimelineView.vue'
 
-const props = defineProps<{
-  clipFolderId: ClipFolderId
-}>()
-
-const scrollerRef = shallowRef<MessageScrollerInstance>()
-const {
-  messageIds,
-  isReachedEnd,
-  isReachedLatest,
-  isLoading,
-  lastLoadingDirection,
-  onLoadFormerMessagesRequest
-} = useClipsFetcher(scrollerRef, props)
+const props = defineProps<{ clipFolderId: ClipFolderId }>()
+const timeline = useClipsTimeline(props.clipFolderId)
 </script>
 
 <style lang="scss" module>
 .container {
-  display: flex;
-  flex: 1 1;
-  flex-direction: column;
   position: relative;
   height: 100%;
-}
-
-.loadingBar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 12px;
-  z-index: $z-index-message-loading;
 }
 
 .element {
