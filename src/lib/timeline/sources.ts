@@ -1,7 +1,11 @@
 import apis from '/@/lib/apis'
 import type { ChannelId, ClipFolderId, MessageId } from '/@/types/entity-ids'
 
-import { PAGE_SIZE, type TimelineCursor, type TimelineSource } from './timeline'
+import {
+  DEFAULT_PAGE_SIZE,
+  type TimelineCursor,
+  type TimelineSource
+} from './timeline'
 
 export const channelSource = (
   channelId: ChannelId,
@@ -10,11 +14,12 @@ export const channelSource = (
   const fetchPage = async (
     order: 'asc' | 'desc',
     cursor: string | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    limit = DEFAULT_PAGE_SIZE
   ) => {
     const { data, headers } = await apis.getMessages(
       channelId,
-      PAGE_SIZE,
+      limit,
       undefined,
       order === 'asc' ? cursor : undefined,
       order === 'desc' ? cursor : undefined,
@@ -33,6 +38,7 @@ export const channelSource = (
 
   return {
     order: 'message',
+    maxPageSize: 90,
     async initial(signal, latest) {
       if (latest || !entryId) return fetchPage('desc', undefined, signal)
       const { data: entry } = await apis.getMessage(entryId, { signal })
@@ -51,16 +57,19 @@ export const channelSource = (
         hasNewer: newer.hasNewer
       }
     },
-    older: (cursor, signal) => fetchPage('desc', cursor.createdAt, signal),
-    newer: (cursor, signal) => fetchPage('asc', cursor?.createdAt, signal)
+    older: (cursor, signal, limit) =>
+      fetchPage('desc', cursor.createdAt, signal, limit),
+    newer: (cursor, signal, limit) =>
+      fetchPage('asc', cursor?.createdAt, signal, limit)
   }
 }
 
 export const clipsSource = (folderId: ClipFolderId): TimelineSource => {
+  const pageSize = DEFAULT_PAGE_SIZE
   const fetchPage = async (
     offset: number,
     signal: AbortSignal,
-    limit = PAGE_SIZE
+    limit = pageSize
   ) => {
     const { data, headers } = await apis.getClips(
       folderId,
@@ -90,8 +99,8 @@ export const clipsSource = (folderId: ClipFolderId): TimelineSource => {
     older: boolean,
     signal: AbortSignal
   ) => {
-    let offset = Math.max(0, cursor.offset - (older ? 1 : PAGE_SIZE))
-    let { messages, more } = await fetchPage(offset, signal, PAGE_SIZE + 2)
+    let offset = Math.max(0, cursor.offset - (older ? 1 : pageSize))
+    let { messages, more } = await fetchPage(offset, signal, pageSize + 2)
     let index = messages.findIndex(message => message.id === cursor.id)
 
     // 複数件の削除で境界がずれた場合は、前後のクリップから探し直す。
@@ -104,8 +113,8 @@ export const clipsSource = (folderId: ClipFolderId): TimelineSource => {
       if (index < 0) throw new Error('クリップの取得位置が変わりました')
     }
 
-    const start = older ? index + 1 : Math.max(0, index - PAGE_SIZE)
-    const end = older ? start + PAGE_SIZE : index
+    const start = older ? index + 1 : Math.max(0, index - pageSize)
+    const end = older ? start + pageSize : index
     return {
       messages: messages.slice(start, end).reverse(),
       hasOlder: more || end < messages.length,
@@ -117,6 +126,7 @@ export const clipsSource = (folderId: ClipFolderId): TimelineSource => {
 
   return {
     order: 'clip',
+    maxPageSize: pageSize,
     initial,
     older: (cursor, signal) => adjacent(cursor, true, signal),
     newer: (cursor, signal) =>
