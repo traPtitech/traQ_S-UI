@@ -32,6 +32,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, useTemplateRef } from 'vue'
 
+import { provideMessageDisplayStates } from '/@/composables/message/useMessageDisplayState'
 import { useMessagePreparation } from '/@/composables/message/useMessagePreparation'
 import type { Timeline } from '/@/lib/timeline/timeline'
 import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStore'
@@ -44,6 +45,8 @@ const props = defineProps<{ timeline: Timeline; entryMessageId?: MessageId }>()
 const emit = defineEmits<{ latestVisible: [id: MessageId | undefined] }>()
 
 const { state } = props.timeline
+provideMessageDisplayStates()
+
 const prepare = useMessagePreparation()
 const { editingMessageId } = useMessageEditingStateStore()
 const scroller = useTemplateRef('scroller')

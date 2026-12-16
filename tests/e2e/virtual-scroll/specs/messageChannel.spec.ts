@@ -18,6 +18,102 @@ const message = (id: number) => {
   }
 }
 
+test('コードブロックの開閉を再マウント前の状態で復元し、チャンネルを開き直すと初期化する', async ({
+  page
+}) => {
+  const source = 'let x = 123;\n'.repeat(100)
+  const content = `~~~text\n${source}~~~\n\n~~~js\n${source}~~~`
+
+  await page.route('**/api/v3/users/me/unread/test', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: [
+        { ...message(60), content },
+        ...Array.from({ length: 29 }, (_, i) => message(59 - i))
+      ],
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const scroll = page.getByTestId('messages-scroll')
+  const row = scroll.locator('[data-message-id="60"]')
+  const toggles = row.locator('.code-toggle')
+  const first = toggles.first()
+  const last = toggles.last()
+  await expect(toggles).toHaveCount(2)
+  await expect(last).toBeVisible()
+  const controls = await toggles.evaluateAll(buttons =>
+    buttons.map(
+      button =>
+        document.getElementById(button.getAttribute('aria-controls') ?? '') ===
+        button.previousElementSibling
+    )
+  )
+  expect(controls).toEqual([true, true])
+
+  const copied = await row
+    .locator('.code-copy')
+    .last()
+    .evaluate(button => {
+      let clipboard = ''
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            clipboard = text
+          }
+        }
+      })
+      button
+        .querySelector('svg')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      return clipboard
+    })
+  expect(copied).toBe(source.trimEnd())
+  await expect(last).toHaveAttribute('aria-expanded', 'false')
+
+  await row
+    .locator('pre code')
+    .last()
+    .click({ position: { x: 10, y: 10 } })
+  await expect(last).toHaveAttribute('aria-expanded', 'true')
+  await expect(first).toHaveAttribute('aria-expanded', 'false')
+  await expect
+    .poll(() => row.evaluate(el => el.getBoundingClientRect().height))
+    .toBeGreaterThan(1500)
+
+  await scroll.evaluate(el => {
+    el.scrollTop = 0
+  })
+  await expect(row).toHaveCount(0)
+
+  const positions = await scroll.evaluate(async el => {
+    el.scrollTop = el.scrollHeight - el.clientHeight - 580
+    const positions = [el.scrollTop]
+
+    for (let i = 0; i < 5; i++) {
+      await new Promise(requestAnimationFrame)
+      positions.push(el.scrollTop)
+    }
+
+    return positions
+  })
+  await expect(last).toHaveAttribute('aria-expanded', 'true')
+  await expect(first).toHaveAttribute('aria-expanded', 'false')
+  expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1)
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  await expect(last).toBeVisible()
+  await expect(last).toHaveAttribute('aria-expanded', 'false')
+  await last.press('Enter')
+  await expect(last).toHaveAttribute('aria-expanded', 'true')
+  await last.press('Space')
+  await expect(last).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('描画範囲の外で準備したリンクプレビューをスクロール後に再利用する', async ({
   page
 }) => {
