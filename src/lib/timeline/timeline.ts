@@ -7,8 +7,8 @@ import type { MessageId } from '/@/types/entity-ids'
 
 import { createTimelineWindow } from './timelineWindow'
 
-export const PAGE_SIZE = 30
-const MAX_MESSAGES = PAGE_SIZE * 20
+export const DEFAULT_PAGE_SIZE = 30
+const MAX_MESSAGES = 600
 
 export interface TimelinePage {
   messages: Message[]
@@ -26,11 +26,17 @@ export interface TimelineCursor {
 
 export interface TimelineSource {
   order: 'message' | 'clip'
+  maxPageSize: number
   initial(signal: AbortSignal, latest: boolean): Promise<TimelinePage>
-  older(cursor: TimelineCursor, signal: AbortSignal): Promise<TimelinePage>
+  older(
+    cursor: TimelineCursor,
+    signal: AbortSignal,
+    pageSize: number
+  ): Promise<TimelinePage>
   newer(
     cursor: TimelineCursor | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    pageSize: number
   ): Promise<TimelinePage>
 }
 
@@ -103,7 +109,11 @@ export const createTimeline = (
     history.remove(id)
   }
 
-  const fetchPage = (direction: Direction, signal: AbortSignal) => {
+  const fetchPage = (
+    direction: Direction,
+    signal: AbortSignal,
+    pageSize: number
+  ) => {
     switch (direction) {
       case 'initial':
       case 'latest':
@@ -112,18 +122,18 @@ export const createTimeline = (
         const boundary = history.cursor('oldest')
         if (!state.hasOlder) return
         return boundary
-          ? source.older(boundary, signal)
+          ? source.older(boundary, signal, pageSize)
           : source.initial(signal, true)
       }
       case 'newer':
         if (state.hasNewer) {
-          return source.newer(history.cursor('newest'), signal)
+          return source.newer(history.cursor('newest'), signal, pageSize)
         }
         return
     }
   }
 
-  const load = async (direction: Direction) => {
+  const load = async (direction: Direction, pageSize = DEFAULT_PAGE_SIZE) => {
     if (controller.signal.aborted) return
     if (state.loading) {
       if (direction !== 'latest') return
@@ -137,7 +147,11 @@ export const createTimeline = (
     const { signal } = controller
 
     try {
-      const request = fetchPage(direction, signal)
+      const request = fetchPage(
+        direction,
+        signal,
+        Math.min(pageSize, source.maxPageSize)
+      )
       if (!request) return
 
       state.loading = direction
@@ -197,6 +211,7 @@ export const createTimeline = (
 
   return {
     state,
+    maxPageSize: source.maxPageSize,
     load,
     reconnect,
     append,

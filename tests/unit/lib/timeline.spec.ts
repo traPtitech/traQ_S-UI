@@ -1,15 +1,21 @@
 import type { Message } from '@traptitech/traq'
 
 import { createEntityCache } from '/@/lib/cache/entityCache'
-import { clipsSource } from '/@/lib/timeline/sources'
+import { channelSource, clipsSource } from '/@/lib/timeline/sources'
 import {
   type TimelinePage,
   type TimelineSource,
   createTimeline
 } from '/@/lib/timeline/timeline'
 
-const getClips = vi.hoisted(() => vi.fn())
-vi.mock('/@/lib/apis', () => ({ default: { getClips } }))
+const { getClips, getMessages, getMessage } = vi.hoisted(() => ({
+  getClips: vi.fn(),
+  getMessages: vi.fn(),
+  getMessage: vi.fn()
+}))
+vi.mock('/@/lib/apis', () => ({
+  default: { getClips, getMessages, getMessage }
+}))
 
 const message = (id: number): Message => {
   const createdAt =
@@ -36,7 +42,7 @@ const page = (...ids: number[]): TimelinePage => ({
 
 const setup = (
   source: Partial<TimelineSource> = {},
-  limit = 600,
+  limit?: number,
   maxInactive = 2000
 ) => {
   const messagesMap = new Map<string, Message>()
@@ -47,6 +53,7 @@ const setup = (
   const timeline = createTimeline(
     {
       order: 'message',
+      maxPageSize: 90,
       initial: async () => ({ ...page(3, 4), hasOlder: true }),
       older: async () => page(1, 2),
       newer: async () => page(),
@@ -66,6 +73,60 @@ const setup = (
 }
 
 describe('message timeline', () => {
+  it('リンク前後は各30件、追加取得は両端の投稿時刻から指定件数を取得する', async () => {
+    getMessage.mockResolvedValue({ data: message(100) })
+    const headers = { 'x-traq-more': 'true' }
+    getMessages
+      .mockResolvedValueOnce({ data: [message(99)], headers })
+      .mockResolvedValueOnce({ data: [message(101)], headers })
+      .mockResolvedValueOnce({ data: [message(98)], headers })
+      .mockResolvedValueOnce({ data: [message(102)], headers })
+      .mockResolvedValueOnce({ data: [message(103)], headers })
+
+    const { timeline } = setup(channelSource('channel', '100'))
+    await timeline.load('initial')
+    await timeline.load('older', 70)
+    await timeline.load('newer', 90)
+    await timeline.load('latest')
+
+    expect(
+      getMessages.mock.calls.map(([, limit, , since, until]) => [
+        limit,
+        since,
+        until
+      ])
+    ).toEqual([
+      [30, undefined, message(100).createdAt],
+      [30, message(100).createdAt, undefined],
+      [70, undefined, message(99).createdAt],
+      [90, message(101).createdAt, undefined],
+      [30, undefined, undefined]
+    ])
+  })
+
+  it('追加取得の件数を変えても保持上限を600件に保つ', async () => {
+    const { timeline } = setup({
+      initial: async () => ({ ...page(1000), hasOlder: true }),
+      older: async (cursor, _, count) => ({
+        messages: Array.from({ length: count }, (_, i) =>
+          message(Number(cursor.id) - count + i)
+        ),
+        hasOlder: true,
+        hasNewer: false
+      })
+    })
+    await timeline.load('initial')
+
+    for (const size of [30, 60, 90, 90, 90, 90, 90, 90]) {
+      await timeline.load('older', size)
+    }
+
+    expect(timeline.state.ids).toHaveLength(600)
+    expect(timeline.state.ids[0]).toBe('370')
+    expect(timeline.state.ids.at(-1)).toBe('969')
+    expect(timeline.state.hasNewer).toBe(true)
+  })
+
   it('過去の取得中も新着を失わず、同一ミリ秒内の投稿を時系列順に保つ', async () => {
     const deferred = Promise.withResolvers<TimelinePage>()
     const older = vi.fn(() => deferred.promise)
@@ -80,7 +141,8 @@ describe('message timeline', () => {
     await pending
     expect(older).toHaveBeenCalledExactlyOnceWith(
       { id: '3', createdAt: message(3).createdAt, offset: 1 },
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      30
     )
     expect(timeline.state.ids).toEqual(['1', '2', '3', '4', '5', '6'])
   })
@@ -119,7 +181,8 @@ describe('message timeline', () => {
 
     expect(newer).toHaveBeenCalledExactlyOnceWith(
       { id: '4', createdAt: message(4).createdAt, offset: 0 },
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      30
     )
     expect(timeline.state.ids).toEqual(['1', '2', '3', '4', '5', '6', '7'])
   })
@@ -176,7 +239,8 @@ describe('message timeline', () => {
 
     expect(newer).toHaveBeenCalledWith(
       { id: '3', createdAt: message(3).createdAt, offset: 1 },
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      30
     )
     expect(timeline.state.ids).toEqual(['2', '3', '4'])
     expect(timeline.state.hasOlder).toBe(true)
@@ -258,7 +322,9 @@ describe('message timeline', () => {
 
     const { timeline, messagesMap } = setup(clipsSource('folder'), 60, 0)
     await timeline.load('initial')
-    await timeline.load('older')
+    await timeline.load('older', 90)
+    expect(timeline.state.ids).toHaveLength(60)
+    expect(timeline.state.ids.at(-1)).toBe('1')
     await timeline.load('older')
     expect(timeline.state.ids.at(-1)).toBe('31')
     clips.splice(0, 3)
