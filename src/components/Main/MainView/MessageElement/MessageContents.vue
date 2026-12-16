@@ -16,32 +16,37 @@
         :channel-id="message.channelId"
         @finish-editing="finishEditing"
       />
-      <MessageQuoteList
-        v-if="quoteMessageIds.length > 0"
-        :class="$style.messageEmbeddingsList"
-        :parent-message-channel-id="message.channelId"
-        :message-ids="quoteMessageIds"
-      />
-      <MessageFileList
-        v-if="fileIds.length > 0"
-        :class="$style.messageEmbeddingsList"
-        :channel-id="message.channelId"
-        :file-ids="fileIds"
-      />
-      <MessageOgpList
-        v-if="externalUrls.length > 0"
-        :external-urls="externalUrls"
-      />
+      <template v-if="showEmbeddings !== false">
+        <MessageQuoteList
+          v-if="quoteMessageIds.length > 0"
+          :class="$style.messageEmbeddingsList"
+          :parent-message-channel-id="message.channelId"
+          :message-ids="quoteMessageIds"
+        />
+        <MessageFileList
+          v-if="fileIds.length > 0"
+          :class="$style.messageEmbeddingsList"
+          :channel-id="message.channelId"
+          :file-ids="fileIds"
+        />
+        <MessageOgpList
+          v-if="externalUrls.length > 0"
+          :external-urls="externalUrls"
+        />
+      </template>
     </div>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 
 import MarkdownContent from '/@/components/UI/MarkdownContent.vue'
 import UserIcon from '/@/components/UI/UserIcon.vue'
-import { useRenderedMessage } from '/@/composables/message/useRenderedMessage'
+import {
+  showMessageEmbeddings,
+  useRenderedMessage
+} from '/@/composables/message/useRenderedMessage'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStore'
 import type { MessageId } from '/@/types/entity-ids'
@@ -56,6 +61,7 @@ const props = defineProps<{
   messageId: MessageId
 }>()
 
+const showEmbeddings = inject(showMessageEmbeddings, undefined)
 const { messagesMap } = useMessagesStore()
 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
 const message = computed(() => messagesMap.value.get(props.messageId)!)
