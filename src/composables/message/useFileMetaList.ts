@@ -2,13 +2,13 @@ import { computed, reactive } from 'vue'
 
 import { isDefined } from '/@/lib/basic/array'
 import { isAudio, isImage, isNonPreviewable, isVideo } from '/@/lib/basic/file'
-import { useMessagesStore } from '/@/store/entities/messages'
+import { useFileMetadata } from '/@/queries/messageResources'
 
 const useFileMetaList = (props: { fileIds: string[] }) => {
-  const { fileMetaDataMap } = useMessagesStore()
+  const files = useFileMetadata(() => props.fileIds)
 
   const fileMetaData = computed(() =>
-    props.fileIds.map(id => fileMetaDataMap.value.get(id)).filter(isDefined)
+    files.value.map(file => file.data).filter(isDefined)
   )
   const state = reactive({
     images: computed(() =>

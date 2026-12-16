@@ -1,6 +1,7 @@
 import { createApp, defineAsyncComponent } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
@@ -20,6 +21,7 @@ localStorage.setItem(
 // 実際の起動順に合わせて Pinia とルーターを先に登録する。
 createApp(defineAsyncComponent(() => import('./App.vue')))
   .use(createPinia())
+  .use(VueQueryPlugin)
   .use(
     createRouter({
       history: createMemoryHistory(),

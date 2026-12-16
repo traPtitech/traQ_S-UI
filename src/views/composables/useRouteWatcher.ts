@@ -2,6 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import type { LocationQuery } from 'vue-router'
 import { useRoute } from 'vue-router'
 
+import { useQueryClient } from '@tanstack/vue-query'
 import { dequal } from 'dequal'
 
 import { useRenderKey } from '/@/composables/dom/useRenderKey'
@@ -10,6 +11,7 @@ import useChannelPath from '/@/composables/useChannelPath'
 import { useMessageQuery } from '/@/composables/utils/useMessageQuery'
 import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
 import { getFirstParam } from '/@/lib/basic/url'
+import { fileMetaOptions } from '/@/queries/messageResources'
 import router, { RouteName, constructChannelPath } from '/@/router'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useChannelTree } from '/@/store/domain/channelTree'
@@ -31,7 +33,8 @@ const useRouteWatcher = () => {
     changePrimaryViewToClip,
     changePrimaryViewToChannelOrDM
   } = useMainViewStore()
-  const { fetchMessage, fetchFileMetaData } = useMessagesStore()
+  const queryClient = useQueryClient()
+  const { fetchMessage } = useMessagesStore()
   const { channelPathStringToId, channelIdToLink } = useChannelPath()
   const { closeNav } = useNavigationController()
   const { isOnInitialModalRoute, replaceModal, clearModalState } =
@@ -148,7 +151,9 @@ const useRouteWatcher = () => {
   const onRouteChangedToFile = async () => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = state.idParam!
-    const file = await fetchFileMetaData({ fileId })
+    const file = await queryClient
+      .query(fileMetaOptions(fileId))
+      .catch(() => undefined)
 
     if (!file) {
       // ファイルがなかった
