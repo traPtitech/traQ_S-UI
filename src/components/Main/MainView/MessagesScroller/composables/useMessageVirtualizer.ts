@@ -1,0 +1,225 @@
+import {
+  type Ref,
+  computed,
+  nextTick,
+  onActivated,
+  onDeactivated,
+  onScopeDispose,
+  onUpdated,
+  ref,
+  watch
+} from 'vue'
+
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual'
+import { useResizeObserver } from '@vueuse/core'
+
+import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
+import { measureElementHeight, measureRow } from '/@/lib/dom/measureRow'
+import type { MessageId } from '/@/types/entity-ids'
+
+import { useMessageScrollCorrection } from './useMessageScrollCorrection'
+
+const FOLLOW_THRESHOLD = 50
+
+export const useMessageVirtualizer = (
+  root: Ref<HTMLElement | null>,
+  ids: () => readonly MessageId[],
+  retainedId: Ref<MessageId | undefined>,
+  hasNewer: () => boolean,
+  entryId?: MessageId
+) => {
+  const active = ref(true)
+  const height = ref(0)
+  let initial = true
+  let pinned = !entryId
+  let prependAnchor: { index: number; measured: boolean } | undefined
+
+  const { deferred, observeOffset, scrollToFn } = useMessageScrollCorrection(
+    active,
+    () => pinned,
+    () => {
+      // 次のスクロールイベントが追加行の初回計測より先に届くことがある。
+      if (prependAnchor?.measured) prependAnchor = undefined
+    }
+  )
+
+  watch(ids, (current, previous) => {
+    const first = previous[0]
+    const index = first ? current.indexOf(first) : -1
+    prependAnchor = index > 0 ? { index, measured: false } : undefined
+  })
+
+  const observationFrame = createAnimationFrameController()
+  const pendingRows = new Set<HTMLElement>()
+  onScopeDispose(observationFrame.cancel)
+
+  const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
+    computed(() => {
+      const messages = ids()
+      const retained = retainedId.value
+        ? messages.indexOf(retainedId.value)
+        : -1
+
+      return {
+        count: messages.length,
+        getScrollElement: () => root.value,
+        getItemKey: (index: number) => messages[index] ?? index,
+        estimateSize: () => 96,
+        anchorTo: 'end' as const,
+        paddingStart: 12,
+        paddingEnd: 24,
+        scrollPaddingStart: height.value / 3,
+        overscan: 6,
+        measureElement: (element, entry, instance) => {
+          if (
+            entry &&
+            prependAnchor &&
+            instance.indexFromElement(element) < prependAnchor.index
+          ) {
+            prependAnchor.measured = true
+          }
+
+          if (entry && !observationFrame.isActive) {
+            observationFrame.request(() => {
+              for (const row of pendingRows) {
+                if (row.isConnected) instance.measureElement(row)
+              }
+
+              pendingRows.clear()
+            })
+          }
+
+          return measureRow(element, entry, instance)
+        },
+        useCachedMeasurements: !active.value,
+        observeElementOffset: observeOffset,
+        scrollToFn,
+        rangeExtractor: range => {
+          const indexes = defaultRangeExtractor(range)
+          if (retained < 0 || indexes.includes(retained)) return indexes
+
+          return [...indexes, retained].sort((a, b) => a - b)
+        }
+      }
+    })
+  )
+
+  virtualizer.value.shouldAdjustScrollPositionOnItemSizeChange = (
+    item,
+    _,
+    instance
+  ) => {
+    // 先頭の余白に一部見えている行も、追加前から読んでいた本文より上にある。
+    if (prependAnchor) {
+      const { index, measured } = prependAnchor
+      if (item.index < index || (!measured && item.index === index)) return true
+    }
+
+    const offset = instance.scrollOffset ?? 0
+    return instance.itemSizeCache.has(item.key)
+      ? item.end <= offset
+      : item.start < offset
+  }
+
+  onUpdated(() => virtualizer.value.measureElement(null))
+
+  const measureElement = (element: HTMLElement | null) => {
+    if (!element) return
+
+    if (observationFrame.isActive) {
+      pendingRows.add(element)
+      return
+    }
+
+    virtualizer.value.measureElement(element)
+  }
+
+  const scrollToLatest = () => {
+    pinned = true
+    virtualizer.value.scrollToEnd()
+  }
+
+  const onScroll = () => {
+    const el = root.value
+    if (!el || !active.value || !el.clientHeight) return
+
+    const atBottom =
+      el.scrollHeight - el.clientHeight - el.scrollTop <= FOLLOW_THRESHOLD
+    if (!atBottom || !hasNewer()) pinned = atBottom
+  }
+
+  const position = () => {
+    if (!active.value || !height.value || !ids().length) return
+
+    if (initial) {
+      initial = false
+      const index = entryId ? ids().indexOf(entryId) : -1
+      if (index >= 0) {
+        virtualizer.value.scrollToIndex(index, { align: 'start' })
+        return
+      }
+    }
+
+    if (pinned) scrollToLatest()
+  }
+
+  watch(
+    ids,
+    (current, previous) => {
+      // 同日の履歴を追加すると旧先頭の日付区切りが消えるため、本文の位置を保つ。
+      const first = previous[0]
+      const row = first ? virtualizer.value.elementsCache.get(first) : undefined
+      if (
+        prependAnchor &&
+        row?.isConnected &&
+        active.value &&
+        root.value?.clientHeight
+      ) {
+        virtualizer.value.resizeItem(
+          prependAnchor.index,
+          measureElementHeight(row)
+        )
+      }
+
+      // Virtual は計測済みの高さを行の破棄後もキーごとに保持する。
+      const retained = new Set(current)
+      for (const id of previous) {
+        if (!retained.has(id)) virtualizer.value.itemSizeCache.delete(id)
+      }
+
+      position()
+    },
+    { flush: 'post' }
+  )
+  useResizeObserver(root, () => {
+    if (!root.value?.clientHeight || !active.value) return
+
+    height.value = root.value.clientHeight
+    nextTick(position)
+  })
+
+  let savedOffset = 0
+  onDeactivated(() => {
+    active.value = false
+    savedOffset = virtualizer.value.scrollOffset ?? 0
+  })
+
+  onActivated(() => {
+    if (active.value) return
+    active.value = true
+
+    nextTick(() => {
+      if (pinned) scrollToLatest()
+      else virtualizer.value.scrollToOffset(savedOffset)
+    })
+  })
+
+  return {
+    virtualizer,
+    active,
+    deferred,
+    measureElement,
+    onScroll,
+    scrollToLatest
+  }
+}

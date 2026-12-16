@@ -35,18 +35,6 @@ export {
   constructUserPath
 } from './routes'
 
-export const isMessageScrollerRoute = (
-  routeName: string | symbol | null | undefined
-) => {
-  if (typeof routeName !== 'string') return false
-  return (
-    routeName === RouteName.Channel ||
-    routeName === RouteName.User ||
-    routeName === RouteName.Message ||
-    routeName === RouteName.ClipFolders
-  )
-}
-
 const MainPage = () => import('/@/views/MainPage.vue')
 const SettingsPage = () => import('/@/views/SettingsPage.vue')
 const ShareTargetPage = () => import('/@/views/ShareTargetPage.vue')
