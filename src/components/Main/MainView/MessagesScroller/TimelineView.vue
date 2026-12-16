@@ -3,6 +3,7 @@
   <MessagesScroller
     ref="scroller"
     :message-ids="state.ids"
+    :max-page-size="timeline.maxPageSize"
     :ready="state.ready"
     :has-older="state.hasOlder"
     :has-newer="state.hasNewer"
