@@ -4,11 +4,17 @@
     :class="$style.root"
     data-testid="messages-scroll"
     @scroll.passive="handleScroll"
+    @wheel.passive="reveal"
+    @pointerdown="reveal"
+    @keydown="reveal"
   >
     <div
       data-testid="channel-viewport"
       :class="$style.viewport"
-      :style="{ height: `${totalSize}px` }"
+      :style="{
+        height: `${totalSize}px`,
+        visibility: revealed || !messageIds.length ? undefined : 'hidden'
+      }"
     >
       <MessagesScrollerSeparator
         v-if="ready && !messageIds.length"
@@ -37,14 +43,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, toRef, watch } from 'vue'
+import {
+  computed,
+  onScopeDispose,
+  provide,
+  shallowRef,
+  toRef,
+  watch
+} from 'vue'
 
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 
+import { showMessageEmbeddings } from '/@/composables/message/useRenderedMessage'
 import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 import type { MessageId } from '/@/types/entity-ids'
 
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
+import { useInitialLayout } from './composables/useInitialLayout'
 import { useMessageVirtualizer } from './composables/useMessageVirtualizer'
 import { getPrefetchPlan } from './messageScroll'
 import { createPrefetchLogger } from './prefetchLogger'
@@ -92,6 +107,24 @@ const retained = computed<MessageId | undefined>(previous => {
     : undefined
 })
 
+const { revealed, reveal } = useInitialLayout(
+  root,
+  () => active.value && props.ready && props.messageIds.length > 0
+)
+
+// 初期位置への移動前も本文は計測し、仮の表示範囲での埋め込みの取得だけを保留する。
+const reachedEntry = computed<boolean>(previous => {
+  if (previous || revealed.value) return true
+
+  const entry = props.entryMessageId
+  const target =
+    entry && props.messageIds.includes(entry) ? entry : props.messageIds.at(-1)
+
+  return virtualizer.value.getVirtualItems().some(item => item.key === target)
+})
+
+provide(showMessageEmbeddings, reachedEntry)
+
 const rows = computed(() => {
   const items = virtualizer.value
     .getVirtualItems()
@@ -106,6 +139,7 @@ const rows = computed(() => {
 
   return items
 })
+
 const totalSize = computed(
   () => virtualizer.value.getTotalSize() - deferred.value
 )
@@ -115,7 +149,12 @@ const logPrefetch = createPrefetchLogger()
 
 const update = () => {
   const el = root.value
-  if (!active.value || !props.ready || !el?.clientHeight) {
+  if (
+    !active.value ||
+    !props.ready ||
+    !el?.clientHeight ||
+    !reachedEntry.value
+  ) {
     emit('latestVisible', undefined)
     return
   }
@@ -130,6 +169,7 @@ const update = () => {
   const bounds = el.getBoundingClientRect()
   const bottom = lastRow?.getBoundingClientRect().bottom
   const visible =
+    revealed.value &&
     !props.hasNewer &&
     bottom !== undefined &&
     bottom <= bounds.bottom + 1 &&
@@ -167,6 +207,7 @@ watch(
     rows,
     totalSize,
     active,
+    revealed,
     () => props.busy,
     () => props.ready,
     () => props.hasOlder,

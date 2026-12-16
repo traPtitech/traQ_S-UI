@@ -1,5 +1,5 @@
 <template>
-  <div :class="$style.container">
+  <div :class="$style.container" :data-layout-pending="pending || undefined">
     <MessageOgpListItem
       v-for="(item, index) in ogpItems"
       :key="`${item.url}-${index}`"
@@ -31,6 +31,8 @@ const props = withDefaults(
 const queries = useQueries({
   queries: computed(() => props.externalUrls.map(ogpOptions))
 })
+const pending = computed(() => queries.value.some(query => query.isPending))
+
 const ogpItems = computed(() =>
   queries.value.flatMap(({ data }, index) => {
     const url = props.externalUrls[index]
