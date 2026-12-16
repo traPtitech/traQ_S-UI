@@ -7,6 +7,8 @@ import {
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { MessageId } from '/@/types/entity-ids'
 
+import { useMessageDisplayState } from './useMessageDisplayState'
+
 export const showMessageEmbeddings: InjectionKey<Readonly<Ref<boolean>>> =
   Symbol('showMessageEmbeddings')
 
@@ -41,6 +43,7 @@ export const useRenderedMessage = (props: { messageId: MessageId }) => {
   )
 
   return {
+    getExpandedCodeBlocks: useMessageDisplayState(result),
     content: computed(() => result.value?.content ?? ''),
     fileIds: computed(() => result.value?.fileIds ?? []),
     quoteMessageIds: computed(() => result.value?.quoteMessageIds ?? []),
