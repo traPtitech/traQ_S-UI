@@ -18,6 +18,14 @@ declare global {
     virtualScrollHarness: {
       ready: Promise<void>
       load: (fixture?: ChannelFixture) => Promise<void>
+      loadChannel: (entryId?: string) => Promise<void>
+      loadMessages: (
+        start: number,
+        count: number,
+        entry?: string
+      ) => Promise<void>
+      setRetainedId: (id?: string) => Promise<void>
+      setMessages: (start: number, count: number) => Promise<void>
       loadGroups: (fixture?: GroupFixture) => Promise<void>
       renameGroup: (id: string, name: string) => Promise<void>
       setTopic: (id: string, topic: string) => Promise<void>
