@@ -18,6 +18,7 @@
       <MessagesScroller
         v-else-if="view === 'messages'"
         :message-ids="messageIds"
+        :max-page-size="90"
         :retained-id="retainedId"
         :entry-message-id="entry"
         ready
