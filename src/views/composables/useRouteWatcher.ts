@@ -1,6 +1,8 @@
 import { computed, reactive, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useQueryClient } from '@tanstack/vue-query'
+
 import { useRenderKey } from '/@/composables/dom/useRenderKey'
 import useNavigationController from '/@/composables/mainView/useNavigationController'
 import useChannelPath from '/@/composables/useChannelPath'
@@ -8,6 +10,7 @@ import { useFileQuery } from '/@/composables/utils/useFileQuery'
 import { useMessageQuery } from '/@/composables/utils/useMessageQuery'
 import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
 import { getFirstParam } from '/@/lib/basic/url'
+import { fileMetaOptions } from '/@/queries/messageResources'
 import router, {
   RouteName,
   constructChannelPath,
@@ -33,7 +36,8 @@ const useRouteWatcher = () => {
     changePrimaryViewToDM,
     changePrimaryViewToClip
   } = useMainViewStore()
-  const { fetchMessage, fetchFileMetaData } = useMessagesStore()
+  const queryClient = useQueryClient()
+  const { fetchMessage } = useMessagesStore()
   const { channelPathStringToId, channelIdToLink } = useChannelPath()
   const { closeNav } = useNavigationController()
   const { syncFileModal, clearModalState } = useModalStore()
@@ -187,7 +191,9 @@ const useRouteWatcher = () => {
   const onRouteChangedToFile = async (isStale: () => boolean) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = state.idParam!
-    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    const file = await queryClient
+      .query(fileMetaOptions(fileId))
+      .catch(() => undefined)
     if (isStale()) return
 
     if (!file) {
@@ -374,7 +380,9 @@ const useRouteWatcher = () => {
     }
 
     // 存在しないファイルでモーダルが一瞬開かないよう、取得後に開く
-    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    const file = await queryClient
+      .query(fileMetaOptions(fileId))
+      .catch(() => undefined)
     if (activeFileQuery.value !== fileId) {
       return
     }
