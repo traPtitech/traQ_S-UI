@@ -1,6 +1,6 @@
 <template>
   <div :class="$style.container">
-    <ClipsViewContentMain :clip-folder-id="clipFolderId" />
+    <ClipsViewContentMain :key="clipFolderId" :clip-folder-id="clipFolderId" />
   </div>
 </template>
 

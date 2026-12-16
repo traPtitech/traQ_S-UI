@@ -26,8 +26,8 @@ import { computed, ref } from 'vue'
 import type { AxiosError } from 'axios'
 
 import useSortedClipFolders from '/@/composables/clips/useSortedClipFolders'
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis from '/@/lib/apis'
-import { useMessagesStore } from '/@/store/entities/messages'
 import { useToastStore } from '/@/store/ui/toast'
 import type { ClipFolderId, MessageId } from '/@/types/entity-ids'
 
@@ -81,10 +81,9 @@ const props = defineProps<{
   messageId: string
 }>()
 
-const { messagesMap } = useMessagesStore()
 const sortedClipFolders = useSortedClipFolders()
 
-const message = computed(() => messagesMap.value.get(props.messageId))
+const message = useRetainedMessage(() => props.messageId)
 
 const isSelected = ref(new Set<ClipFolderId>())
 apis.getMessageClips(props.messageId).then(res => {

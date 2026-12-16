@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
+import type { ChannelId } from '/@/types/entity-ids'
 
 /**
  * /@/views/composables/useViewStateSenderで利用する情報を格納することを想定
@@ -10,16 +11,11 @@ import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 const useViewStateSenderStorePinia = defineStore(
   'domain/viewStateSenderStore',
   () => {
-    /**
-     * 最新のメッセージを受け取る必要があるかどうか
-     *
-     * messageFetcherの`isReachedLatest`と同期する必要がある
-     */
-    const shouldReceiveLatestMessages = ref(false)
+    const visibleLatest = ref(new Map<symbol, ChannelId>())
     /** タイピング中かどうか */
     const isTyping = ref(false)
 
-    return { shouldReceiveLatestMessages, isTyping }
+    return { visibleLatest, isTyping }
   }
 )
 
