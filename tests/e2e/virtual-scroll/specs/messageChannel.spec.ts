@@ -1,0 +1,91 @@
+import { expect, test } from '../support'
+
+const message = (id: number) => {
+  const createdAt = new Date(id * 1000).toISOString()
+  return {
+    id: String(id),
+    channelId: 'test',
+    userId: 'me',
+    createdAt,
+    updatedAt: createdAt,
+    pinned: false,
+    stamps: [],
+    threadId: null,
+    content:
+      id === 30
+        ? 'Message 30\n\n' + 'long text\n\n'.repeat(100)
+        : 'Message ' + id
+  }
+}
+
+test('上端で過去ログを待っている間も、追加後も先頭の本文の位置を保つ', async ({
+  page
+}) => {
+  const history = Promise.withResolvers<void>()
+  await page.route('**/api/v3/users/me/unread/test', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', async route => {
+    const older = new URL(route.request().url()).searchParams.has('until')
+    if (older) await history.promise
+
+    const end = older ? 30 : 60
+    await route.fulfill({
+      json: Array.from({ length: 30 }, (_, i) => message(end - i)),
+      headers: { 'x-traq-more': String(!older) }
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const scroll = page.getByTestId('messages-scroll')
+  const first = scroll.getByText('Message 31', { exact: true })
+  await expect(scroll.getByText('Message 60', { exact: true })).toBeInViewport()
+  await scroll.evaluate(el => {
+    el.scrollTop = 0
+  })
+  await expect(first).toBeInViewport()
+  const before = await first.evaluate(el => el.getBoundingClientRect().top)
+  history.resolve()
+
+  await expect(scroll.getByText('Message 30', { exact: true })).toBeAttached()
+  const after = await first.evaluate(async el => {
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+    return el.getBoundingClientRect().top
+  })
+
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(1)
+})
+
+test('リンク先から末尾までスクロールすると既読を送る', async ({ page }) => {
+  let reads = 0
+  await page.route('**/api/v3/users/me/unread/test', async route => {
+    reads++
+    await route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/v3/messages/10', route =>
+    route.fulfill({ json: message(10) })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', async route => {
+    const params = new URL(route.request().url()).searchParams
+    const data =
+      params.get('order') === 'asc'
+        ? Array.from({ length: 20 }, (_, i) => message(11 + i))
+        : Array.from({ length: 9 }, (_, i) => message(9 - i))
+    await route.fulfill({ json: data, headers: { 'x-traq-more': 'false' } })
+  })
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel('10'))
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(scroll.getByText('Message 10', { exact: true })).toBeInViewport()
+  expect(reads).toBe(0)
+  const latest = scroll.locator('[data-message-id="30"]')
+  await scroll.evaluate(el => {
+    el.scrollTop = el.scrollHeight - el.clientHeight - 240
+  })
+  await expect(latest.getByText('Message 30', { exact: true })).toBeInViewport()
+  expect(reads).toBe(0)
+  await scroll.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect.poll(() => reads).toBe(1)
+})
