@@ -47,6 +47,7 @@ import type { MessageId } from '/@/types/entity-ids'
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
 import { useMessageVirtualizer } from './composables/useMessageVirtualizer'
 import { getPrefetchPlan } from './messageScroll'
+import { createPrefetchLogger } from './prefetchLogger'
 
 const props = defineProps<{
   messageIds: readonly MessageId[]
@@ -110,6 +111,7 @@ const totalSize = computed(
 )
 const farFromBottom = shallowRef(false)
 const frame = createAnimationFrameController()
+const logPrefetch = createPrefetchLogger()
 
 const update = () => {
   const el = root.value
@@ -137,7 +139,8 @@ const update = () => {
   emit('latestVisible', visible ? last : undefined)
   farFromBottom.value = props.hasNewer || distance > el.clientHeight
 
-  if (props.busy) return
+  const debug = window.debugMessageScroll === true
+  if (props.busy && !debug) return
 
   const height = el.clientHeight
   const olderDistance = el.scrollTop + deferred.value
@@ -149,7 +152,8 @@ const update = () => {
     newer: props.hasNewer ? distance : Infinity
   })
 
-  if (plan.load) emit('load', plan.load, plan.fetchLimit)
+  if (debug) logPrefetch(plan, motion, el, deferred.value, props.busy)
+  if (!props.busy && plan.load) emit('load', plan.load, plan.fetchLimit)
 }
 
 const schedule = () => frame.request(update)
