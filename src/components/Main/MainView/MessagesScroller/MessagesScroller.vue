@@ -46,9 +46,11 @@ import type { MessageId } from '/@/types/entity-ids'
 
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
 import { useMessageVirtualizer } from './composables/useMessageVirtualizer'
+import { getPrefetchPlan } from './messageScroll'
 
 const props = defineProps<{
   messageIds: readonly MessageId[]
+  maxPageSize: number
   entryMessageId?: MessageId
   retainedId?: MessageId
   ready: boolean
@@ -58,7 +60,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  load: [direction: 'older' | 'newer']
+  load: [direction: 'older' | 'newer', limit: number]
   anchor: [id: MessageId]
   latestVisible: [messageId: MessageId | undefined]
 }>()
@@ -66,7 +68,9 @@ const emit = defineEmits<{
 const root = shallowRef<HTMLElement | null>(null)
 const {
   virtualizer,
+  averageRowHeight,
   active,
+  motion,
   deferred,
   measureElement,
   onScroll,
@@ -134,11 +138,18 @@ const update = () => {
   farFromBottom.value = props.hasNewer || distance > el.clientHeight
 
   if (props.busy) return
-  const threshold = el.clientHeight
-  if (props.hasNewer && distance <= threshold) emit('load', 'newer')
-  else if (props.hasOlder && el.scrollTop + deferred.value <= threshold) {
-    emit('load', 'older')
-  }
+
+  const height = el.clientHeight
+  const olderDistance = el.scrollTop + deferred.value
+  const plan = getPrefetchPlan(motion, {
+    height,
+    averageRowHeight: averageRowHeight.value,
+    maxPageSize: props.maxPageSize,
+    older: props.hasOlder ? olderDistance : Infinity,
+    newer: props.hasNewer ? distance : Infinity
+  })
+
+  if (plan.load) emit('load', plan.load, plan.fetchLimit)
 }
 
 const schedule = () => frame.request(update)
@@ -154,6 +165,7 @@ watch(
     active,
     () => props.busy,
     () => props.ready,
+    () => props.hasOlder,
     () => props.hasNewer
   ],
   schedule,

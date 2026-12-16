@@ -6,13 +6,16 @@ import {
   observeElementOffset
 } from '@tanstack/vue-virtual'
 
+import { createScrollMotion } from '../messageScroll'
+
 type Options = VirtualizerOptions<HTMLElement, HTMLElement>
 
 export const useMessageScrollCorrection = (
   active: Ref<boolean>,
-  isPinned: () => boolean,
-  onMovement: () => void
+  onMovement: () => void,
+  onScrollEnd: () => void
 ) => {
+  const motion = createScrollMotion()
   const deferred = shallowRef(0)
   const pendingWrite = shallowRef<() => void>()
   let baseline = 0
@@ -28,7 +31,12 @@ export const useMessageScrollCorrection = (
 
   const observeOffset: Options['observeElementOffset'] = (instance, notify) =>
     observeElementOffset(instance, (offset, scrolling) => {
-      if (baseline !== offset) onMovement()
+      // 補正による書き込みは baseline に反映済みなので操作分だけが残る。
+      if (scrolling && active.value && baseline !== offset) {
+        motion.move(offset - baseline, performance.now())
+        onMovement()
+      }
+
       baseline = offset
       const position = offset + deferred.value
 
@@ -42,13 +50,20 @@ export const useMessageScrollCorrection = (
       }
 
       notify(offset < 0 ? offset : Math.max(0, position), scrolling)
+
+      if (!scrolling) {
+        motion.reset()
+        onScrollEnd()
+      }
     })
 
   const scrollToFn: Options['scrollToFn'] = (offset, options, instance) => {
     const el = instance.scrollElement
     if (!el) return
 
-    const correction = !isPinned() && options.behavior === undefined
+    const correction = options.behavior === undefined
+    if (!correction) motion.reset()
+
     const movement = correction ? el.scrollTop - baseline : 0
     const target = offset + (options.adjustments ?? 0)
 
@@ -57,7 +72,7 @@ export const useMessageScrollCorrection = (
     if (
       correction &&
       instance.isScrolling &&
-      (instance.scrollDirection === 'backward' || deferred.value !== 0) &&
+      (motion.direction === 'up' || deferred.value !== 0) &&
       el.scrollTop > 0 &&
       target + movement > 0
     ) {
@@ -74,5 +89,5 @@ export const useMessageScrollCorrection = (
     }
   }
 
-  return { deferred, observeOffset, scrollToFn }
+  return { motion, deferred, observeOffset, scrollToFn }
 }

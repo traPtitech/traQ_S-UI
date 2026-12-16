@@ -20,6 +20,7 @@ import type { MessageId } from '/@/types/entity-ids'
 import { useMessageScrollCorrection } from './useMessageScrollCorrection'
 
 const FOLLOW_THRESHOLD = 50
+const ESTIMATED_ROW_HEIGHT = 96
 
 export const useMessageVirtualizer = (
   root: Ref<HTMLElement | null>,
@@ -32,16 +33,23 @@ export const useMessageVirtualizer = (
   const height = ref(0)
   let initial = true
   let pinned = !entryId
+  let followPending = false
   let prependAnchor: { index: number; measured: boolean } | undefined
 
-  const { deferred, observeOffset, scrollToFn } = useMessageScrollCorrection(
-    active,
-    () => pinned,
-    () => {
-      // 次のスクロールイベントが追加行の初回計測より先に届くことがある。
-      if (prependAnchor?.measured) prependAnchor = undefined
-    }
-  )
+  const { motion, deferred, observeOffset, scrollToFn } =
+    useMessageScrollCorrection(
+      active,
+      () => {
+        // 次のスクロールイベントが追加行の初回計測より先に届くことがある。
+        if (prependAnchor?.measured) prependAnchor = undefined
+      },
+      () => {
+        if (followPending) {
+          followPending = false
+          nextTick(position)
+        }
+      }
+    )
 
   watch(ids, (current, previous) => {
     const first = previous[0]
@@ -64,7 +72,7 @@ export const useMessageVirtualizer = (
         count: messages.length,
         getScrollElement: () => root.value,
         getItemKey: (index: number) => messages[index] ?? index,
-        estimateSize: () => 96,
+        estimateSize: () => ESTIMATED_ROW_HEIGHT,
         anchorTo: 'end' as const,
         paddingStart: 12,
         paddingEnd: 24,
@@ -104,6 +112,25 @@ export const useMessageVirtualizer = (
     })
   )
 
+  const averageRowHeight = computed(() => {
+    if (!height.value) return ESTIMATED_ROW_HEIGHT
+
+    const instance = virtualizer.value
+    let total = 0
+    let count = 0
+
+    for (const { key } of instance.getVirtualItems()) {
+      const size = instance.itemSizeCache.get(key)
+      if (!size) continue
+
+      // 極端に長い投稿が1件あるだけで先読み件数が過小になるのを防ぐ。
+      total += Math.min(size, height.value)
+      count++
+    }
+
+    return count ? total / count : ESTIMATED_ROW_HEIGHT
+  })
+
   virtualizer.value.shouldAdjustScrollPositionOnItemSizeChange = (
     item,
     _,
@@ -135,6 +162,7 @@ export const useMessageVirtualizer = (
   }
 
   const scrollToLatest = () => {
+    followPending = false
     pinned = true
     virtualizer.value.scrollToEnd()
   }
@@ -160,7 +188,11 @@ export const useMessageVirtualizer = (
       }
     }
 
-    if (pinned) scrollToLatest()
+    if (!pinned) return
+
+    // 末尾付近でも遡り始めた操作を新着の追従で止めない。
+    if (motion.direction === 'up') followPending = true
+    else scrollToLatest()
   }
 
   watch(
@@ -201,6 +233,8 @@ export const useMessageVirtualizer = (
   let savedOffset = 0
   onDeactivated(() => {
     active.value = false
+    motion.reset()
+    followPending = false
     savedOffset = virtualizer.value.scrollOffset ?? 0
   })
 
@@ -216,7 +250,9 @@ export const useMessageVirtualizer = (
 
   return {
     virtualizer,
+    averageRowHeight,
     active,
+    motion,
     deferred,
     measureElement,
     onScroll,

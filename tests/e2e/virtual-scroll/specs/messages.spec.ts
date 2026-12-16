@@ -188,6 +188,34 @@ test('上スクロール中に履歴が届いても直前の移動量を保つ',
   expect(error).toBeLessThanOrEqual(1)
 })
 
+test('末尾から遡り始めたときは行高の補正と新着追従を操作終了まで保留する', async ({
+  page
+}) => {
+  await page.evaluate(() => window.virtualScrollHarness.loadMessages(1, 100))
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(row(page, 100)).toBeInViewport()
+  await settle(page)
+
+  const movement = await scroll.evaluate(async el => {
+    el.scrollTop -= 24
+    await new Promise(requestAnimationFrame)
+    const start = el.scrollTop
+    const above = el.querySelector<HTMLElement>('[data-message-id] > div')
+    if (!above) throw new Error('missing overscan row')
+
+    above.style.minHeight = '120px'
+    await new Promise(requestAnimationFrame)
+    const afterResize = el.scrollTop - start
+    await window.virtualScrollHarness.setMessages(1, 101)
+    await new Promise(requestAnimationFrame)
+
+    return { afterResize, afterAppend: el.scrollTop - start }
+  })
+
+  expect(movement).toEqual({ afterResize: 0, afterAppend: 0 })
+  await expect.poll(() => gap(scroll)).toBeLessThanOrEqual(1)
+})
+
 test('行高の補正で上方向のスムーズスクロールが途中で止まらない', async ({
   page
 }) => {
