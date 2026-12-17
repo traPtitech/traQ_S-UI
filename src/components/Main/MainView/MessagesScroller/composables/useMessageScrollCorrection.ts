@@ -1,6 +1,7 @@
 import { type Ref, shallowRef, watch } from 'vue'
 
 import {
+  type Virtualizer,
   type VirtualizerOptions,
   elementScroll,
   observeElementOffset
@@ -12,7 +13,7 @@ type Options = VirtualizerOptions<HTMLElement, HTMLElement>
 
 export const useMessageScrollCorrection = (
   active: Ref<boolean>,
-  onMovement: () => void,
+  onMovement: (range: Virtualizer<HTMLElement, HTMLElement>['range']) => void,
   onScrollEnd: () => void
 ) => {
   const motion = createScrollMotion()
@@ -32,10 +33,8 @@ export const useMessageScrollCorrection = (
   const observeOffset: Options['observeElementOffset'] = (instance, notify) =>
     observeElementOffset(instance, (offset, scrolling) => {
       // 補正による書き込みは baseline に反映済みなので操作分だけが残る。
-      if (scrolling && active.value && baseline !== offset) {
-        motion.move(offset - baseline, performance.now())
-        onMovement()
-      }
+      const moved = scrolling && active.value && baseline !== offset
+      if (moved) motion.move(offset - baseline, performance.now())
 
       baseline = offset
       const position = offset + deferred.value
@@ -50,6 +49,7 @@ export const useMessageScrollCorrection = (
       }
 
       notify(offset < 0 ? offset : Math.max(0, position), scrolling)
+      if (moved) onMovement(instance.range)
 
       if (!scrolling) {
         motion.reset()

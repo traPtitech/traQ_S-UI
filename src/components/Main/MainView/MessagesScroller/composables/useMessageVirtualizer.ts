@@ -39,9 +39,14 @@ export const useMessageVirtualizer = (
   const { motion, deferred, observeOffset, scrollToFn } =
     useMessageScrollCorrection(
       active,
-      () => {
-        // 次のスクロールイベントが追加行の初回計測より先に届くことがある。
-        if (prependAnchor?.measured) prependAnchor = undefined
+      range => {
+        // 初回計測後も画像などで追加行が伸びるため、旧先頭が見えている間は位置を保つ。
+        if (!prependAnchor?.measured || !range) return
+
+        const { index } = prependAnchor
+        if (index < range.startIndex || index > range.endIndex) {
+          prependAnchor = undefined
+        }
       },
       () => {
         if (followPending) {
@@ -54,7 +59,17 @@ export const useMessageVirtualizer = (
   watch(ids, (current, previous) => {
     const first = previous[0]
     const index = first ? current.indexOf(first) : -1
-    prependAnchor = index > 0 ? { index, measured: false } : undefined
+    if (index > 0) {
+      prependAnchor = { index, measured: false }
+      return
+    }
+
+    if (prependAnchor) {
+      const anchor = previous[prependAnchor.index]
+      const next = anchor ? current.indexOf(anchor) : -1
+      if (next < 0) prependAnchor = undefined
+      else prependAnchor.index = next
+    }
   })
 
   const observationFrame = createAnimationFrameController()
@@ -203,6 +218,7 @@ export const useMessageVirtualizer = (
       const row = first ? virtualizer.value.elementsCache.get(first) : undefined
       if (
         prependAnchor &&
+        current[prependAnchor.index] === first &&
         row?.isConnected &&
         active.value &&
         root.value?.clientHeight

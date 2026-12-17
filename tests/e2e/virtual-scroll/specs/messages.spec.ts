@@ -93,6 +93,53 @@ test('先頭への追加、画面上下の行の高さ変更、新着で閲覧�
   await check()
 })
 
+test('過去ログを遡り始めても旧先頭が見える間は追加行の遅延描画を補正する', async ({
+  page
+}) => {
+  await page.evaluate(() => window.virtualScrollHarness.loadMessages(101, 30))
+  const scroll = page.getByTestId('messages-scroll')
+  const first = row(page, 101)
+  await expect(row(page, 130)).toBeInViewport()
+  await scroll.evaluate(el => {
+    el.scrollTop = 0
+  })
+  await expect(first).toBeInViewport()
+  await page.evaluate(() => window.virtualScrollHarness.setMessages(71, 60))
+  await settle(page)
+  await scroll.evaluate(el => {
+    el.scrollTop -= 240
+  })
+  await settle(page)
+
+  const before = await top(first)
+  await page.evaluate(() => window.virtualScrollHarness.setMessages(71, 61))
+
+  for (const id of [99, 100]) {
+    await row(page, id)
+      .locator('div')
+      .evaluate(el => {
+        el.style.minHeight = '300px'
+      })
+  }
+
+  await settle(page)
+  expect(Math.abs((await top(first)) - before)).toBeLessThanOrEqual(1)
+
+  await scroll.evaluate(el => {
+    el.scrollTop -= 940
+  })
+  await settle(page)
+  await expect(first).not.toBeInViewport()
+  const visible = row(page, 94)
+  await expect(visible).toBeInViewport()
+  const position = await top(visible)
+  await visible.locator('div').evaluate(el => {
+    el.style.minHeight = '300px'
+  })
+  await settle(page)
+  expect(Math.abs((await top(visible)) - position)).toBeLessThanOrEqual(1)
+})
+
 test('メッセージへの移動とスクロールできない場合の先読み', async ({ page }) => {
   await page.evaluate(() =>
     window.virtualScrollHarness.loadMessages(1, 1000, '500')
