@@ -38,6 +38,12 @@ const removeInvisibleCharacters = makeInvisibleCharactersRemover()
   display: inline;
   word-break: break-all;
   cursor: pointer;
+
+  // Webkitではtext-autospaceの空白が幅計算に含まれないため、改行が発生し、レイアウトが崩れる
+  // そのため、Webkitではtext-autospaceを無効化する
+  @supports (-webkit-nbsp-mode: space) {
+    text-autospace: no-autospace;
+  }
 }
 .numberWrap {
   display: inline-flex;
