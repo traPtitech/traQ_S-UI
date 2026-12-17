@@ -52,6 +52,30 @@ describe('messages store', () => {
     expect(store.messagesMap.value.size).toBe(2000)
   })
 
+  it('本文が同じ間は描画結果のキーを維持し、ピンやスタンプは更新する', () => {
+    const store = useMessagesStore(createPinia())
+    store.extendMessagesMap([message('a')])
+    const original = store.messagesMap.value.get('a')
+    const stamp = {
+      userId: 'user',
+      stampId: 'stamp',
+      count: 1,
+      createdAt: message('a').createdAt,
+      updatedAt: message('a').updatedAt
+    }
+
+    store.extendMessagesMap([
+      { ...message('a'), pinned: true, stamps: [stamp] }
+    ])
+    expect(store.messagesMap.value.get('a')).toBe(original)
+    expect(original?.pinned).toBe(true)
+    expect(original?.stamps).toEqual([stamp])
+
+    store.extendMessagesMap([{ ...message('a'), content: 'edited' }])
+    expect(store.messagesMap.value.get('a')).not.toBe(original)
+    expect(store.messagesMap.value.get('a')?.content).toBe('edited')
+  })
+
   it('同時取得の途中で削除されたメッセージを復活させない', async () => {
     const store = useMessagesStore(createPinia())
     const deferred = Promise.withResolvers<{ data: Message }>()

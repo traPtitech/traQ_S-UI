@@ -49,7 +49,12 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
         continue
       }
 
-      cache.set(message.id, message)
+      // 本文が同じなら描画結果のキャッシュキーになっているオブジェクトを維持
+      if (current && current.content === message.content) {
+        Object.assign(current, message)
+      } else {
+        cache.set(message.id, message)
+      }
     }
   }
   const deleteMessage = (messageId: MessageId) => {
