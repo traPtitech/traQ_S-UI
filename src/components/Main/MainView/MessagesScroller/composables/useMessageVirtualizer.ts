@@ -17,9 +17,9 @@ import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 import { measureElementHeight, measureRow } from '/@/lib/dom/measureRow'
 import type { MessageId } from '/@/types/entity-ids'
 
+import { useMessageScrollAnchor } from './useMessageScrollAnchor'
 import { useMessageScrollCorrection } from './useMessageScrollCorrection'
 
-const FOLLOW_THRESHOLD = 50
 const ESTIMATED_ROW_HEIGHT = 96
 
 export const useMessageVirtualizer = (
@@ -31,46 +31,11 @@ export const useMessageVirtualizer = (
 ) => {
   const active = ref(true)
   const height = ref(0)
-  let initial = true
-  let pinned = !entryId
-  let followPending = false
-  let prependAnchor: { index: number; measured: boolean } | undefined
-
+  const anchor = useMessageScrollAnchor(root, ids, hasNewer, entryId)
   const { motion, deferred, observeOffset, scrollToFn } =
-    useMessageScrollCorrection(
-      active,
-      range => {
-        // 初回計測後も画像などで追加行が伸びるため、旧先頭が見えている間は位置を保つ。
-        if (!prependAnchor?.measured || !range) return
-
-        const { index } = prependAnchor
-        if (index < range.startIndex || index > range.endIndex) {
-          prependAnchor = undefined
-        }
-      },
-      () => {
-        if (followPending) {
-          followPending = false
-          nextTick(position)
-        }
-      }
-    )
-
-  watch(ids, (current, previous) => {
-    const first = previous[0]
-    const index = first ? current.indexOf(first) : -1
-    if (index > 0) {
-      prependAnchor = { index, measured: false }
-      return
-    }
-
-    if (prependAnchor) {
-      const anchor = previous[prependAnchor.index]
-      const next = anchor ? current.indexOf(anchor) : -1
-      if (next < 0) prependAnchor = undefined
-      else prependAnchor.index = next
-    }
-  })
+    useMessageScrollCorrection(active, anchor.onMovement, () => {
+      if (anchor.followPending) nextTick(position)
+    })
 
   const observationFrame = createAnimationFrameController()
   const pendingRows = new Set<HTMLElement>()
@@ -89,17 +54,15 @@ export const useMessageVirtualizer = (
         getItemKey: (index: number) => messages[index] ?? index,
         estimateSize: () => ESTIMATED_ROW_HEIGHT,
         anchorTo: 'end' as const,
+        // ジャンプ先が末尾に近くても、画像の読み込みで末尾に引き寄せない。
+        scrollEndThreshold: anchor.atEntry ? -1 : undefined,
         paddingStart: 12,
         paddingEnd: 24,
         scrollPaddingStart: height.value / 3,
         overscan: 6,
         measureElement: (element, entry, instance) => {
-          if (
-            entry &&
-            prependAnchor &&
-            instance.indexFromElement(element) < prependAnchor.index
-          ) {
-            prependAnchor.measured = true
+          if (entry && anchor.prependIndex !== undefined) {
+            anchor.onMeasure(instance.indexFromElement(element))
           }
 
           if (entry && !observationFrame.isActive) {
@@ -151,16 +114,12 @@ export const useMessageVirtualizer = (
     _,
     instance
   ) => {
-    // 先頭の余白に一部見えている行も、追加前から読んでいた本文より上にある。
-    if (prependAnchor) {
-      const { index, measured } = prependAnchor
-      if (item.index < index || (!measured && item.index === index)) return true
-    }
-
     const offset = instance.scrollOffset ?? 0
-    return instance.itemSizeCache.has(item.key)
+    const aboveViewport = instance.itemSizeCache.has(item.key)
       ? item.end <= offset
       : item.start < offset
+
+    return anchor.shouldAdjust(item.index, aboveViewport)
   }
 
   onUpdated(() => virtualizer.value.measureElement(null))
@@ -177,37 +136,23 @@ export const useMessageVirtualizer = (
   }
 
   const scrollToLatest = () => {
-    followPending = false
-    pinned = true
+    anchor.followLatest()
     virtualizer.value.scrollToEnd()
   }
 
   const onScroll = () => {
-    const el = root.value
-    if (!el || !active.value || !el.clientHeight) return
-
-    const atBottom =
-      el.scrollHeight - el.clientHeight - el.scrollTop <= FOLLOW_THRESHOLD
-    if (!atBottom || !hasNewer()) pinned = atBottom
+    if (active.value) anchor.onScroll()
   }
 
   const position = () => {
     if (!active.value || !height.value || !ids().length) return
 
-    if (initial) {
-      initial = false
-      const index = entryId ? ids().indexOf(entryId) : -1
-      if (index >= 0) {
-        virtualizer.value.scrollToIndex(index, { align: 'start' })
-        return
-      }
+    const target = anchor.nextTarget(motion.direction === 'up')
+    if (target?.type === 'entry') {
+      virtualizer.value.scrollToIndex(target.index, { align: 'start' })
+    } else if (target?.type === 'latest') {
+      scrollToLatest()
     }
-
-    if (!pinned) return
-
-    // 末尾付近でも遡り始めた操作を新着の追従で止めない。
-    if (motion.direction === 'up') followPending = true
-    else scrollToLatest()
   }
 
   watch(
@@ -215,18 +160,16 @@ export const useMessageVirtualizer = (
     (current, previous) => {
       // 同日の履歴を追加すると旧先頭の日付区切りが消えるため、本文の位置を保つ。
       const first = previous[0]
+      const index = anchor.prependIndex
       const row = first ? virtualizer.value.elementsCache.get(first) : undefined
       if (
-        prependAnchor &&
-        current[prependAnchor.index] === first &&
+        index !== undefined &&
+        current[index] === first &&
         row?.isConnected &&
         active.value &&
         root.value?.clientHeight
       ) {
-        virtualizer.value.resizeItem(
-          prependAnchor.index,
-          measureElementHeight(row)
-        )
+        virtualizer.value.resizeItem(index, measureElementHeight(row))
       }
 
       // Virtual は計測済みの高さを行の破棄後もキーごとに保持する。
@@ -250,7 +193,6 @@ export const useMessageVirtualizer = (
   onDeactivated(() => {
     active.value = false
     motion.reset()
-    followPending = false
     savedOffset = virtualizer.value.scrollOffset ?? 0
   })
 
@@ -259,7 +201,7 @@ export const useMessageVirtualizer = (
     active.value = true
 
     nextTick(() => {
-      if (pinned) scrollToLatest()
+      if (anchor.isFollowing) scrollToLatest()
       else virtualizer.value.scrollToOffset(savedOffset)
     })
   })
