@@ -8,7 +8,6 @@ import apis from '/@/lib/apis'
 import { compareDateString } from '/@/lib/basic/date'
 import type { SearchMessageSortKey } from '/@/lib/searchMessage/queryParser'
 import { useCommandPalette } from '/@/store/app/commandPalette'
-import { useMessagesStore } from '/@/store/entities/messages'
 
 const useSortMessages = (
   messages: Ref<DeepReadonly<Message[]>>,
@@ -73,7 +72,6 @@ const useSearchMessages = () => {
   const { parseQuery, toSearchMessageParam } = useQueryParser()
   const { query, searchState, setSearchResult, resetPaging, addSearchHistory } =
     useCommandPalette()
-  const { extendMessagesMap } = useMessagesStore()
 
   const currentSortKey = computed({
     get: () => searchState.value.currentSortKey,
@@ -121,7 +119,6 @@ const useSearchMessages = () => {
     const {
       data: { hits, totalHits }
     } = await apis.searchMessages(...toSearchMessageParam(queryObject, option))
-    extendMessagesMap(hits)
     fetchingSearchResult.value = false
 
     setSearchResult(true, hits, totalHits)

@@ -1,5 +1,5 @@
 <template>
-  <div :class="$style.container">
+  <div :class="$style.container" :data-layout-pending="pending || undefined">
     <MessageOgpListItem
       v-for="(item, index) in ogpItems"
       :key="`${item.url}-${index}`"
@@ -13,8 +13,9 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
 
-import { isDefined } from '/@/lib/basic/array'
-import { useMessagesStore } from '/@/store/entities/messages'
+import { useQueries } from '@tanstack/vue-query'
+
+import { ogpOptions } from '/@/queries/messageResources'
 
 import MessageOgpListItem from './MessageOgpListItem.vue'
 
@@ -27,16 +28,16 @@ const props = withDefaults(
   }
 )
 
-const { ogpDataMap } = useMessagesStore()
+const queries = useQueries({
+  queries: computed(() => props.externalUrls.map(ogpOptions))
+})
+const pending = computed(() => queries.value.some(query => query.isPending))
 
 const ogpItems = computed(() =>
-  props.externalUrls
-    .map((url: string) => {
-      const ogpData = ogpDataMap.value.get(url)
-      return isDefined(ogpData) ? { url, ogpData } : undefined
-    })
-    .filter(isDefined)
-    .filter(({ ogpData }) => ogpData.title)
+  queries.value.flatMap(({ data }, index) => {
+    const url = props.externalUrls[index]
+    return url && data?.title ? [{ url, ogpData: data }] : []
+  })
 )
 </script>
 

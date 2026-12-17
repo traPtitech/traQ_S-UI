@@ -10,7 +10,35 @@
       :data-route-path="route.path"
       :class="$style.panel"
     >
-      <RouterView v-if="view === 'groups'" />
+      <ChannelMessages
+        v-if="view === 'channel'"
+        channel-id="test"
+        :entry-message-id="entry"
+      />
+      <MessagesScroller
+        v-else-if="view === 'messages'"
+        :message-ids="messageIds"
+        :max-page-size="90"
+        :retained-id="retainedId"
+        :entry-message-id="entry"
+        synchronized
+        has-older
+        :has-newer="false"
+        :busy="false"
+        @load="loads++"
+        @latest-visible="latestVisible = $event"
+      >
+        <template #default="{ messageId }">
+          <div
+            :style="{ height: 60 + (Number(messageId) % 3) * 12 + 'px' }"
+            :data-latest="latestVisible"
+            :data-loads="loads"
+          >
+            {{ messageId }}
+          </div>
+        </template>
+      </MessagesScroller>
+      <RouterView v-else-if="view === 'groups'" />
       <ChannelsTab v-else-if="view === 'channels'" data-testid="channels-tab" />
       <HomeTab v-else-if="view === 'home'" data-testid="home-scroll" />
       <div
@@ -46,6 +74,8 @@ import { UserPermission } from '@traptitech/traq'
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ChannelMessages from '/@/components/Main/MainView/MessagesScroller/ChannelMessages.vue'
+import MessagesScroller from '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue'
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
 import ChannelsTab from '/@/components/Main/NavigationBar/NavigationContent/ChannelsTab.vue'
 import HomeTab from '/@/components/Main/NavigationBar/NavigationContent/HomeTab.vue'
@@ -61,6 +91,7 @@ import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
 import { entityMitt } from '/@/store/entities/mitt'
@@ -87,6 +118,7 @@ channels.bothChannelsMapFetched.value = true
 
 const settings = useBrowserSettings()
 const subscription = useSubscriptionStore()
+const { visibleLatest } = useViewStateSenderStore()
 const { starredChannelSet } = useStarredChannels()
 const me = useMeStore()
 const { shouldShowModal, currentState: currentModal } = useModalStore()
@@ -94,7 +126,14 @@ const route = useRoute()
 const router = useRouter()
 
 const generation = ref(0)
-const view = ref<ChannelFixture['view'] | 'groups'>('channels')
+const view = ref<ChannelFixture['view'] | 'groups' | 'messages' | 'channel'>(
+  'channels'
+)
+const messageIds = ref<string[]>([])
+const retainedId = ref<string>()
+const entry = ref<string>()
+const latestVisible = ref<string>()
+const loads = ref(0)
 const width = ref(320)
 const visible = ref(true)
 provideNavigationVisibility(visible)
@@ -147,6 +186,7 @@ const setUnread = async (count: number) => {
 
 window.virtualScrollHarness = {
   ready,
+  isMonitoring: () => [...visibleLatest.value.values()].includes('test'),
 
   async load(fixture = {}) {
     await ready
@@ -176,6 +216,42 @@ window.virtualScrollHarness = {
     await nextTick()
   },
 
+  async loadChannel(id) {
+    if (!me.detail.value) throw new Error('Missing user')
+    useUsersStore().usersMap.value.set('me', me.detail.value)
+    const since = new Date(30000).toISOString()
+    subscription.unreadChannelsMap.value.set('test', {
+      channelId: 'test',
+      count: 1,
+      oldestMessageId: '30',
+      since,
+      updatedAt: since,
+      noticeable: false
+    })
+    entry.value = id
+    view.value = 'channel'
+    generation.value++
+    await nextTick()
+  },
+
+  async loadMessages(start, count, id) {
+    entry.value = id
+    loads.value = 0
+    latestVisible.value = undefined
+    view.value = 'messages'
+    generation.value++
+    await window.virtualScrollHarness.setMessages(start, count)
+  },
+  async setRetainedId(id) {
+    retainedId.value = id
+    await nextTick()
+  },
+  async setMessages(start, count) {
+    messageIds.value = Array.from({ length: count }, (_, i) =>
+      String(start + i)
+    )
+    await nextTick()
+  },
   async loadGroups({ managesAllGroups = true, path = groupsPath } = {}) {
     await ready
     if (!me.detail.value) throw new Error('Missing logged-in user')

@@ -24,9 +24,9 @@ import { computed, nextTick, ref, watch } from 'vue'
 
 import useMarkdownInternalHandler from '/@/composables/markdown/useMarkdownInternalHandler'
 import {
-  render,
   renderInline,
-  renderInlineIfReady
+  renderInlineIfReady,
+  renderPreview
 } from '/@/lib/markdown/markdown'
 
 const props = withDefaults(
@@ -57,7 +57,7 @@ watch(
 
     const result = inline
       ? (renderInlineIfReady(content) ?? (await renderInline(content)))
-      : await render(content)
+      : await renderPreview(content)
 
     if (cancelled) return
 

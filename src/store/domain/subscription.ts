@@ -13,7 +13,6 @@ import { wsListener } from '/@/lib/websocket'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { messageMitt } from '/@/store/entities/messages'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useTrueChangedPromise } from '/@/store/utils/promise'
 import type { ChannelId, DMChannelId } from '/@/types/entity-ids'
 
 import { useMeStore } from './me'
@@ -47,10 +46,6 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   )
 
   const unreadChannelsMapFetched = ref(false)
-
-  const unreadChannelsMapInitialFetchPromise = useTrueChangedPromise(
-    unreadChannelsMapFetched
-  )
 
   const setUnreadChannelsMap = (
     newUnreadChannelsMap: Map<ChannelId, UnreadChannel>
@@ -99,17 +94,18 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
    * 既読にするときに利用
    */
   const deleteUnreadChannelWithSend = async (channelId: ChannelId) => {
-    // 未読を取得していないと未読を表示できないため (また既読にできないため)
-    await unreadChannelsMapInitialFetchPromise
+    const unread = unreadChannelsMap.value.get(channelId)
+    if (!unread) return
 
-    const isUnreadChannel = unreadChannelsMap.value.has(channelId)
-    if (isUnreadChannel) {
-      // チャンネルを既読にする
-      // (サーバーから削除すればwsから変更を受け取ることでローカルも変更される)
-      apis.readChannel(channelId)
-      // ただし他端末で閲覧中の場合は未読に追加されないので
-      // 既読イベントが送信されてこないのでローカルでも既読にする
-      deleteUnreadChannel(channelId)
+    try {
+      await apis.readChannel(channelId)
+      // 送信後に別の投稿が届いていたら、その未読は残す。
+      if (unreadChannelsMap.value.get(channelId) === unread) {
+        deleteUnreadChannel(channelId)
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('チャンネルの既読処理に失敗しました', error)
     }
   }
 
@@ -210,7 +206,6 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
 
   return {
     unreadChannelsMap,
-    unreadChannelsMapInitialFetchPromise,
     subscriptionMap,
     subscribedChannels,
     deleteUnreadChannelWithSend,

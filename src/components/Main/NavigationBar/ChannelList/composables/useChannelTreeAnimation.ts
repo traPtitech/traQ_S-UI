@@ -4,6 +4,8 @@ import type { ComputedRef, Ref } from 'vue'
 import type { Virtualizer } from '@tanstack/vue-virtual'
 import { useEventListener } from '@vueuse/core'
 
+import { measureElementHeight } from '/@/lib/dom/measureRow'
+
 import {
   type ActiveChannelTreeAnimation,
   CHANNEL_TREE_ANIMATION_DURATION_MS,
@@ -13,7 +15,6 @@ import {
   getVisibleChannelTreeAnimation,
   resizeChannelTreeAnimation
 } from '../channelTreeAnimation'
-import { measureChannelTreeHeight } from '../channelTreeMeasurement'
 import type { FlatChannelItem } from './useChannelFlatList'
 
 const TREE_ANIMATION_FALLBACK_MS = CHANNEL_TREE_ANIMATION_DURATION_MS + 50
@@ -100,7 +101,7 @@ const useChannelTreeAnimation = <
       // 行の入れ替え中にスクロール範囲が縮むとブラウザーが位置を補正しようとする
       element.style.setProperty(
         '--tree-min-height',
-        `${measureChannelTreeHeight(element)}px`
+        `${measureElementHeight(element)}px`
       )
     }
 

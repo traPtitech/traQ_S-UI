@@ -98,6 +98,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (e: 'clickToNewMessageButton'): void
+  (e: 'posted', channelId: ChannelId): void
 }>()
 
 const { isMobile } = useResponsive()
@@ -147,7 +148,11 @@ const onAddAttachments = async (files: File[]) => {
   }
 }
 
-const { postMessage, isPosting, progress } = usePostMessage(channelId)
+const { postMessage: send, isPosting, progress } = usePostMessage(channelId)
+const postMessage = async () => {
+  const target = channelId.value
+  if (await send()) emit('posted', target)
+}
 
 const canPostMessage = computed(() => !isPosting.value && !isEmpty.value)
 const showKeyGuide = computed(

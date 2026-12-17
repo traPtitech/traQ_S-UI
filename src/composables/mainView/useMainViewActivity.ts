@@ -8,8 +8,10 @@ export const provideMainViewActivity = (isActive: Readonly<Ref<boolean>>) => {
   provide(mainViewActivityKey, isActive)
 }
 
+export const useMainViewActivity = () => inject(mainViewActivityKey, null)
+
 export const useCloseOnMainViewInactive = (close: () => void) => {
-  const isActive = inject(mainViewActivityKey, null)
+  const isActive = useMainViewActivity()
   if (!isActive) return
 
   watch(isActive, active => {
