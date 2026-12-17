@@ -13,7 +13,10 @@ type Options = VirtualizerOptions<HTMLElement, HTMLElement>
 
 export const useMessageScrollCorrection = (
   active: Ref<boolean>,
-  onMovement: (range: Virtualizer<HTMLElement, HTMLElement>['range']) => void,
+  onMovement: (
+    range: Virtualizer<HTMLElement, HTMLElement>['range'],
+    previousOffset: number
+  ) => void,
   onScrollEnd: () => void
 ) => {
   const motion = createScrollMotion()
@@ -33,7 +36,11 @@ export const useMessageScrollCorrection = (
   const observeOffset: Options['observeElementOffset'] = (instance, notify) =>
     observeElementOffset(instance, (offset, scrolling) => {
       // 補正による書き込みは baseline に反映済みなので操作分だけが残る。
-      const moved = scrolling && active.value && baseline !== offset
+      const previousOffset = baseline
+      const moved = active.value && baseline !== offset
+
+      // 前の操作の終了判定が次の scroll より先に走った場合は、移動量を次のイベントに残す。
+      if (moved && !scrolling) return
       if (moved) motion.move(offset - baseline, performance.now())
 
       baseline = offset
@@ -49,7 +56,8 @@ export const useMessageScrollCorrection = (
       }
 
       notify(offset < 0 ? offset : Math.max(0, position), scrolling)
-      if (moved) onMovement(instance.range)
+
+      if (moved) onMovement(instance.range, previousOffset)
 
       if (!scrolling) {
         motion.reset()

@@ -140,6 +140,64 @@ test('過去ログを遡り始めても旧先頭が見える間は追加行の�
   expect(Math.abs((await top(visible)) - position)).toBeLessThanOrEqual(1)
 })
 
+test('ジャンプ先より前の行が遅れて伸びても、操作を始めるまで移動先の位置を保つ', async ({
+  page
+}) => {
+  await page.evaluate(() =>
+    window.virtualScrollHarness.loadMessages(71, 60, '100')
+  )
+  const scroll = page.getByTestId('messages-scroll')
+  const entry = row(page, 100)
+  const previous = row(page, 99)
+  await expect(entry).toBeInViewport()
+  await expect(previous).toBeInViewport()
+  await settle(page)
+
+  const before = await top(entry)
+  await previous.locator('div').evaluate(el => {
+    el.style.minHeight = '300px'
+  })
+  await settle(page)
+  expect(Math.abs((await top(entry)) - before)).toBeLessThanOrEqual(1)
+
+  await scroll.evaluate(async el => {
+    const moved = new Promise(resolve =>
+      el.addEventListener('scroll', resolve, { once: true })
+    )
+    el.scrollTop -= 180
+    await moved
+  })
+  await settle(page)
+  expect(Math.abs((await top(entry)) - before - 180)).toBeLessThanOrEqual(1)
+
+  const position = await top(previous)
+  await previous.locator('div').evaluate(el => {
+    el.style.minHeight = '420px'
+  })
+  await settle(page)
+  expect(Math.abs((await top(previous)) - position)).toBeLessThanOrEqual(1)
+})
+
+test('末尾付近にジャンプした後に下の投稿が伸びても末尾へ追従しない', async ({
+  page
+}) => {
+  await page.evaluate(() =>
+    window.virtualScrollHarness.loadMessages(71, 31, '100')
+  )
+  const entry = row(page, 100)
+  await expect(entry).toBeInViewport()
+  await settle(page)
+  const before = await top(entry)
+
+  await row(page, 101)
+    .locator('div')
+    .evaluate(el => {
+      el.style.minHeight = '360px'
+    })
+  await settle(page)
+  expect(Math.abs((await top(entry)) - before)).toBeLessThanOrEqual(1)
+})
+
 test('メッセージへの移動とスクロールできない場合の先読み', async ({ page }) => {
   await page.evaluate(() =>
     window.virtualScrollHarness.loadMessages(1, 1000, '500')
