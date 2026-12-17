@@ -4,7 +4,7 @@
     ref="scroller"
     :message-ids="state.ids"
     :max-page-size="timeline.maxPageSize"
-    :ready="state.ready"
+    :synchronized="state.synchronized"
     :has-older="state.hasOlder"
     :has-newer="state.hasNewer"
     :busy="!!state.loading || !!state.failed"

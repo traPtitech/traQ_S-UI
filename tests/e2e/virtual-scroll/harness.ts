@@ -17,6 +17,7 @@ declare global {
   interface Window {
     virtualScrollHarness: {
       ready: Promise<void>
+      isMonitoring: () => boolean
       load: (fixture?: ChannelFixture) => Promise<void>
       loadChannel: (entryId?: string) => Promise<void>
       loadMessages: (

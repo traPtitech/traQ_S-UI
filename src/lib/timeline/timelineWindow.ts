@@ -23,6 +23,8 @@ export const createTimelineWindow = (
   limit: number
 ) => {
   const owner = cache.createMessageOwner()
+  for (const id of state.ids) owner.add(id)
+
   let anchor: MessageId | undefined
   let newerOffset = 0
 
@@ -139,8 +141,14 @@ export const createTimelineWindow = (
     }
 
     trim(ids, direction !== 'older')
-    state.ids = ids
-    state.ready = true
+    if (
+      ids.length !== state.ids.length ||
+      ids.some((id, index) => id !== state.ids[index])
+    ) {
+      state.ids = ids
+    }
+
+    state.synchronized = true
   }
 
   return {

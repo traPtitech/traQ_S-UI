@@ -42,11 +42,14 @@ export interface TimelineSource {
 
 export type Direction = 'initial' | 'latest' | 'older' | 'newer'
 
-export interface TimelineState {
+export interface TimelineSnapshot {
   ids: readonly MessageId[]
   hasOlder: boolean
+}
+
+export interface TimelineState extends TimelineSnapshot {
   hasNewer: boolean
-  ready: boolean
+  synchronized: boolean
   loading: Direction | null
   failed: Direction | null
 }
@@ -60,13 +63,19 @@ export interface MessageCache {
 export const createTimeline = (
   source: TimelineSource,
   cache: MessageCache,
-  limit = MAX_MESSAGES
+  {
+    limit = MAX_MESSAGES,
+    snapshot
+  }: {
+    limit?: number
+    snapshot?: TimelineSnapshot
+  } = {}
 ) => {
   const state = shallowReactive<TimelineState>({
-    ids: [],
-    hasOlder: false,
+    ids: snapshot?.ids ?? [],
+    hasOlder: snapshot?.hasOlder ?? false,
     hasNewer: false,
-    ready: false,
+    synchronized: false,
     loading: null,
     failed: null
   })
@@ -81,7 +90,7 @@ export const createTimeline = (
     if (controller.signal.aborted || state.ids.includes(message.id)) return
 
     if (
-      !state.ready ||
+      !state.synchronized ||
       state.hasNewer ||
       resync ||
       state.loading === 'latest'
@@ -195,7 +204,7 @@ export const createTimeline = (
 
     const deferred = resync
     resync = false
-    if (!state.ready) return load('initial')
+    if (!state.synchronized) return load('initial')
     if (state.hasNewer && !deferred && state.failed !== 'newer') return
 
     state.hasNewer = true
