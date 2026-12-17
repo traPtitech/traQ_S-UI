@@ -17,7 +17,7 @@
       }"
     >
       <MessagesScrollerSeparator
-        v-if="ready && !messageIds.length"
+        v-if="synchronized && !messageIds.length"
         title="これ以上メッセージはありません"
         :class="$style.noMoreSeparator"
       />
@@ -69,7 +69,7 @@ const props = defineProps<{
   maxPageSize: number
   entryMessageId?: MessageId
   retainedId?: MessageId
-  ready: boolean
+  synchronized: boolean
   hasOlder: boolean
   hasNewer: boolean
   busy: boolean
@@ -110,7 +110,7 @@ const retained = computed<MessageId | undefined>(previous => {
 
 const { revealed, reveal } = useInitialLayout(
   root,
-  () => active.value && props.ready && props.messageIds.length > 0
+  () => active.value && props.messageIds.length > 0
 )
 
 // 初期位置への移動前も本文は計測し、仮の表示範囲での埋め込みの取得だけを保留する。
@@ -152,7 +152,7 @@ const update = () => {
   const el = root.value
   if (
     !active.value ||
-    !props.ready ||
+    !props.synchronized ||
     !el?.clientHeight ||
     !reachedEntry.value
   ) {
@@ -222,7 +222,7 @@ watch(
     active,
     revealed,
     () => props.busy,
-    () => props.ready,
+    () => props.synchronized,
     () => props.hasOlder,
     () => props.hasNewer
   ],

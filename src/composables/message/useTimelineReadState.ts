@@ -37,9 +37,15 @@ export const useTimelineReadState = (
 
   const viewingLatest = computed(() => {
     const id = visibleId.value
-    if (!id || state.ids.at(-1) !== id || state.hasNewer || !state.ready) {
+    if (
+      !id ||
+      state.ids.at(-1) !== id ||
+      state.hasNewer ||
+      !state.synchronized
+    ) {
       return false
     }
+
     const message = messagesMap.value.get(id)
     if (!message) return false
 
