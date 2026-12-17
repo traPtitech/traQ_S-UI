@@ -154,6 +154,51 @@ test('描画範囲の外で準備したリンクプレビューをスクロー�
   expect(previews.filter(url => url.endsWith('/42'))).toHaveLength(1)
 })
 
+test('単体画像はサムネイルの読み込み前から表示領域を確保する', async ({
+  page
+}) => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  const content = new URL('/files/' + id, page.url()).href
+  const thumbnail = Promise.withResolvers<void>()
+
+  await page.route('**/api/v3/users/me/unread/test', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: [{ ...message(60), content }],
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+  await page.route('**/api/v3/files/*/meta', route =>
+    route.fulfill({
+      json: {
+        id,
+        name: 'portrait.png',
+        mime: 'image/png',
+        thumbnails: [{ type: 'image', width: 300, height: 450 }]
+      }
+    })
+  )
+  await page.route('**/api/v3/files/*/thumbnail', async route => {
+    await thumbnail.promise
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"/>'
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const image = page.getByAltText('portrait.png')
+  const size = () => image.evaluate(el => [el.clientWidth, el.clientHeight])
+  const before = await size()
+  thumbnail.resolve()
+  await image.evaluate(el => (el as HTMLImageElement).decode())
+
+  expect(before[0]).toBeGreaterThan(0)
+  expect(await size()).toEqual(before)
+})
+
 test('複数画像の応答が前後しても単体用の大きな画像を挟まない', async ({
   page
 }) => {
