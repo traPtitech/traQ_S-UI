@@ -1,14 +1,11 @@
 <template>
   <template v-if="canShow">
     <router-link v-if="isLarge" :to="fileLink" :class="$style.largeContainer">
-      <!--
-        height, widthはlayout shift対策
-        https://www.mizdra.net/entry/2020/05/31/192613
-      -->
       <img
         draggable="false"
         :alt="name"
         :src="fileThumbnailPath"
+        :style="thumbnailStyle"
         :height="fileThumbnailSize.height"
         :width="fileThumbnailSize.width"
       />
@@ -26,6 +23,8 @@
 </template>
 
 <script lang="ts" setup>
+import { computed } from 'vue'
+
 import PlayIcon from '/@/components/UI/PlayIcon.vue'
 import useFileThumbnail from '/@/composables/files/useFileThumbnail'
 import type { ChannelId, DMChannelId, FileId } from '/@/types/entity-ids'
@@ -50,6 +49,16 @@ const {
   fileThumbnailSize,
   isAnimatedImage
 } = useFileThumbnail(props)
+
+const thumbnailStyle = computed(() => {
+  const { width, height } = fileThumbnailSize.value
+  if (!width || !height) return
+
+  return {
+    '--thumbnail-width': `${width}px`,
+    '--thumbnail-ratio': width / height
+  }
+})
 </script>
 
 <style lang="scss" module>
@@ -88,12 +97,18 @@ const {
     color: $theme-background-secondary-border;
   }
   max-width: 100%;
+
   img {
     width: clamp(100px, 100%, 600px);
     height: auto;
     max-height: 450px;
     object-fit: contain;
     cursor: pointer;
+
+    // 親の幅も画像に依存するため、読み込み前にサムネイルの寸法から幅を決める。
+    &[width][height] {
+      width: min(var(--thumbnail-width), 450px * var(--thumbnail-ratio), 600px);
+    }
   }
 }
 .playIcon {
