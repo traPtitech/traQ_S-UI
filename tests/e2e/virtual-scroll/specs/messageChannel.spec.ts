@@ -18,6 +18,54 @@ const message = (id: number) => {
   }
 }
 
+test('再訪時は最新ページを先に表示し、照合後の末尾が見えるまで既読と Monitoring を保留する', async ({
+  page
+}) => {
+  const refresh = Promise.withResolvers<void>()
+  let requests = 0
+  let reads = 0
+  const monitoring = () =>
+    page.evaluate(() => window.virtualScrollHarness.isMonitoring())
+
+  await page.route('**/api/v3/users/me/unread/test', async route => {
+    reads++
+    await route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/v3/channels/test/messages?*', async route => {
+    requests++
+    if (requests > 1) await refresh.promise
+
+    const json =
+      requests === 1
+        ? [message(60), message(59)]
+        : [message(61), { ...message(60), content: 'edited' }]
+    await route.fulfill({ json, headers: { 'x-traq-more': 'false' } })
+  })
+
+  const open = () =>
+    page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const scroll = page.getByTestId('messages-scroll')
+  await open()
+  await expect.poll(() => reads).toBe(1)
+  await expect.poll(monitoring).toBe(true)
+
+  await page.evaluate(() => window.virtualScrollHarness.loadMessages(1, 10))
+  await expect.poll(monitoring).toBe(false)
+  await open()
+  await expect.poll(() => requests).toBe(2)
+  await expect(scroll.getByText('Message 60')).toBeInViewport()
+  await expect(scroll.getByText('Message 60')).toBeVisible()
+  expect(await monitoring()).toBe(false)
+  expect(reads).toBe(1)
+
+  refresh.resolve()
+  await expect(scroll.getByText('Message 61')).toBeInViewport()
+  await expect(scroll.getByText('edited')).toBeVisible()
+  await expect(scroll.getByText('Message 59')).toHaveCount(0)
+  await expect.poll(monitoring).toBe(true)
+  await expect.poll(() => reads).toBe(2)
+})
+
 test('コードブロックの開閉を再マウント前の状態で復元し、チャンネルを開き直すと初期化する', async ({
   page
 }) => {

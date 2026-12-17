@@ -21,7 +21,7 @@
         :max-page-size="90"
         :retained-id="retainedId"
         :entry-message-id="entry"
-        ready
+        synchronized
         has-older
         :has-newer="false"
         :busy="false"
@@ -91,6 +91,7 @@ import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
 import { entityMitt } from '/@/store/entities/mitt'
@@ -117,6 +118,7 @@ channels.bothChannelsMapFetched.value = true
 
 const settings = useBrowserSettings()
 const subscription = useSubscriptionStore()
+const { visibleLatest } = useViewStateSenderStore()
 const { starredChannelSet } = useStarredChannels()
 const me = useMeStore()
 const { shouldShowModal, currentState: currentModal } = useModalStore()
@@ -184,6 +186,7 @@ const setUnread = async (count: number) => {
 
 window.virtualScrollHarness = {
   ready,
+  isMonitoring: () => [...visibleLatest.value.values()].includes('test'),
 
   async load(fixture = {}) {
     await ready

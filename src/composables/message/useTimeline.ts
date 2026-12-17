@@ -1,22 +1,27 @@
-import { onActivated, onDeactivated, onScopeDispose } from 'vue'
+import { onActivated, onDeactivated, onScopeDispose, watchEffect } from 'vue'
 
 import { useEventListener } from '@vueuse/core'
 
 import useMittListener from '/@/composables/utils/useMittListener'
 import { channelSource, clipsSource } from '/@/lib/timeline/sources'
-import { type TimelineSource, createTimeline } from '/@/lib/timeline/timeline'
+import {
+  type TimelineSnapshot,
+  type TimelineSource,
+  createTimeline
+} from '/@/lib/timeline/timeline'
 import { wsListener } from '/@/lib/websocket'
+import { useChannelSnapshots } from '/@/store/domain/channelSnapshots'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, ClipFolderId, MessageId } from '/@/types/entity-ids'
 
-const useTimeline = (source: TimelineSource) => {
+const useTimeline = (source: TimelineSource, snapshot?: TimelineSnapshot) => {
   const { messagesMap, extendMessagesMap, createMessageOwner } =
     useMessagesStore()
-  const timeline = createTimeline(source, {
-    messagesMap: messagesMap.value,
-    extendMessagesMap,
-    createMessageOwner
-  })
+  const timeline = createTimeline(
+    source,
+    { messagesMap: messagesMap.value, extendMessagesMap, createMessageOwner },
+    { snapshot }
+  )
 
   useMittListener(messageMitt, 'deleteMessage', timeline.remove)
   onScopeDispose(timeline.dispose)
@@ -29,7 +34,14 @@ export const useChannelTimeline = (
   channelId: ChannelId,
   entryId?: MessageId
 ) => {
-  const timeline = useTimeline(channelSource(channelId, entryId))
+  const snapshots = useChannelSnapshots()
+  const timeline = useTimeline(
+    channelSource(channelId, entryId),
+    entryId ? undefined : snapshots.restore(channelId)
+  )
+
+  watchEffect(() => snapshots.remember(channelId, timeline.state))
+
   useMittListener(messageMitt, 'addMessage', ({ message }) => {
     if (message.channelId === channelId) timeline.append(message)
   })

@@ -4,6 +4,7 @@ import { createEntityCache } from '/@/lib/cache/entityCache'
 import { channelSource, clipsSource } from '/@/lib/timeline/sources'
 import {
   type TimelinePage,
+  type TimelineSnapshot,
   type TimelineSource,
   createTimeline
 } from '/@/lib/timeline/timeline'
@@ -43,7 +44,8 @@ const page = (...ids: number[]): TimelinePage => ({
 const setup = (
   source: Partial<TimelineSource> = {},
   limit?: number,
-  maxInactive = 2000
+  maxInactive = 2000,
+  snapshot?: TimelineSnapshot
 ) => {
   const messagesMap = new Map<string, Message>()
   const cache = createEntityCache(messagesMap, maxInactive)
@@ -60,7 +62,7 @@ const setup = (
       ...source
     },
     { messagesMap, extendMessagesMap, createMessageOwner: cache.createOwner },
-    limit
+    { limit, snapshot }
   )
 
   const append = (id: number) => {
@@ -73,6 +75,45 @@ const setup = (
 }
 
 describe('message timeline', () => {
+  it('復元した投稿を再取得中も保持し、削除と新着をサーバーの応答に反映する', async () => {
+    const snapshot = { ids: ['1', '2', '3'], hasOlder: true }
+    const { timeline, messagesMap, append } = setup({}, 600, 0, snapshot)
+    for (const item of page(1, 2, 3).messages) messagesMap.set(item.id, item)
+
+    const pending = timeline.load('initial')
+    expect(timeline.state.ids).toEqual(snapshot.ids)
+    expect(timeline.state.synchronized).toBe(false)
+    timeline.remove('3')
+    append(5)
+    await pending
+
+    expect(timeline.state.ids).toEqual(['4', '5'])
+    expect(timeline.state.synchronized).toBe(true)
+    expect([...messagesMap.keys()]).toEqual(['4', '5'])
+    timeline.dispose()
+    expect(messagesMap.size).toBe(0)
+  })
+
+  it('再取得失敗時は未同期のまま再接続で最新ページを照合する', async () => {
+    const initial = vi
+      .fn()
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValueOnce(page(3, 4))
+    const snapshot = { ids: ['3', '4'], hasOlder: true }
+    const { timeline } = setup({ initial }, 600, 2000, snapshot)
+
+    await timeline.load('initial')
+    expect(timeline.state.synchronized).toBe(false)
+    expect(timeline.state.failed).toBe('initial')
+    expect(timeline.state.ids).toBe(snapshot.ids)
+
+    await timeline.reconnect()
+    expect(initial).toHaveBeenCalledTimes(2)
+    expect(timeline.state.synchronized).toBe(true)
+    expect(timeline.state.hasOlder).toBe(false)
+    expect(timeline.state.ids).toBe(snapshot.ids)
+  })
+
   it('リンク前後は各30件、追加取得は両端の投稿時刻から指定件数を取得する', async () => {
     getMessage.mockResolvedValue({ data: message(100) })
     const headers = { 'x-traq-more': 'true' }
@@ -197,7 +238,7 @@ describe('message timeline', () => {
     await pending
     expect(initial.mock.calls[0]?.[0].aborted).toBe(true)
     expect(messagesMap.size).toBe(0)
-    expect(timeline.state.ready).toBe(false)
+    expect(timeline.state.synchronized).toBe(false)
   })
 
   it('失敗後に同じカーソルで再試行できる', async () => {
