@@ -140,7 +140,7 @@
     "storybook": "10.6.10",
     "ts-json-schema-generator": "2.10.0",
     "tsx": "4.23.15",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "vite": "8.4.2",
     "vite-plugin-pwa": "2.0.0",
     "vite-svg-loader": "5.1.3",
