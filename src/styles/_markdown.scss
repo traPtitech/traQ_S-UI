@@ -1,4 +1,5 @@
 @use 'sass:meta';
+@use 'mixins';
 @use '@traptitech/traq-markdown-it/src/css/markdown' with (
   $link-color: var(--markdown-link-text),
   $hr-color: var(--markdown-hr-text),
@@ -56,5 +57,5 @@ html[data-stamp-edge='true'] {
 // WebKitではtext-autospaceの空白が幅計算に含まれないため、改行が発生し、レイアウトが崩れる
 // そのため、WebKitではtext-autospaceを無効化する
 .markdown-body :is(th, td) {
-  @include webkit-no-autospace;
+  @include mixins.webkit-no-autospace;
 }
