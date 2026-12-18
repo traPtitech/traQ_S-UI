@@ -181,3 +181,7 @@ $ npm run lint:no-fix
 ```shell
 $ npm run type-check
 ```
+
+アプリ本体、テスト、Storybook の型チェックには `tsrs` を使います。ルートで `npm ci` を実行すると、型チェック用の workspace もセットアップされます。
+
+ESLint が使う TypeScript 6 と、`@vue/content-mapper` が必要とする TypeScript 7.1 を分けるため、Vue を含むプロジェクトの型チェック設定を `tools/typecheck/` に置いています。各設定は元の tsconfig を継承します。Vue 用の共通設定は `tools/typecheck/vue.json` にあり、`--runExternalCode` で mapper を実行します。

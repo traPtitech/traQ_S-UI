@@ -3,6 +3,7 @@
 .git
 
 node_modules
+tools/typecheck/node_modules
 
 .DS_Store
 /dist
