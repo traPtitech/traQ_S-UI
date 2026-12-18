@@ -53,10 +53,8 @@ html[data-stamp-edge='true'] {
   font-variant-ligatures: no-contextual;
 }
 
-// Webkitではtext-autospaceの空白が幅計算に含まれないため、改行が発生し、レイアウトが崩れる
-// そのため、Webkitではtext-autospaceを無効化する
+// WebKitではtext-autospaceの空白が幅計算に含まれないため、改行が発生し、レイアウトが崩れる
+// そのため、WebKitではtext-autospaceを無効化する
 .markdown-body :is(th, td) {
-  @supports (-webkit-nbsp-mode: space) {
-    text-autospace: no-autospace;
-  }
+  @include webkit-no-autospace;
 }
