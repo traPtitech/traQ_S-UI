@@ -120,7 +120,7 @@
     "@vitejs/plugin-vue": "6.1.1",
     "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
-    "browserslist": "4.28.9",
+    "browserslist": "4.29.6",
     "deepmerge": "file:build/deepmerge",
     "eslint": "10.15.0",
     "eslint-config-prettier": "10.1.9",
