@@ -3,6 +3,9 @@
   "version": "3.35.2",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "tools/typecheck"
+  ],
   "scripts": {
     "build": "vite build",
     "build:may-with-font": "MAY_SKIP_FONT_GEN=1 npm run gen-fonts && npm run build",
@@ -32,9 +35,9 @@
     "test:unit": "vitest run --coverage",
     "test:unit:watch": "vitest -w",
     "type-check": "node scripts/patch-dependencies.js && npm run type-check:src && npm run type-check:test && npm run type-check:storybook",
-    "type-check:src": "vue-tsc --noEmit",
-    "type-check:storybook": "vue-tsc --noEmit --project .storybook/tsconfig.json",
-    "type-check:test": "tsc --noEmit --project tests/unit/tsconfig.json && tsc --noEmit --project tests/e2e/tsconfig.json && vue-tsc --noEmit --project tests/e2e/virtual-scroll/tsconfig.json"
+    "type-check:src": "tsrs --noEmit --runExternalCode -p tools/typecheck/src.json",
+    "type-check:storybook": "tsrs --noEmit --runExternalCode -p tools/typecheck/storybook.json",
+    "type-check:test": "tsrs --noEmit -p tests/unit/tsconfig.json && tsrs --noEmit -p tests/e2e/tsconfig.json && tsrs --noEmit --runExternalCode -p tools/typecheck/virtual-scroll.json"
   },
   "overrides": {
     "@actions/core": "3.0.1",
@@ -139,13 +142,13 @@
     "sass": "1.109.0",
     "storybook": "10.6.10",
     "ts-json-schema-generator": "2.10.0",
+    "tsrs": "7.1.0-rc.3",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "vite": "8.4.2",
     "vite-plugin-pwa": "2.0.0",
     "vite-svg-loader": "5.1.3",
-    "vitest": "5.1.2",
-    "vue-tsc": "3.4.1"
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": ">=26.12.1",
