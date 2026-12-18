@@ -64,7 +64,7 @@
     "@traptitech/traq-markdown-it": "7.1.4",
     "@vueuse/core": "15.0.0",
     "autosize": "6.0.1",
-    "axios": "1.21.1",
+    "axios": "1.22.0",
     "browser-image-compression": "2.0.2",
     "cropperjs": "1.6.3",
     "dequal": "2.0.3",
