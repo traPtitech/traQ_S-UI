@@ -109,7 +109,7 @@
     "@typescript-eslint/eslint-plugin": "8.62.1",
     "@typescript-eslint/parser": "8.74.0",
     "@typescript/lib-dom": "npm:@types/web@0.0.369",
-    "@vitejs/plugin-vue": "6.0.11",
+    "@vitejs/plugin-vue": "6.1.1",
     "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
     "axios": "1.21.1",
