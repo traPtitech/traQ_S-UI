@@ -38,7 +38,7 @@
   },
   "overrides": {
     "@actions/core": "3.0.1",
-    "@grpc/grpc-js": "1.13.7",
+    "@grpc/grpc-js": "1.14.7",
     "@traptitech/traq": {
       "axios": "$axios"
     },
