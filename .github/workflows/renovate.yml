@@ -2,8 +2,17 @@ name: Renovate
 
 on:
   schedule:
-    # 05:00 JST
-    - cron: '0 20 * * *'
+    - cron: '17 * * * *'
+  push:
+    branches: [master]
+    paths:
+      - '**/package.json'
+      - '**/package-lock.json'
+      - '.node-version'
+      - 'Dockerfile'
+      - '.github/workflows/**'
+      - '.github/renovate.json'
+      - '.github/renovate/**'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -45,3 +54,83 @@ jobs:
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_DRY_RUN: ${{ inputs.dry_run && 'full' || '' }}
+
+  approve:
+    needs: renovate
+    if: github.ref == 'refs/heads/master' && !inputs.dry_run && vars.RENOVATE_AUTO_APPROVE == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: read
+
+    steps:
+      - name: Approve eligible Renovate updates
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { pulls, repos } = github.rest
+            const repo = context.repo
+            const bot = 'trap-renovate[bot]'
+            const candidates = await github.paginate(pulls.list, {
+              ...repo,
+              base: 'master',
+              state: 'open',
+              per_page: 100
+            })
+
+            for (const pr of candidates) {
+              if (
+                pr.user.login !== bot ||
+                pr.head.repo?.id !== pr.base.repo.id ||
+                !pr.head.ref.startsWith('renovate/unattended/') ||
+                pr.auto_merge?.enabled_by.login !== bot
+              ) {
+                continue
+              }
+
+              const target = { ...repo, pull_number: pr.number }
+              const ref = pr.head.sha
+              const { data: commit } = await repos.getCommit({ ...repo, ref })
+
+              if (
+                commit.author?.login !== bot ||
+                !commit.commit.verification.verified ||
+                commit.files?.length !== 2 ||
+                !commit.files.every(file =>
+                  file.status === 'modified' &&
+                  ['package.json', 'package-lock.json'].includes(file.filename)
+                )
+              ) {
+                continue
+              }
+
+              const { data: statuses } = await repos.listCommitStatusesForRef({ ...repo, ref })
+              const age = statuses.find(status =>
+                status.context === 'renovate/stability-days' && status.creator.login === bot
+              )
+              if (age?.state !== 'success') continue
+
+              const reviews = await github.paginate(pulls.listReviews, target)
+              if (
+                reviews.some(review =>
+                  ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)
+                )
+              ) {
+                continue
+              }
+
+              const { data: current } = await pulls.get(target)
+              if (
+                current.state !== 'open' ||
+                current.base.ref !== 'master' ||
+                current.draft ||
+                current.commits !== 1 ||
+                current.head.sha !== ref ||
+                current.auto_merge?.enabled_by.login !== bot
+              ) {
+                continue
+              }
+
+              await pulls.createReview({ ...target, commit_id: ref, event: 'APPROVE' })
+            }
