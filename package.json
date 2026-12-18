@@ -62,7 +62,7 @@
     "@tanstack/vue-virtual": "3.13.60",
     "@traptitech/traq": "3.31.0-2",
     "@traptitech/traq-markdown-it": "7.1.4",
-    "@vueuse/core": "15.0.0",
+    "@vueuse/core": "15.1.0",
     "autosize": "6.0.1",
     "axios": "1.21.1",
     "browser-image-compression": "2.0.2",
