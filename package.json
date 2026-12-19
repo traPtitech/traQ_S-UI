@@ -77,7 +77,7 @@
     "katex": "0.19.1",
     "livekit-client": "2.26.3",
     "mitt": "3.0.1",
-    "party-js": "2.2.0",
+    "party-js": "3.0.0",
     "pinia": "4.1.0",
     "sortablejs": "1.15.7",
     "text-field-edit": "4.1.1",
