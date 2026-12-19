@@ -6,7 +6,11 @@ import useChannelPath from '/@/composables/useChannelPath'
 import { wait } from '/@/lib/basic/timer'
 import router, { constructChannelPath, constructUserPath } from '/@/router'
 import { useMainViewStore } from '/@/store/ui/mainView'
-import { resolveModalStateOnPopstate } from '/@/store/ui/modal/history'
+import {
+  getSuppressedFileModalIdOnPopstate,
+  goBackUntilModalDepthDecreases,
+  resolveModalStateOnPopstate
+} from '/@/store/ui/modal/history'
 import type { ModalState } from '/@/store/ui/modal/states'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 
@@ -15,9 +19,31 @@ const useModalStorePinia = defineStore('ui/modal', () => {
 
   const modalState = ref<ModalState[]>([])
   const currentState = computed(() => modalState.value.at(-1))
+
+  /**
+   * 履歴遷移で復元が抑制されたファイルモーダルのID。
+   * ファイルルートの監視側が開き直さないよう、そこで消費する。
+   * 明示的なクリックやファイルURLの直接表示では設定されない。
+   */
+  const suppressedFileModalId = ref<string | null>(null)
+
+  const consumeSuppressedFileModal = (fileId: string) => {
+    const isSuppressed = suppressedFileModalId.value === fileId
+    suppressedFileModalId.value = null
+    return isSuppressed
+  }
+
+  const clearSuppressedFileModal = () => {
+    suppressedFileModalId.value = null
+  }
+
   window.addEventListener('popstate', event => {
     // history.stateとstoreの同期をとる
     // ただし「戻る」で閉じたモーダルが「進む」で再び開かないようにする
+    suppressedFileModalId.value = getSuppressedFileModalIdOnPopstate(
+      modalState.value,
+      event.state?.modalState
+    )
     const resolved = resolveModalStateOnPopstate(
       modalState.value,
       event.state?.modalState
@@ -43,6 +69,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   )
 
   const clearModalState = () => {
+    clearSuppressedFileModal()
     modalState.value = []
     history.replaceState({ ...history.state, modalState: [] }, '')
   }
@@ -51,6 +78,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * モーダルを開き、`history.state`に状態を追加する
    */
   const pushModal = (newModalState: ModalState) => {
+    clearSuppressedFileModal()
     history.pushState(
       {
         ...history.state,
@@ -66,6 +94,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * モーダルを開き、現在の`history.state`を置き換える
    */
   const replaceModal = (newModalState: ModalState) => {
+    clearSuppressedFileModal()
     history.replaceState(
       {
         ...history.state,
@@ -88,10 +117,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     }
   }
 
-  /**
-   * モーダルを閉じ、履歴をひとつ戻る
-   */
-  const popModal = async () => {
+  const goBackOnce = async () => {
     history.back()
 
     // stateの同期待ち
@@ -103,12 +129,26 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   }
 
   /**
+   * モーダルを一段閉じる。
+   *
+   * 抑制された遷移の書き戻しで同じ深さの履歴エントリが隣り合う
+   * 場合があるため、深さが実際に減るまで履歴を戻る。
+   */
+  const popModal = async () => {
+    await goBackUntilModalDepthDecreases(
+      () => modalState.value.length,
+      goBackOnce
+    )
+  }
+
+  /**
    * モーダルを閉じ、現在開いているチャンネルにURLを変更する
    *
    * `history.state`が残り一個の状態で、これ以上戻るとtraQの外に出る時用のメソッド (例: `/files/:id`を直に開いた場合)
    * 注意: このメソッドをhistoryにstateが乗っている状態で呼ぶとhistoryとの同期を破壊するため、直接開いたファイル画面を閉じる等以外で呼ばない
    */
   const closeModal = () => {
+    clearSuppressedFileModal()
     history.replaceState(
       {
         ...history.state,
@@ -141,13 +181,16 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * 全てのモーダルを閉じる
    */
   const clearModal = async () => {
-    const length = modalState.value.length
     isClearingModal.value = true
     try {
-      for (let i = 0; i < length; i++) {
-        if (isOnInitialModalRoute.value && i === length - 1) {
+      // 同じ深さの履歴エントリが隣り合う場合があるため、
+      // 回数ではなくモーダルが空になるまで閉じ続ける。
+      // 初期表示のファイルルートでは、これ以上戻るとtraQの外に
+      // 出てしまうので、最後の1段はcloseModalで閉じる。
+      while (modalState.value.length > 0) {
+        if (isOnInitialModalRoute.value && modalState.value.length === 1) {
           closeModal()
-          continue
+          break
         }
 
         await popModal()
@@ -159,7 +202,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
 
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && shouldShowModal.value) {
-      popModal()
+      popOrCloseModal()
     }
   })
 
@@ -170,6 +213,8 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     currentState,
 
     clearModalState,
+    consumeSuppressedFileModal,
+    clearSuppressedFileModal,
     pushModal,
     replaceModal,
     popOrCloseModal,

@@ -34,8 +34,13 @@ const useRouteWatcher = () => {
   const { fetchMessage, fetchFileMetaData } = useMessagesStore()
   const { channelPathStringToId, channelIdToLink } = useChannelPath()
   const { closeNav } = useNavigationController()
-  const { isOnInitialModalRoute, replaceModal, clearModalState } =
-    useModalStore()
+  const {
+    isOnInitialModalRoute,
+    replaceModal,
+    clearModalState,
+    consumeSuppressedFileModal,
+    clearSuppressedFileModal
+  } = useModalStore()
   const { getStartupChannelId, getStartupChannelPath } = useBrowserSettings()
   const { channelTree } = useChannelTree()
   const {
@@ -148,6 +153,9 @@ const useRouteWatcher = () => {
   const onRouteChangedToFile = async () => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = state.idParam!
+    // 履歴遷移（「進む」等）で復元が抑制されたファイルモーダルは
+    // 開き直さない。明示的なクリックや直接表示では抑制されていない。
+    const isFileModalSuppressed = consumeSuppressedFileModal(fileId)
     const file = await fetchFileMetaData({ fileId })
 
     if (!file) {
@@ -182,11 +190,13 @@ const useRouteWatcher = () => {
       })
     }
 
-    replaceModal({
-      type: 'file',
-      id: fileId,
-      relatedRoute: RouteName.File
-    })
+    if (!isFileModalSuppressed) {
+      replaceModal({
+        type: 'file',
+        id: fileId,
+        relatedRoute: RouteName.File
+      })
+    }
     state.view = 'main'
   }
 
@@ -247,12 +257,18 @@ const useRouteWatcher = () => {
     const routeName = state.currentRouteName
 
     if (routeName === RouteName.Index) {
+      clearSuppressedFileModal()
       await onRouteChangedToIndex()
       return
     }
 
     if (routeParam === prevRouteParam && dequal(query, prevQuery)) {
       return
+    }
+
+    if (routeName !== RouteName.File) {
+      // ファイルルート以外へ遷移したら、抑制の持ち越しは不要
+      clearSuppressedFileModal()
     }
 
     switch (routeName) {
