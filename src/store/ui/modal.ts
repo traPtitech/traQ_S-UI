@@ -6,6 +6,7 @@ import useChannelPath from '/@/composables/useChannelPath'
 import { wait } from '/@/lib/basic/timer'
 import router, { constructChannelPath, constructUserPath } from '/@/router'
 import { useMainViewStore } from '/@/store/ui/mainView'
+import { resolveModalStateOnPopstate } from '/@/store/ui/modal/history'
 import type { ModalState } from '/@/store/ui/modal/states'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 
@@ -16,10 +17,18 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   const currentState = computed(() => modalState.value.at(-1))
   window.addEventListener('popstate', event => {
     // history.stateとstoreの同期をとる
-    if (event.state?.modalState) {
-      modalState.value = event.state.modalState
-    } else {
-      modalState.value = []
+    // ただし「戻る」で閉じたモーダルが「進む」で再び開かないようにする
+    const resolved = resolveModalStateOnPopstate(
+      modalState.value,
+      event.state?.modalState
+    )
+    modalState.value = resolved
+    if (event.state?.modalState && resolved !== event.state.modalState) {
+      // 履歴側にも閉じた状態を書き戻して同期を保つ
+      history.replaceState(
+        { ...history.state, modalState: toRaw(resolved) },
+        ''
+      )
     }
   })
 
