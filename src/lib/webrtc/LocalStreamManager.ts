@@ -1,45 +1,11 @@
-import {
-  NoiseGateWorkletNode,
-  RnnoiseWorkletNode,
-  SpeexWorkletNode,
-  loadRnnoise as loadRnnoiseLib,
-  loadSpeex as loadSpeexLib
-} from '@sapphi-red/web-noise-suppressor'
-import noiseGateWorkletPath from '@sapphi-red/web-noise-suppressor/noiseGateWorklet.js?url'
-import rnnoiseWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
-import rnnoiseWorkletPath from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
-import rnnoiseSimdWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
-import speexWasmPath from '@sapphi-red/web-noise-suppressor/speex.wasm?url'
-import speexWorkletPath from '@sapphi-red/web-noise-suppressor/speexWorklet.js?url'
-
 import type ExtendedAudioContext from './ExtendedAudioContext'
+import type { NoiseSuppressionType } from './noiseSuppression'
+import {
+  createNoiseGateNode,
+  createRnnoiseNode,
+  createSpeexNode
+} from './noiseSuppressorNodes'
 import { getUserAudio } from './userMedia'
-
-let rnnoiseWasmBinary: ArrayBuffer | undefined
-const loadRnnoiseWasmBinary = async () => {
-  if (rnnoiseWasmBinary) return rnnoiseWasmBinary
-  rnnoiseWasmBinary = await loadRnnoiseLib({
-    url: rnnoiseWasmPath,
-    simdUrl: rnnoiseSimdWasmPath
-  })
-  return rnnoiseWasmBinary
-}
-
-let speexWasmBinary: ArrayBuffer | undefined
-const loadSpeexWasmBinary = async () => {
-  if (speexWasmBinary) return speexWasmBinary
-  speexWasmBinary = await loadSpeexLib({ url: speexWasmPath })
-  return speexWasmBinary
-}
-
-export const noiseSuppressionTypes = ['rnnoise', 'speex', 'none'] as const
-export type NoiseSuppressionType = (typeof noiseSuppressionTypes)[number]
-
-export const isNoiseSuppressionType = (
-  value: string
-): value is NoiseSuppressionType => {
-  return (noiseSuppressionTypes as readonly string[]).includes(value)
-}
 
 type Options = {
   /**
@@ -114,41 +80,22 @@ export default class LocalStreamManager {
 
     let lastNode: AudioNode = source
 
-    if (noiseSuppression === 'rnnoise') {
-      const [rnnoiseBinary] = await Promise.all([
-        loadRnnoiseWasmBinary(),
-        this.ensureWorkletModule(rnnoiseWorkletPath)
-      ])
-      const rnnoiseNode = new RnnoiseWorkletNode(this.context, {
-        wasmBinary: rnnoiseBinary,
-        maxChannels: 2
-      })
-      this.nodes.push(rnnoiseNode)
+    if (noiseSuppression === 'rnnoise' || noiseSuppression === 'speex') {
+      const suppressorNode =
+        noiseSuppression === 'rnnoise'
+          ? await createRnnoiseNode(this.context)
+          : await createSpeexNode(this.context)
+      this.nodes.push(suppressorNode)
 
-      lastNode.connect(rnnoiseNode)
-      lastNode = rnnoiseNode
-    } else if (noiseSuppression === 'speex') {
-      const [speexBinary] = await Promise.all([
-        loadSpeexWasmBinary(),
-        this.ensureWorkletModule(speexWorkletPath)
-      ])
-      const speexNode = new SpeexWorkletNode(this.context, {
-        wasmBinary: speexBinary,
-        maxChannels: 2
-      })
-      this.nodes.push(speexNode)
-
-      lastNode.connect(speexNode)
-      lastNode = speexNode
+      lastNode.connect(suppressorNode)
+      lastNode = suppressorNode
     }
 
     if (noiseGateThreshold !== -100) {
-      await this.ensureWorkletModule(noiseGateWorkletPath)
-      const noiseGateNode = new NoiseGateWorkletNode(this.context, {
-        openThreshold: noiseGateThreshold,
-        holdMs: 90,
-        maxChannels: 2
-      })
+      const noiseGateNode = await createNoiseGateNode(
+        this.context,
+        noiseGateThreshold
+      )
       this.nodes.push(noiseGateNode)
 
       lastNode.connect(noiseGateNode)
@@ -214,15 +161,5 @@ export default class LocalStreamManager {
     }
 
     return this.context.getLevelFromNode(this.analyser)
-  }
-
-  /* @sapphi-red/web-noise-suppressor helper methods */
-
-  private loadedWorkletModules = new Set<string>()
-  private async ensureWorkletModule(path: string) {
-    if (this.loadedWorkletModules.has(path)) return
-
-    await this.context.audioWorklet.addModule(path)
-    this.loadedWorkletModules.add(path)
   }
 }

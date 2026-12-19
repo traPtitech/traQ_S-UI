@@ -1,0 +1,140 @@
+import { IDBFactory } from 'fake-indexeddb'
+import { createPinia, setActivePinia } from 'pinia'
+
+const dbName = 'traQ_S-store/app/rtcSettings'
+
+const writeStoredState = (version: number, state: object) =>
+  new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open(dbName, version)
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore('store')
+    }
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const db = req.result
+      const tx = db.transaction('store', 'readwrite')
+      tx.objectStore('store').put(state, 'key')
+      tx.oncomplete = () => {
+        db.close()
+        resolve()
+      }
+      tx.onerror = () => reject(tx.error)
+    }
+  })
+
+const readStoredState = () =>
+  new Promise<Record<string, unknown>>((resolve, reject) => {
+    const req = indexedDB.open(dbName)
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const db = req.result
+      const get = db.transaction('store').objectStore('store').get('key')
+      get.onsuccess = () => {
+        db.close()
+        resolve(get.result)
+      }
+      get.onerror = () => reject(get.error)
+    }
+  })
+
+describe('rtcSettings migrations', () => {
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory()
+    vi.resetModules()
+    setActivePinia(createPinia())
+  })
+
+  it('keeps the loudness of the master volume and drops the RTC toggle', async () => {
+    await writeStoredState(4, {
+      isEnabled: false,
+      masterVolume: 0.8,
+      noiseSuppression: 'rnnoise',
+      isMute: false
+    })
+
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { masterVolume, noiseSuppression } = useRtcSettings()
+
+    await vi.waitFor(() => expect(masterVolume.value).toBe(0.4))
+    expect(noiseSuppression.value).toBe('rnnoise')
+    const stored = await readStoredState()
+    expect(stored['masterVolume']).toBe(0.4)
+    expect(stored).not.toHaveProperty('isEnabled')
+  })
+
+  it('moves the old "none" noise suppression to the browser default', async () => {
+    await writeStoredState(3, {
+      isEnabled: true,
+      masterVolume: 0.5,
+      noiseSuppression: 'none',
+      isMute: false
+    })
+
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { masterVolume, noiseSuppression } = useRtcSettings()
+
+    await vi.waitFor(() => expect(masterVolume.value).toBe(0.25))
+    expect(noiseSuppression.value).toBe('browser')
+  })
+
+  it('halves the master volume only once', async () => {
+    // 半分にして書き込んだあと、版を上げる前に別のタブや中断でもう一度走る
+    await writeStoredState(4, {
+      masterVolume: 0.4,
+      noiseSuppression: 'rnnoise',
+      isMute: false
+    })
+
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { masterVolume, noiseSuppression } = useRtcSettings()
+
+    await vi.waitFor(() => expect(noiseSuppression.value).toBe('rnnoise'))
+    expect(masterVolume.value).toBe(0.4)
+    expect((await readStoredState())['masterVolume']).toBe(0.4)
+  })
+
+  it('does not halve the default for new users', async () => {
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { masterVolume } = useRtcSettings()
+
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(masterVolume.value).toBe(0.5)
+  })
+
+  it('lists the microphones while the permission probe is running', async () => {
+    let capturing = false
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          capturing = true
+          return {
+            getTracks: () => [
+              {
+                stop: () => {
+                  capturing = false
+                }
+              }
+            ]
+          }
+        },
+        // 使っている間しか名前を返さないブラウザと同じにする
+        enumerateDevices: async () => [
+          {
+            kind: 'audioinput',
+            deviceId: 'mic',
+            label: capturing ? 'Microphone' : ''
+          }
+        ]
+      }
+    })
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { ensureDeviceIds, audioInputDeviceId } = useRtcSettings()
+
+    await expect(ensureDeviceIds()).resolves.toEqual([
+      { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }
+    ])
+    expect(audioInputDeviceId.value).toBe('mic')
+    expect(capturing).toBe(false)
+  })
+})

@@ -1,0 +1,62 @@
+import {
+  NoiseGateWorkletNode,
+  RnnoiseWorkletNode,
+  SpeexWorkletNode,
+  loadRnnoise,
+  loadSpeex
+} from '@sapphi-red/web-noise-suppressor'
+import noiseGateWorkletPath from '@sapphi-red/web-noise-suppressor/noiseGateWorklet.js?url'
+import rnnoiseWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
+import rnnoiseWorkletPath from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
+import rnnoiseSimdWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
+import speexWasmPath from '@sapphi-red/web-noise-suppressor/speex.wasm?url'
+import speexWorkletPath from '@sapphi-red/web-noise-suppressor/speexWorklet.js?url'
+
+let rnnoiseWasmBinary: Promise<ArrayBuffer> | undefined
+const loadRnnoiseWasmBinary = () => {
+  rnnoiseWasmBinary ??= loadRnnoise({
+    url: rnnoiseWasmPath,
+    simdUrl: rnnoiseSimdWasmPath
+  }).catch(e => {
+    rnnoiseWasmBinary = undefined
+    throw e
+  })
+  return rnnoiseWasmBinary
+}
+
+let speexWasmBinary: Promise<ArrayBuffer> | undefined
+const loadSpeexWasmBinary = () => {
+  speexWasmBinary ??= loadSpeex({ url: speexWasmPath }).catch(e => {
+    speexWasmBinary = undefined
+    throw e
+  })
+  return speexWasmBinary
+}
+
+export const createRnnoiseNode = async (context: AudioContext) => {
+  const [wasmBinary] = await Promise.all([
+    loadRnnoiseWasmBinary(),
+    context.audioWorklet.addModule(rnnoiseWorkletPath)
+  ])
+  return new RnnoiseWorkletNode(context, { wasmBinary, maxChannels: 2 })
+}
+
+export const createSpeexNode = async (context: AudioContext) => {
+  const [wasmBinary] = await Promise.all([
+    loadSpeexWasmBinary(),
+    context.audioWorklet.addModule(speexWorkletPath)
+  ])
+  return new SpeexWorkletNode(context, { wasmBinary, maxChannels: 2 })
+}
+
+export const createNoiseGateNode = async (
+  context: AudioContext,
+  openThreshold: number
+) => {
+  await context.audioWorklet.addModule(noiseGateWorkletPath)
+  return new NoiseGateWorkletNode(context, {
+    openThreshold,
+    holdMs: 90,
+    maxChannels: 2
+  })
+}

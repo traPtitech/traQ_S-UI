@@ -19,7 +19,6 @@ const emit = defineEmits<{
       selectedVideoInput?: MediaDeviceInfo
     }
   ): void
-  (e: 'add'): void
   (e: 'close'): void
 }>()
 
@@ -28,7 +27,7 @@ const backgroundImage = ref<File | undefined>()
 const selectedCamera = ref('')
 const selectedVideoInput = ref<MediaDeviceInfo>()
 
-const { addCameraTrack } = useQall()
+const { addCameraTrack, isCameraStarting } = useQall()
 
 watch(selectedCamera, () => {
   handleSave()
@@ -60,14 +59,13 @@ const handleSave = () => {
   })
 }
 
-const handleAddCameraTrack = () => {
-  addCameraTrack(
+const handleAddCameraTrack = async () => {
+  emit('close')
+  await addCameraTrack(
     selectedVideoInput.value,
     backgroundType.value,
     backgroundImage.value
   )
-  emit('add')
-  emit('close')
 }
 
 const handleClose = () => {
@@ -173,6 +171,7 @@ const handleClose = () => {
           <FormButton
             label="カメラを追加"
             type="primary"
+            :disabled="isCameraStarting"
             @click="handleAddCameraTrack"
           />
         </div>

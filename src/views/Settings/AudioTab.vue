@@ -7,7 +7,7 @@
         <input
           ref="fileInput"
           type="file"
-          accept="audio/*"
+          accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg"
           style="display: none"
           @change="handleFileSelect"
         />
@@ -35,7 +35,7 @@
         <AStamp v-if="stampId" :stamp-id="stampId" :size="32" />
         <div ref="stampPickerButton">
           <FormButton
-            label="アイコンスタンプを選択"
+            label="アイコンスタンプを選択 (任意)"
             type="secondary"
             icon="plus"
             mdi
@@ -76,12 +76,17 @@ import type { SoundboardItem } from '@traptitech/traq'
 
 import { onMounted, ref, useTemplateRef } from 'vue'
 
+import { isAxiosError } from 'axios'
+
 import AStamp from '/@/components/UI/AStamp.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 import apis from '/@/lib/apis'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 // UI imports
 import { useToastStore } from '/@/store/ui/toast'
+
+/** サーバーが受け付ける名前の長さ */
+const soundNameMaxLength = 32
 
 // UI・状態
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -120,7 +125,9 @@ const handleFileSelect = (event: Event) => {
   if (!file) return
 
   selectedFile.value = file
-  audioName.value = file.name.replace(/\.[^/.]+$/, '')
+  audioName.value = Array.from(file.name.replace(/\.[^/.]+$/, ''))
+    .slice(0, soundNameMaxLength)
+    .join('')
 }
 
 /**
@@ -131,26 +138,33 @@ const handleUpload = async () => {
     addErrorToast('音声ファイルが指定されていません')
     return
   }
-  if (!audioName.value) {
+  const name = audioName.value.trim()
+  if (!name) {
     addErrorToast('音声名が指定されていません')
     return
   }
-  if (!stampId.value) {
-    addErrorToast('スタンプIDが指定されていません')
+  // サーバーと同じく、絵文字なども1文字と数える
+  if (Array.from(name).length > soundNameMaxLength) {
+    addErrorToast(`音声名は${soundNameMaxLength}文字以内にしてください`)
     return
   }
-
   try {
     await apis.postSoundboard(
       selectedFile.value,
-      audioName.value,
-      stampId.value
-    ) // 必須フィールドを送信
+      name,
+      stampId.value || undefined
+    )
     addSuccessToast('アップロードが完了しました')
     await loadSoundboardList() // サウンド一覧を再取得
     resetUploadForm() // フォームリセット
   } catch (e) {
-    addErrorToast(`アップロードに失敗しました: ${String(e)}`)
+    // eslint-disable-next-line no-console
+    console.error('[Soundboard] failed to upload', e)
+    addErrorToast(
+      isAxiosError(e) && e.response?.status === 400
+        ? 'アップロードできない音声です (30秒以内の mp3 / wav / ogg に対応しています)'
+        : 'アップロードに失敗しました'
+    )
   }
 }
 
@@ -171,7 +185,9 @@ const loadSoundboardList = async () => {
     const list = (await apis.getSoundboardList()).data
     soundboardList.value = list
   } catch (e) {
-    addErrorToast(`サウンド一覧の取得に失敗しました: ${String(e)}`)
+    // eslint-disable-next-line no-console
+    console.error('[Soundboard] failed to load the list', e)
+    addErrorToast('サウンド一覧の取得に失敗しました')
   }
 }
 

@@ -8,16 +8,14 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'add'): void
   (e: 'close'): void
 }>()
 
-const { addScreenShareTrack } = useQall()
+const { addScreenShareTrack, isScreenShareStarting } = useQall()
 
-const handleScreenShare = () => {
-  addScreenShareTrack()
-  emit('add')
+const handleScreenShare = async () => {
   emit('close')
+  await addScreenShareTrack()
 }
 
 const handleClose = () => {
@@ -34,6 +32,7 @@ const handleClose = () => {
           <FormButton
             label="画面共有を追加"
             type="primary"
+            :disabled="isScreenShareStarting"
             @click="handleScreenShare"
           />
         </div>

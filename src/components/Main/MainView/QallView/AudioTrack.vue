@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, useTemplateRef, watchEffect } from 'vue'
+import { onMounted, onUnmounted, useTemplateRef, watch, watchEffect } from 'vue'
 
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import {
+  type TrackInfo,
+  useLiveKitSDK
+} from '/@/composables/qall/useLiveKitSDK'
+import { masterVolumeToGain } from '/@/lib/qall/audio'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 
 const { trackInfo, volume } = defineProps<{
@@ -11,15 +15,36 @@ const { trackInfo, volume } = defineProps<{
 const audioElement = useTemplateRef<HTMLMediaElement>('audioElement')
 const audioContext = new AudioContext()
 const gainNode = audioContext.createGain()
-const { masterVolume } = useRtcSettings()
-gainNode.gain.value = volume * masterVolume.value
+// 操作のないうちに作られると止まったままのブラウザがあるので、次の操作で動かす
+const resumeAudio = () => {
+  audioContext.resume().catch(() => undefined)
+}
+const resumeOn = ['pointerdown', 'keydown'] as const
+if (audioContext.state === 'suspended') {
+  resumeAudio()
+  resumeOn.forEach(type =>
+    document.addEventListener(type, resumeAudio, { once: true })
+  )
+}
+const { masterVolume, audioOutputDeviceId } = useRtcSettings()
+const { applyAudioOutputDevice } = useLiveKitSDK()
+const targetGain = () => Number(volume) * masterVolumeToGain(masterVolume.value)
+gainNode.gain.value = targetGain()
 
 watchEffect(() => {
   gainNode.gain.exponentialRampToValueAtTime(
-    Math.max(volume * masterVolume.value, 1e-44),
+    Math.max(targetGain(), 1e-44),
     audioContext.currentTime + 0.2
   )
 })
+
+watch(
+  audioOutputDeviceId,
+  () => {
+    void applyAudioOutputDevice(audioContext)
+  },
+  { immediate: true }
+)
 
 onMounted(() => {
   if (audioElement.value) {
@@ -36,7 +61,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  audioContext.close()
+  resumeOn.forEach(type => document.removeEventListener(type, resumeAudio))
+  audioContext.close().catch(() => undefined)
   if (audioElement.value) {
     trackInfo.trackPublication?.track?.detach(audioElement.value)
   }

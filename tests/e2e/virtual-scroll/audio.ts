@@ -14,6 +14,9 @@ export const useLiveKitSDK = () => ({
   addScreenShareTrack: unexpectedAudio,
   addCameraTrack: unexpectedAudio,
   removeVideoTrack: unexpectedAudio,
+  stopCamera: unexpectedAudio,
+  stopScreenShare: unexpectedAudio,
+  applyAudioOutputDevice: unexpectedAudio,
   setLocalTrackMute: unexpectedAudio,
   publishData: unexpectedAudio,
   toggleMicTrack: unexpectedAudio,
@@ -22,6 +25,11 @@ export const useLiveKitSDK = () => ({
   screenShareTracks: ref<unknown[]>([]),
   speakerIdentities: ref(new Set<string>()),
   isMicOn: ref(true),
+  isCameraOn: ref(false),
+  isScreenSharing: ref(false),
+  isCameraStarting: ref(false),
+  isScreenShareStarting: ref(false),
+  participantIdentities: ref<string[]>([]),
   qallMitt: mitt()
 })
 

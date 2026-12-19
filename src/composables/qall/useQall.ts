@@ -6,6 +6,7 @@ import {
   type TrackInfo,
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
+import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useMeStore } from '/@/store/domain/me'
@@ -19,6 +20,13 @@ const {
   leaveRoom,
   addScreenShareTrack,
   removeVideoTrack,
+  stopCamera,
+  stopScreenShare,
+  isCameraOn,
+  isScreenSharing,
+  isCameraStarting,
+  isScreenShareStarting,
+  participantIdentities,
   addCameraTrack,
   setLocalTrackMute,
   publishData,
@@ -38,9 +46,8 @@ const { addQueue } = useTts()
 const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
 
-const setSpeakerMute = (track: LocalAudioTrack, muted: boolean) => {
+const setSpeakerMute = (track: LocalAudioTrack, muted: boolean) =>
   setLocalTrackMute(track, muted)
-}
 
 messageMitt.on('addMessage', ({ message }) => {
   if (!rtcSettings.isTtsEnabled.value) return
@@ -63,10 +70,20 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
-const isCameraOn = ref(false)
-const isScreenSharing = ref(false)
-
 const selectedTrack = ref<TrackInfo>()
+
+// 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
+const resetCallView = () => {
+  callingChannel.value = ''
+  isSubView.value = false
+  selectedTrack.value = undefined
+  clearParticipantVolumes()
+}
+
+qallMitt.on('disconnected', () => {
+  resetCallView()
+  addErrorToast('通話から切断されました')
+})
 
 export const useQall = () => {
   const { rooms } = useRoomsStore()
@@ -86,9 +103,12 @@ export const useQall = () => {
           addErrorToast('接続に失敗しました')
           return
         }
-        await joinRoom(channelName, isWebinar)
-        callingChannel.value = channelName
-      } catch {
+        if (await joinRoom(channelName, isWebinar)) {
+          callingChannel.value = channelName
+        }
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.error('[Qall] failed to join', e)
         addErrorToast('Qallへの参加に失敗しました')
       } finally {
         joiningPromise = null
@@ -98,13 +118,8 @@ export const useQall = () => {
     joiningPromise = attemptJoin()
   }
   const leaveQall = async () => {
-    callingChannel.value = ''
+    resetCallView()
     await leaveRoom()
-    isSubView.value = false
-    selectedTrack.value = undefined
-    isMicOn.value = true
-    isCameraOn.value = false
-    isScreenSharing.value = false
   }
 
   return {
@@ -116,6 +131,8 @@ export const useQall = () => {
     addScreenShareTrack,
     addCameraTrack,
     removeVideoTrack,
+    stopCamera,
+    stopScreenShare,
     publishData,
     setSpeakerMute,
     toggleMicMute: toggleMicTrack,
@@ -127,6 +144,9 @@ export const useQall = () => {
     isMicOn,
     isCameraOn,
     isScreenSharing,
+    isCameraStarting,
+    isScreenShareStarting,
+    participantIdentities,
     speakerIdentities,
     selectedTrack
   }
