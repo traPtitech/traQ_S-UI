@@ -167,6 +167,9 @@ export const connectFirebase = async (onCanUpdate: OnCanUpdate) => {
   })
 
   const token = await Promise.race([
+    // バックエンドが FCM トークンの登録を受け付けるため、
+    // register()/onRegistered() への移行は別途行う
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     getTokenFb(messaging, {
       vapidKey,
       serviceWorkerRegistration: registration
@@ -188,6 +191,8 @@ export const deleteToken = () => {
 
   const firebaseApp = getFirebaseApp()
   const messaging = getMessaging(firebaseApp)
+  // getTokenFb と同様、onUnregistered() への移行は別途行う
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   deleteTokenFb(messaging)
 }
 
