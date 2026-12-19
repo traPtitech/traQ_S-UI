@@ -14,6 +14,7 @@ export type CameraProcessor = {
 }
 
 export type VideoKind = 'camera' | 'screenShare'
+type StartKind = VideoKind | 'microphone'
 
 export type DeviceProblem =
   'missingMicrophone' | 'speakerFallback' | 'speakerFailed' | 'suppressorFailed'
@@ -38,8 +39,6 @@ export class CallSession {
   micSource?: MediaStreamAudioSourceNode
   micInput?: AudioNode
   micBrowserSuppression = false
-  /** 用意している途中のマイクの数。その間はボタンから重ねて用意しない */
-  preparingMicrophones = 0
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
   joined = false
   /**
@@ -57,15 +56,17 @@ export class CallSession {
     camera: false,
     screenShare: false
   })
-  private readonly startGenerations: Record<VideoKind, number> = {
+  private readonly startGenerations: Record<StartKind, number> = {
     camera: 0,
-    screenShare: 0
+    screenShare: 0,
+    microphone: 0
   }
   private readonly notifiedProblems = new Set<DeviceProblem>()
   private readonly pendingCleanups = new Set<() => void>()
-  private readonly pendingStarts: Record<VideoKind, Set<() => void>> = {
+  private readonly pendingStarts: Record<StartKind, Set<() => void>> = {
     camera: new Set(),
-    screenShare: new Set()
+    screenShare: new Set(),
+    microphone: new Set()
   }
   private videoQueue: Promise<unknown> = Promise.resolve()
   private closed = false
@@ -76,6 +77,11 @@ export class CallSession {
 
   get isClosed() {
     return this.closed
+  }
+
+  /** 用意している途中のマイクの数。取り消したものは数えない。その間はボタンから重ねて用意しない */
+  get preparingMicrophones() {
+    return this.pendingStarts.microphone.size
   }
 
   /**
@@ -113,6 +119,23 @@ export class CallSession {
    */
   startVideo(kind: VideoKind, stopPending: () => void) {
     this.starting[kind] = true
+    const { isCancelled, finish } = this.start(kind, stopPending)
+    return {
+      isCancelled,
+      finish: () => {
+        finish()
+        // 取り消した開始は、取り消した時点で表示を戻している
+        if (!isCancelled()) this.starting[kind] = false
+      }
+    }
+  }
+
+  /** マイクの公開を始める。発言権限の変更・退出で取り消す */
+  startMicrophone(stopPending: () => void) {
+    return this.start('microphone', stopPending)
+  }
+
+  private start(kind: StartKind, stopPending: () => void) {
     const generation = this.startGenerations[kind]
     const release = this.hold(stopPending)
     const stopNow = () => {
@@ -120,21 +143,26 @@ export class CallSession {
       stopPending()
     }
     this.pendingStarts[kind].add(stopNow)
-    const isCancelled = () =>
-      this.closed || generation !== this.startGenerations[kind]
     return {
-      isCancelled,
+      isCancelled: () =>
+        this.closed || generation !== this.startGenerations[kind],
       finish: () => {
         release()
         this.pendingStarts[kind].delete(stopNow)
-        // 取り消した開始は、取り消した時点で表示を戻している
-        if (!isCancelled()) this.starting[kind] = false
       }
     }
   }
 
   cancelVideoStarts(kind: VideoKind) {
+    this.cancelStarts(kind)
     this.starting[kind] = false
+  }
+
+  cancelMicrophoneStarts() {
+    this.cancelStarts('microphone')
+  }
+
+  private cancelStarts(kind: StartKind) {
     this.startGenerations[kind]++
     const pending = Array.from(this.pendingStarts[kind])
     this.pendingStarts[kind].clear()
@@ -231,6 +259,26 @@ export class CallSession {
     this.micStream = undefined
     this.micSource?.disconnect()
     this.micSource = undefined
+  }
+
+  /**
+   * 発言権限がなくなったとき、通話を続けたままマイクを手放す
+   */
+  async releaseMicrophone() {
+    const track = this.micTrack
+    const context = this.micContext
+    this.micTrack = undefined
+    this.micContext = undefined
+    this.micInput = undefined
+    this.stopMicrophone()
+    // contextを閉じて終わったトラックをLiveKitが取り直さないよう、先にトラックを止める
+    track?.stop()
+    // 取り下げが返ってこなくても、contextは閉じる
+    const closing = context?.close().catch(noop)
+    if (track) {
+      await this.room.localParticipant.unpublishTrack(track, true).catch(noop)
+    }
+    await closing
   }
 
   releaseLocalMedia() {

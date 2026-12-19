@@ -308,6 +308,8 @@ describe('async cleanup in Qall', () => {
       'handleReconnected: target.micTrack',
       // つなぎ替えに失敗したら、同じマイクを使い続けているかを確かめてからミュートする
       'switchMicrophone: target.micStream',
+      // 公開の後で、同時に始まった別の公開が先に引き取ったかを確かめる
+      'addMicTrack: target.micTrack',
       // つなぎ直し・公開し直し・切り替えの後で、同じマイクのままかを確かめる
       'toggleMicTrack: target.micTrack',
       'toggleMicTrack: target.micTrack',
@@ -431,6 +433,11 @@ describe('async cleanup in Qall', () => {
         findings.push(labelOf(node))
       }
     })
-    expect(findings).toEqual(['withdrawTrack', 'withdrawTracks/callback'])
+    expect(findings).toEqual([
+      'withdrawTrack',
+      'withdrawTracks/callback',
+      // 手元で止めてから、失敗を無視して取り下げる
+      'releaseMicrophone'
+    ])
   })
 })

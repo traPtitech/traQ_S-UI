@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 
+import { isAxiosError } from 'axios'
 import type { LocalAudioTrack } from 'livekit-client'
 
 import {
@@ -7,6 +8,8 @@ import {
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
+import apis from '/@/lib/apis'
+import { speakingPermissionErrors } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useMeStore } from '/@/store/domain/me'
@@ -36,6 +39,8 @@ const {
   screenShareTracks,
   speakerIdentities,
   isMicOn,
+  canPublish,
+  isWebinar,
   qallMitt
 } = useLiveKitSDK()
 const { myId } = useMeStore()
@@ -72,11 +77,49 @@ const getQallingState = (channelId: string) => {
 
 const selectedTrack = ref<TrackInfo>()
 
+const pendingSpeakingPermissionUserIds = ref(new Set<string>())
+
+const changeSpeakingPermission = async (
+  userId: string,
+  newCanPublish: boolean
+) => {
+  if (!callingChannel.value) return
+  // 待つ間に通話が替わっても、次の通話の記録を消さないよう、この通話の集合を持つ
+  const pending = pendingSpeakingPermissionUserIds.value
+  if (pending.has(userId)) return
+  pending.add(userId)
+  try {
+    const res = await apis.changeParticipantRole(callingChannel.value, [
+      { users: [{ userId, canPublish: newCanPublish }] }
+    ])
+    const errors = speakingPermissionErrors(res.data)
+    if (errors.length > 0) {
+      // eslint-disable-next-line no-console
+      console.error('[Qall] failed to change the speaking permission', errors)
+      addErrorToast('発言権限の変更に失敗しました')
+    }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error('[Qall] failed to change the speaking permission', e)
+    const message: unknown = isAxiosError(e)
+      ? e.response?.data?.message
+      : undefined
+    if (typeof message === 'string' && message.includes('at least one')) {
+      addErrorToast('発言権限を持つ人が1人もいなくなるため、外せません')
+    } else {
+      addErrorToast('発言権限の変更に失敗しました')
+    }
+  } finally {
+    pending.delete(userId)
+  }
+}
+
 // 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
 const resetCallView = () => {
   callingChannel.value = ''
   isSubView.value = false
   selectedTrack.value = undefined
+  pendingSpeakingPermissionUserIds.value = new Set()
   clearParticipantVolumes()
 }
 
@@ -89,7 +132,7 @@ export const useQall = () => {
   const { rooms } = useRoomsStore()
 
   let joiningPromise: Promise<void> | null = null
-  const joinQall = async (channelName: string, isWebinar: boolean = false) => {
+  const joinQall = async (channelName: string, asWebinar: boolean = false) => {
     // 二重実行を防ぐチェック
     if (joiningPromise) return
 
@@ -103,7 +146,7 @@ export const useQall = () => {
           addErrorToast('接続に失敗しました')
           return
         }
-        if (await joinRoom(channelName, isWebinar)) {
+        if (await joinRoom(channelName, asWebinar)) {
           callingChannel.value = channelName
         }
       } catch (e) {
@@ -142,6 +185,10 @@ export const useQall = () => {
     qallMitt,
     getQallingState,
     isMicOn,
+    canPublish,
+    isWebinar,
+    changeSpeakingPermission,
+    pendingSpeakingPermissionUserIds,
     isCameraOn,
     isScreenSharing,
     isCameraStarting,
