@@ -1,4 +1,4 @@
-import { v1 } from '@traq-flavored-markdown/profile-traq'
+import { ast, v1 } from '@traq-flavored-markdown/profile-traq'
 
 import { format } from '/@/lib/tts/format'
 
@@ -6,8 +6,8 @@ import { createTestRuntime } from '../markdown/testRuntime'
 
 const embeddingOrigin = 'https://example.com'
 const runtime = await createTestRuntime()
-const parser = runtime.createParser(v1)
-const parse = (text: string) => parser.parse(text).ast()
+const parser = runtime.compile(v1).withOutput(ast)
+const parse = (text: string) => parser.parse(text)
 afterAll(() => runtime.dispose())
 describe('tts format', () => {
   it('can format', () => {

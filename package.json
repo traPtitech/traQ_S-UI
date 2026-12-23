@@ -64,6 +64,12 @@
     "@shiguredo/virtual-background": "2023.2.0",
     "@tanstack/vue-virtual": "3.13.60",
     "@traptitech/traq": "3.31.0-2",
+    "@traq-flavored-markdown/plugin-commonmark": "0.5.1",
+    "@traq-flavored-markdown/plugin-extensions": "0.5.1",
+    "@traq-flavored-markdown/plugin-traq": "0.5.1",
+    "@traq-flavored-markdown/profile-traq": "0.5.1",
+    "@traq-flavored-markdown/sdk": "0.5.1",
+    "@traq-flavored-markdown/traq": "0.5.1",
     "@vueuse/core": "15.1.0",
     "autosize": "6.0.1",
     "axios": "1.22.0",
@@ -94,13 +100,7 @@
     "workbox-precaching": "7.4.1",
     "workbox-routing": "7.4.1",
     "workbox-strategies": "7.4.1",
-    "zod": "4.6.7",
-    "@traq-flavored-markdown/plugin-commonmark": "0.4.7",
-    "@traq-flavored-markdown/plugin-extensions": "0.4.7",
-    "@traq-flavored-markdown/plugin-traq": "0.4.7",
-    "@traq-flavored-markdown/profile-traq": "0.4.7",
-    "@traq-flavored-markdown/runtime-traq": "0.4.7",
-    "@traq-flavored-markdown/sdk": "0.4.7"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

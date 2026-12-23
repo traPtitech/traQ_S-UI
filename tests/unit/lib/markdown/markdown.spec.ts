@@ -17,27 +17,20 @@ vi.mock('/@/lib/apis', () => ({
 }))
 
 vi.mock('/@/lib/markdown/runtime', () => ({
-  loadMarkdownRuntime: async () => ({
-    createParser: () => ({
-      parse: () => ({
-        project: vi.fn(),
-        collect: () => {
-          throw new Error('parser failed')
-        }
-      })
-    }),
-    createExtractor: () => ({ extract: vi.fn() })
-  }),
-  v1: {},
-  endsWithResourceLink: vi.fn(),
-  planReferenceEmbedding: vi.fn(),
-  unembedReferences: vi.fn(),
-  withDefaultAdapters: (options: unknown) => options,
-  createMessageRenderer: () => ({
-    renderStandard: vi.fn(),
-    renderCondensed: vi.fn(),
-    extractResourceLinks: vi.fn()
-  })
+  createProcessors: async () => {
+    const parser = {
+      parse() {
+        throw new Error('parser failed')
+      }
+    }
+    return {
+      standard: parser,
+      condensed: parser,
+      endsWithLink: parser,
+      embed: parser,
+      restore: parser
+    }
+  }
 }))
 
 vi.mock('/@/store/domain/me', () => ({

@@ -12,11 +12,11 @@ import {
 
 const id = '00000000-0000-0000-0000-000000000001'
 
-vi.mock('@traq-flavored-markdown/runtime-traq/browser', async () => {
+vi.mock('@traq-flavored-markdown/traq/browser', async () => {
   const { createTestRuntime } = await import('./testRuntime')
   const runtime = await createTestRuntime()
   afterAll(() => runtime.dispose())
-  return { loadRuntime: async () => runtime }
+  return { createRuntime: async () => runtime }
 })
 vi.mock('/@/composables/useChannelPath', () => ({
   default: () => ({ channelIdToLink: () => '/channels/general' })
@@ -68,7 +68,7 @@ it('renders math, highlighted code, stamps and reference links through the publi
       .querySelector('.message-group-link-highlight')
       ?.getAttribute('href')
   ).toBe(`https://example.test/groups/${id}`)
-  expect(container.querySelector('.emoji')?.getAttribute('style')).toContain(
+  expect(container.querySelector('.emoji')?.getAttribute('src')).toContain(
     `/api/v3/files/${id}`
   )
   expect(container.querySelector('.katex .mfrac')).not.toBeNull()
