@@ -1,68 +1,37 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-
 import ClickOutside from '/@/components/UI/ClickOutside'
 import FormButton from '/@/components/UI/FormButton.vue'
+import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import { useQall } from '/@/composables/qall/useQall'
 
-const props = defineProps<{
+defineProps<{
   open: boolean
-  videoInputs: MediaDeviceInfo[]
 }>()
 
 const emit = defineEmits<{
-  (
-    e: 'save',
-    data: {
-      backgroundType: 'original' | 'blur' | 'file' | 'screen'
-      backgroundImage?: File
-      selectedVideoInput?: MediaDeviceInfo
-    }
-  ): void
   (e: 'close'): void
 }>()
 
-const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
-const backgroundImage = ref<File | undefined>()
-const selectedCamera = ref('')
-const selectedVideoInput = computed(() =>
-  props.videoInputs.find(d => d.deviceId === selectedCamera.value)
-)
-
-const { addCameraTrack, isCameraStarting } = useQall()
-
-// 一覧は後から届くので、届いたら先頭のカメラを選んでおく
-watch(
-  () => props.videoInputs,
-  ([first]) => {
-    if (!selectedVideoInput.value) selectedCamera.value = first?.deviceId ?? ''
-  },
-  { immediate: true }
-)
+const {
+  videoInputs,
+  selectedCameraId,
+  backgroundType,
+  backgroundImage,
+  startCamera
+} = useCameraSettings()
+const { isCameraStarting } = useQall()
 
 const handleFileChange = (e: Event) => {
   const target = e.target as HTMLInputElement
   if (target.files?.[0]) {
     backgroundImage.value = target.files[0]
-    handleSave()
+    emit('close')
   }
-}
-
-const handleSave = () => {
-  emit('save', {
-    backgroundType: backgroundType.value,
-    backgroundImage: backgroundImage.value,
-    selectedVideoInput: selectedVideoInput.value
-  })
 }
 
 const handleAddCameraTrack = async () => {
   emit('close')
-  await addCameraTrack(
-    selectedVideoInput.value,
-    backgroundType.value,
-    backgroundImage.value
-  )
+  await startCamera()
 }
 
 const handleClose = () => {
@@ -83,9 +52,9 @@ const handleClose = () => {
               >
               <select
                 id="camera-select"
-                v-model="selectedCamera"
+                v-model="selectedCameraId"
                 :class="$style.input"
-                @change="handleSave"
+                @change="handleClose"
               >
                 <option value="" disabled>選択してください</option>
                 <option

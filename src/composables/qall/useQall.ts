@@ -1,11 +1,8 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { LocalAudioTrack } from 'livekit-client'
 
-import {
-  type TrackInfo,
-  useLiveKitSDK
-} from '/@/composables/qall/useLiveKitSDK'
+import { useLiveKitSDK } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
@@ -24,6 +21,7 @@ const {
   stopScreenShare,
   isCameraOn,
   isScreenSharing,
+  isMicStarting,
   isCameraStarting,
   isScreenShareStarting,
   participantIdentities,
@@ -70,13 +68,17 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
-const selectedTrack = ref<TrackInfo>()
+/** 大きく表示しているトラック。映像や音声はtracksMapから引き、なくなったら一覧に戻る */
+const selectedSid = ref<string>()
+const selectedTrack = computed(() =>
+  tracksMap.value.get(selectedSid.value ?? '')
+)
 
 // 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
 const resetCallView = () => {
   callingChannel.value = ''
   isSubView.value = false
-  selectedTrack.value = undefined
+  selectedSid.value = undefined
   clearParticipantVolumes()
 }
 
@@ -144,10 +146,12 @@ export const useQall = () => {
     isMicOn,
     isCameraOn,
     isScreenSharing,
+    isMicStarting,
     isCameraStarting,
     isScreenShareStarting,
     participantIdentities,
     speakerIdentities,
+    selectedSid,
     selectedTrack
   }
 }

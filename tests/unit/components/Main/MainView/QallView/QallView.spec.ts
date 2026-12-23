@@ -1,10 +1,11 @@
 import { nextTick, ref } from 'vue'
 
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
 import { createPinia, setActivePinia } from 'pinia'
 
 import QallView from '/@/components/Main/MainView/QallView/QallView.vue'
+import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 
 // 子の部品が読み込む音声まわりは、読み込めればよい
 vi.hoisted(() => {
@@ -46,6 +47,7 @@ describe('QallView', () => {
       isMicOn: ref(false),
       isCameraOn: ref(false),
       isScreenSharing: ref(false),
+      isMicStarting: ref(false),
       isCameraStarting: ref(false),
       isScreenShareStarting: ref(false),
       participantIdentities: ref([]),
@@ -61,21 +63,46 @@ describe('QallView', () => {
       }
     })
 
-  it('turns on the camera chosen in the settings', async () => {
-    const wrapper = mountView()
-    const camera = { deviceId: 'back' } as MediaDeviceInfo
-
-    wrapper.findComponent({ name: 'CameraDetailSetting' }).vm.$emit('save', {
-      backgroundType: 'original',
-      selectedVideoInput: camera
-    })
-    await nextTick()
-    const onClick = wrapper
+  const buttonOf = (wrapper: ReturnType<typeof mountView>, icon: string) =>
+    wrapper
       .findAllComponents({ name: 'CallControlButton' })
-      .find(b => b.props('icon') === 'video-off')
-      ?.props('onClick')
-    await onClick?.()
+      .find(b => b.props('icon') === icon)
 
-    expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(camera)
+  it('starts the camera with the chosen camera and background', async () => {
+    const cameras = [{ kind: 'videoinput', deviceId: 'back' }]
+    navigator.mediaDevices.enumerateDevices = async () =>
+      cameras as MediaDeviceInfo[]
+    const wrapper = mountView()
+    await flushPromises()
+    const { backgroundType, backgroundImage } = useCameraSettings()
+    const image = new File([], 'background.png')
+    backgroundType.value = 'file'
+    backgroundImage.value = image
+
+    await buttonOf(wrapper, 'video-off')?.props('onClick')()
+
+    expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(
+      cameras[0],
+      'file',
+      image
+    )
+  })
+
+  it.each([
+    ['isCameraStarting', 'video', 'stopCamera'],
+    ['isScreenShareStarting', 'stop-screen-share', 'stopScreenShare'],
+    ['isMicStarting', 'microphone', 'toggleMicMute']
+  ])('can be cancelled from the button while %s', async (state, icon, stop) => {
+    const wrapper = mountView()
+    ;(qall.value[state] as { value: boolean }).value = true
+    await nextTick()
+
+    const button = buttonOf(wrapper, icon)
+    expect(button?.props('isStarting')).toBe(true)
+    await button?.props('onClick')()
+
+    expect(qall.value[stop]).toHaveBeenCalledOnce()
+    expect(qall.value['addCameraTrack']).not.toHaveBeenCalled()
+    expect(qall.value['addScreenShareTrack']).not.toHaveBeenCalled()
   })
 })

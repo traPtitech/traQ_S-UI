@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  onMounted,
-  onUnmounted,
-  ref,
-  useTemplateRef,
-  watchEffect
-} from 'vue'
+import { computed, onUnmounted, useTemplateRef, watchEffect } from 'vue'
 
 import VideoComponent from '/@/components/Main/MainView/QallView/VideoComponent.vue'
 import { useQall } from '/@/composables/qall/useQall'
@@ -20,6 +13,7 @@ const {
   tracksMap: allTracksMap,
   screenShareTrackSidMap,
   screenShareTracks,
+  selectedSid,
   selectedTrack
 } = useQall()
 
@@ -31,13 +25,6 @@ const tracksMap = computed(
       )
     )
 )
-
-const videoInputs = ref<MediaDeviceInfo[]>([])
-onMounted(async () => {
-  const devices = await navigator.mediaDevices.enumerateDevices()
-  videoInputs.value = devices.filter(d => d.kind === 'videoinput')
-})
-const selectedSid = ref<string>()
 
 const largeCard = useTemplateRef<HTMLDivElement>('largeCard')
 const largeCardParent = useTemplateRef<HTMLDivElement>('largeCardParent')
@@ -124,11 +111,7 @@ onUnmounted(() => {
           v-for="([sid, track], index) in tracksMap.entries()"
           :key="sid"
         >
-          <div
-            v-if="index < 5"
-            :class="$style.card"
-            @click="[selectedTrack, selectedSid] = [track, sid]"
-          >
+          <div v-if="index < 5" :class="$style.card" @click="selectedSid = sid">
             <VideoComponent
               v-if="
                 track.trackPublication?.kind === 'video' &&
@@ -157,7 +140,7 @@ onUnmounted(() => {
             :number="tracksMap.size - 5"
             @switch="
               () => {
-                selectedTrack = undefined
+                selectedSid = undefined
               }
             "
           />
@@ -174,14 +157,14 @@ onUnmounted(() => {
           !screenShareTrackSidMap.has(sid)
         "
         :class="$style.smallCard"
-        @click="[selectedTrack, selectedSid] = [track, sid]"
+        @click="selectedSid = sid"
       >
         <VideoComponent :track-info="track" />
       </div>
       <div
         v-else-if="track.trackPublication?.kind === 'video'"
         :class="$style.smallCard"
-        @click="[selectedTrack, selectedSid] = [track, sid]"
+        @click="selectedSid = sid"
       >
         <ScreenShareComponent
           :track-info="track"
@@ -196,7 +179,7 @@ onUnmounted(() => {
           !screenShareTracks.some?.(([_, valueSid]) => valueSid === sid)
         "
         :class="$style.smallCard"
-        @click="[selectedTrack, selectedSid] = [track, sid]"
+        @click="selectedSid = sid"
       >
         <UserCard :track-info="track" />
       </div>

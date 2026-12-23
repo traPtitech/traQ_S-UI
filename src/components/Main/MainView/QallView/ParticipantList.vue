@@ -15,6 +15,9 @@ const { participant, trackInfo, deviceLabel } = defineProps<{
 
 const { getVolume, setVolume } = useQallVolume()
 
+// 自分の音は鳴らさないので、音量は変えられない
+const isLocal = computed(() => !trackInfo.isRemote)
+
 const isMuted = ref(false)
 
 const style = useCssModule()
@@ -63,8 +66,8 @@ const volumeSliderClass = computed(() => ({
     <div :class="$style.leftSide">
       <UserIcon :size="40" :user-id="participant.id" />
       <bdi :class="$style.userName">{{ participant.displayName }}</bdi>
-      <span v-if="deviceLabel" :class="$style.deviceLabel">
-        {{ deviceLabel }}
+      <span v-if="isLocal || deviceLabel" :class="$style.deviceLabel">
+        {{ isLocal ? 'この端末' : deviceLabel }}
       </span>
       <!-- TODO: Qall: ミュートを実装する -->
       <!-- <button :class="$style.micIconButton">
@@ -77,6 +80,7 @@ const volumeSliderClass = computed(() => ({
         <a-icon v-else name="volume-high" mdi :size="24" />
       </button> -->
       <input
+        v-if="!isLocal"
         :value="volume"
         type="range"
         :min="minValue"
