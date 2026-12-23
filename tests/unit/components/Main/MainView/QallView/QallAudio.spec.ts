@@ -17,7 +17,7 @@ vi.mock('/@/components/Main/MainView/QallView/VoiceComponent.vue', () => ({
 const remoteAudio = (source: Track.Source) => ({
   isRemote: true,
   trackPublication: { kind: 'audio', source },
-  userName: 'user',
+  userId: 'user',
   identity: 'user_device'
 })
 

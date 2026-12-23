@@ -17,8 +17,8 @@ vi.mock('/@/store/app/userVolume', () => ({
 }))
 
 describe('useQallVolume', () => {
-  const pc = { userName: 'user', identity: 'user_pc' }
-  const phone = { userName: 'user', identity: 'user_phone' }
+  const pc = { userId: 'user', identity: 'user_pc' }
+  const phone = { userId: 'user', identity: 'user_phone' }
 
   beforeEach(() => {
     setActivePinia(createPinia())

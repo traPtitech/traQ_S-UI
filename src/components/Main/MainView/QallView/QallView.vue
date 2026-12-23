@@ -127,7 +127,7 @@ const filteredParticipants = computed(() => {
     }
     if (screenShareAudioSids.has(sid)) continue
     if (isSoundboardIdentity(trackInfo.identity)) continue
-    const user = usersMap.value.get(trackInfo.userName)
+    const user = usersMap.value.get(trackInfo.userId)
     if (!user) continue
     entries.push({ user, trackInfo })
   }

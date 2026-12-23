@@ -9,14 +9,14 @@ export const clearParticipantVolumes = () => {
   participantVolumes.value.clear()
 }
 
-type VolumeTarget = Pick<TrackInfo, 'userName' | 'identity'>
+type VolumeTarget = Pick<TrackInfo, 'userId' | 'identity'>
 
 export const useQallVolume = () => {
   const { getStore, setStore } = useUserVolume()
 
   const getVolume = (target: VolumeTarget): number =>
     participantVolumes.value.get(target.identity) ??
-    getStore(target.userName) ??
+    getStore(target.userId) ??
     1
 
   const setVolume = (
@@ -29,7 +29,7 @@ export const useQallVolume = () => {
       return
     }
     participantVolumes.value.delete(target.identity)
-    setStore(target.userName, volume)
+    setStore(target.userId, volume)
   }
 
   return { getVolume, setVolume }

@@ -58,7 +58,7 @@ export type TrackInfo = (
       trackPublication: LocalTrackPublication | undefined
     }
 ) & {
-  userName: string
+  userId: string
   identity: string
 }
 
@@ -89,7 +89,7 @@ function handleTrackSubscribed(
     tracksMap.value.set(publication.trackSid, {
       isRemote: true,
       trackPublication: publication,
-      userName: userIdFromIdentity(participant.identity),
+      userId: userIdFromIdentity(participant.identity),
       identity: participant.identity
     })
   }
@@ -147,7 +147,7 @@ function handleLocalTrackPublished(
   tracksMap.value.set(publication.trackSid, {
     isRemote: false,
     trackPublication: publication,
-    userName: userIdFromIdentity(participant.identity),
+    userId: userIdFromIdentity(participant.identity),
     identity: participant.identity
   })
   const current = session.value

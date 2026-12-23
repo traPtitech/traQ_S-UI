@@ -10,7 +10,7 @@ const { trackInfo } = defineProps<{
 
 const { usersMap } = useUsersStore()
 
-const user = usersMap.value.get(trackInfo.userName)
+const user = usersMap.value.get(trackInfo.userId)
 </script>
 
 <template>
