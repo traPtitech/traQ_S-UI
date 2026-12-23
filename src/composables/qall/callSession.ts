@@ -15,6 +15,7 @@ export type CameraProcessor = {
 }
 
 export type VideoKind = 'camera' | 'screenShare'
+export type StartKind = VideoKind | 'microphone'
 
 export type DeviceProblem =
   'missingMicrophone' | 'speakerFallback' | 'speakerFailed' | 'suppressorFailed'
@@ -38,8 +39,6 @@ export class CallSession {
   micSource?: MediaStreamAudioSourceNode
   micInput?: AudioNode
   micBrowserSuppression = false
-  /** 用意している途中のマイクの数。その間はボタンから重ねて用意しない */
-  preparingMicrophones = 0
   /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
   private readonly mic = shallowReactive<{
     track?: LocalAudioTrack
@@ -58,19 +57,22 @@ export class CallSession {
   readonly screenShares = shallowReactive(
     new Map<LocalTrack, LocalTrack | undefined>()
   )
-  readonly starting = reactive<Record<VideoKind, boolean>>({
+  readonly starting = reactive<Record<StartKind, boolean>>({
     camera: false,
-    screenShare: false
+    screenShare: false,
+    microphone: false
   })
-  private readonly startGenerations: Record<VideoKind, number> = {
+  private readonly startGenerations: Record<StartKind, number> = {
     camera: 0,
-    screenShare: 0
+    screenShare: 0,
+    microphone: 0
   }
   private readonly notifiedProblems = new Set<DeviceProblem>()
   private readonly pendingCleanups = new Set<() => void>()
-  private readonly pendingStarts: Record<VideoKind, Set<() => void>> = {
+  private readonly pendingStarts: Record<StartKind, Set<() => void>> = {
     camera: new Set(),
-    screenShare: new Set()
+    screenShare: new Set(),
+    microphone: new Set()
   }
   private videoQueue: Promise<unknown> = Promise.resolve()
   private closed = false
@@ -133,10 +135,10 @@ export class CallSession {
   }
 
   /**
-   * 映像の開始を始める。取得途中の資源は、停止・退出の時点でstopPendingで止める。
+   * 映像やマイクの開始を始める。取得途中の資源は、停止・退出の時点でstopPendingで止める。
    * isCancelledは取り消されたかを返し、finishは開始を終えたら呼ぶ
    */
-  startVideo(kind: VideoKind, stopPending: () => void) {
+  start(kind: StartKind, stopPending: () => void) {
     this.starting[kind] = true
     const generation = this.startGenerations[kind]
     const release = this.hold(stopPending)
@@ -158,7 +160,7 @@ export class CallSession {
     }
   }
 
-  cancelVideoStarts(kind: VideoKind) {
+  cancelStarts(kind: StartKind) {
     this.starting[kind] = false
     this.startGenerations[kind]++
     const pending = Array.from(this.pendingStarts[kind])
