@@ -1299,6 +1299,32 @@ describe('useLiveKitSDK sessions', () => {
     ).toEqual([Track.Source.Microphone])
   })
 
+  it('resends the screen share attribute that failed when the connection comes back', async () => {
+    await sdk.joinRoom('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    const { localParticipant } = room(0)
+    localParticipant.setAttributes.mockRejectedValueOnce(new Error('timeout'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await room(0).republishAllTracks()
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    warn.mockRestore()
+    expect(localParticipant.attributes).toEqual({})
+
+    room(0).emit(RoomEvent.Reconnected)
+
+    await vi.waitFor(() =>
+      expect(localParticipant.attributes).toEqual({
+        [video.sid ?? '']: audio.sid
+      })
+    )
+  })
+
   it('clears the resent screen share attribute when the share stops meanwhile', async () => {
     await sdk.joinRoom('a')
     const video = new fake.FakeTrack('video', Track.Source.ScreenShare)

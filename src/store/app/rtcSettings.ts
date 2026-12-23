@@ -93,13 +93,22 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         const store = getStore()
         const getReq = store.get(key)
         const state = await promisifyRequest<
-          { masterVolume?: unknown; isEnabled?: unknown } | undefined
+          | {
+              masterVolume?: unknown
+              isEnabled?: unknown
+              noiseSuppression?: unknown
+            }
+          | undefined
         >(getReq)
         // isEnabledを消すのと同じ書き込みで半分にするので、別のタブや中断で二度走っても半分にしない
         if (!state || !('isEnabled' in state)) return
         delete state.isEnabled
         if (typeof state.masterVolume === 'number') {
           state.masterVolume = state.masterVolume / 2
+        }
+        // 版4の後に、古いタブが古い形のまま書き戻していることがある
+        if (state.noiseSuppression === 'none') {
+          state.noiseSuppression = 'browser'
         }
         const setReq = store.put(state, key)
         await promisifyRequest(setReq)

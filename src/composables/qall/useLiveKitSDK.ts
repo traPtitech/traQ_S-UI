@@ -188,10 +188,15 @@ function handleDisconnect() {
 
 async function handleReconnected() {
   updateParticipants()
-  // 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
   const target = session.value
-  const micTrack = target?.micTrack
-  if (!target || !micTrack) return
+  if (!target) return
+  // 接続が切れて送れなかった画面共有の対応を送り直す
+  for (const video of target.screenShares.keys()) {
+    void resendScreenShareAttribute(target, video)
+  }
+  // 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
+  const { micTrack } = target
+  if (!micTrack) return
   if (await republishMicrophone(target, micTrack)) return
   if (target.isClosed || target.micTrack !== micTrack || micTrack.isMuted) {
     return
