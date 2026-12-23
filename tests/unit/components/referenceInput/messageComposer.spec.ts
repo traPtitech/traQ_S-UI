@@ -28,7 +28,7 @@ it('retains Undo when a busy operation ends with an empty draft', async () => {
     props: {
       modelValue: 'draft',
       documentKey: 'same-message',
-      'onUpdate:modelValue': value => {
+      'onUpdate:modelValue': (value: string) => {
         void wrapper.setProps({ modelValue: value })
       }
     },
@@ -40,12 +40,11 @@ it('retains Undo when a busy operation ends with an empty draft', async () => {
     const input = wrapper.getComponent(ReferenceInput)
     const editor = getEditor(input)
 
-    editor.commands.selectAll()
-    editor.commands.deleteSelection()
+    editor.replace({ from: 0, to: editor.snapshot.document.text.length }, '')
     await nextTick()
     await wrapper.setProps({ isPosting: true })
     await wrapper.setProps({ isPosting: false })
-    editor.view.focus()
+    editor.focus()
     press(input, 'z', { ctrlKey: true })
     await nextTick()
 

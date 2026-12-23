@@ -1,5 +1,7 @@
 import { nextTick } from 'vue'
 
+import { selection } from '@traq-flavored-markdown/editor-vue'
+
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
 import { encodeReference } from '/@/lib/references'
 import { type Candidate } from '/@/lib/suggestion/types'
@@ -179,7 +181,7 @@ it('previews a fully typed candidate before confirming with a second Tab', async
   const wrapper = await makeInput({ source: text })
   await focus(wrapper)
 
-  getEditor(wrapper).commands.setTextSelection(text.length + 1)
+  getEditor(wrapper).setSelection(selection.cursor(text.length))
 
   await nextTick()
   press(wrapper, 'Tab')
@@ -371,8 +373,8 @@ it.each(['message', 'search'] as const)(
           .props('candidates')
           ?.map((candidate: Candidate) => candidate.word.text)
       ).toEqual([path])
-      expect(getEditor(wrapper).state.selection.head).toBe(
-        (prefix + path).length + 1
+      expect(getEditor(wrapper).snapshot.selection.head).toBe(
+        (prefix + path).length
       )
       expect(document.activeElement).toBe(wrapper.vm.element)
     }
@@ -476,10 +478,10 @@ it('releases the old candidate list when the caret leaves the completion', async
   await nextTick()
   const editor = getEditor(wrapper)
 
-  editor.commands.setTextSelection(1)
+  editor.setSelection(selection.cursor(0))
   await nextTick()
   expect(wrapper.getComponent(DropdownSuggester).props('isShown')).toBe(false)
-  editor.commands.setTextSelection(7)
+  editor.setSelection(selection.cursor(6))
   await nextTick()
   press(wrapper, 'Tab')
   await nextTick()
@@ -511,16 +513,16 @@ it.each(['message', 'search'] as const)(
 
     let layoutShift = 0
 
-    vi.spyOn(editor.view, 'coordsAtPos').mockImplementation(pos => ({
+    vi.spyOn(editor, 'coordsAt').mockImplementation(pos => ({
       top: 100,
       bottom: 120,
       left: pos * 8 + layoutShift,
       right: pos * 8 + layoutShift
     }))
 
-    editor.commands.setTextSelection(`before ${prefix}#t`.length + 1)
+    editor.setSelection(selection.cursor(`before ${prefix}#t`.length))
     await nextTick()
-    const anchor = { top: mode === 'search' ? 120 : 100, left: 64 }
+    const anchor = { top: mode === 'search' ? 120 : 100, left: 56 }
 
     expect(wrapper.getComponent(DropdownSuggester).props('position')).toEqual(
       anchor
@@ -532,7 +534,7 @@ it.each(['message', 'search'] as const)(
       press(wrapper, 'Tab')
       await nextTick()
       expect(lastValue(wrapper)).toBe(text)
-      expect(editor.state.selection.head).toBe(text.indexOf(' after') + 1)
+      expect(editor.snapshot.selection.head).toBe(text.indexOf(' after'))
       expect(wrapper.getComponent(DropdownSuggester).props('position')).toEqual(
         anchor
       )
@@ -543,7 +545,7 @@ it.each(['message', 'search'] as const)(
 
     expect(wrapper.getComponent(DropdownSuggester).props('position')).toEqual({
       top: anchor.top,
-      left: (`before ${prefix}#team `.length + 1) * 8 + layoutShift
+      left: `before ${prefix}#team `.length * 8 + layoutShift
     })
   }
 )
@@ -749,7 +751,7 @@ it.each(['message', 'search'] as const)(
     const wrapper = await makeInput({ source: reference, mode })
     await focus(wrapper)
 
-    getEditor(wrapper)?.commands.setTextSelection(2)
+    getEditor(wrapper)?.setSelection(selection.cursor(1))
 
     press(wrapper, 'Backspace')
     await nextTick()

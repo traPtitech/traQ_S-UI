@@ -1,5 +1,7 @@
 import { nextTick } from 'vue'
 
+import { selection } from '@traq-flavored-markdown/editor-vue'
+
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
 import { encodeReference } from '/@/lib/references'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -33,8 +35,8 @@ it('uses the native caret when software Backspace precedes selectionchange', asy
 
   const editor = getEditor(wrapper)
 
-  editor.commands.setTextSelection(2)
-  const text = editor.view.dom.querySelector('p')?.lastChild
+  editor.setSelection(selection.cursor(1))
+  const text = editor.element.querySelector('p')?.lastChild
   if (!(text instanceof Text)) throw new Error('Missing text')
 
   document.getSelection()?.setBaseAndExtent(text, 3, text, 3)
@@ -49,22 +51,23 @@ it('uses the native caret when software Backspace precedes selectionchange', asy
 
   expect(event.defaultPrevented).toBe(false)
   expect(wrapper.find('.reference-token').exists()).toBe(true)
-  expect(editor.state.selection.head).toBe(5)
+  expect(editor.snapshot.selection.head).toBe(4)
   expect(lastValue(wrapper)).toBeUndefined()
 })
 
 it.each(['message', 'search'] as const)(
-  'does not dispatch transactions while an idle %s input is mounted',
+  'does not publish changes while an idle %s input is mounted',
   async mode => {
     const wrapper = await makeInput({ mode })
     const editor = getEditor(wrapper)
 
     await new Promise(resolve => setTimeout(resolve, 80))
-    const dispatch = vi.spyOn(editor.view, 'dispatch')
+    const changed = vi.fn()
+    editor.onChange(changed)
 
     await new Promise(resolve => setTimeout(resolve, 160))
 
-    expect(dispatch).not.toHaveBeenCalled()
+    expect(changed).not.toHaveBeenCalled()
   }
 )
 
@@ -72,7 +75,7 @@ it('reopens a reference for a software keyboard Backspace without keydown', asyn
   const wrapper = await makeInput({ source: embedded })
   await focus(wrapper)
 
-  getEditor(wrapper)?.commands.setTextSelection(2)
+  getEditor(wrapper)?.setSelection(selection.cursor(1))
 
   const event = new InputEvent('beforeinput', {
     inputType: 'deleteContentBackward',
@@ -96,7 +99,7 @@ it('does not reopen a reference during composition', async () => {
   const wrapper = await makeInput({ source: embedded })
   await focus(wrapper)
 
-  getEditor(wrapper)?.commands.setTextSelection(2)
+  getEditor(wrapper)?.setSelection(selection.cursor(1))
 
   const event = new InputEvent('beforeinput', {
     inputType: 'deleteContentBackward',
@@ -187,8 +190,8 @@ it.each(['user', 'group', 'channel'] as const)(
     await wrapper.setProps({ markdown: true })
     await focus(wrapper)
     const editor = getEditor(wrapper)
-    editor.commands.setTextSelection(editor.state.doc.content.size - 1)
-    editor.commands.insertContent('!')
+    editor.setSelection(selection.cursor(editor.snapshot.document.text.length))
+    editor.insert('!')
     await nextTick()
     const widget = wrapper.find('.markdown-input-rendered').element
 

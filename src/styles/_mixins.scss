@@ -88,3 +88,9 @@
 @mixin drop-shadow-default {
   filter: variables.$common-drop-shadow-default;
 }
+
+@mixin webkit-no-autospace {
+  @supports (-webkit-nbsp-mode: space) {
+    text-autospace: no-autospace;
+  }
+}

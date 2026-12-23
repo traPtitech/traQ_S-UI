@@ -74,8 +74,7 @@ const useTtsPinia = defineStore('ui/tts', () => {
     let formattedText = text
     try {
       const document = await parse(text)
-      const formatted = document.project(ast => format(ast, embeddingOrigin))
-      formattedText = document.collect().get(formatted)
+      formattedText = format(document, embeddingOrigin)
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error('読み上げ用の Markdown 処理に失敗しました', error)

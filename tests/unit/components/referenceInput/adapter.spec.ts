@@ -1,6 +1,7 @@
 import { nextTick, ref } from 'vue'
 
-import { EditorContent } from '@tiptap/vue-3'
+import { selection } from '@traq-flavored-markdown/editor-vue'
+import { type Editor, EditorContent } from '@traq-flavored-markdown/editor-vue'
 import { mount } from '@vue/test-utils'
 
 import ReferenceInput from '/@/components/UI/ReferenceInput.vue'
@@ -8,6 +9,7 @@ import type { ReferenceSuggestions } from '/@/composables/referenceInput/useRefe
 import useTraqReferenceInput from '/@/composables/referenceInput/useTraqReferenceInput'
 import { analyzeMarkdownSource } from '/@/lib/markdown/analysis'
 import type { ReferenceInputAdapter } from '/@/lib/referenceInput/adapter'
+import type { Reference } from '/@/lib/references'
 import type { InputPart } from '/@/lib/references'
 
 vi.mock('/@/composables/referenceInput/useTraqReferenceInput', () => ({
@@ -22,6 +24,15 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => new DOMRect()
   HTMLElement.prototype.scrollIntoView = vi.fn()
+})
+
+const preview = (tag: string, text: string) => ({
+  mount(host: HTMLElement) {
+    const content = document.createElement(tag)
+    content.textContent = text
+    host.append(content)
+    return { dispose: () => content.remove() }
+  }
 })
 
 const makeAdapter = () => {
@@ -46,7 +57,7 @@ const makeAdapter = () => {
   const adapter: ReferenceInputAdapter = {
     markdown: {
       analyze: vi.fn(analyzeMarkdownSource),
-      render: vi.fn(() => '<b>host image</b>')
+      render: vi.fn(() => preview('b', 'host image'))
     },
     label: () => '@host label',
     references: {
@@ -76,29 +87,35 @@ const makeInput = async (source: string, adapter: ReferenceInputAdapter) => {
   })
   wrappers.push(wrapper)
   await nextTick()
-  const editor = wrapper.getComponent(EditorContent).props('editor')
-  if (!editor) throw new Error('ReferenceInput editor is not mounted')
-  return { wrapper, editor }
+  const editor = (
+    wrapper.getComponent(EditorContent).props() as { editor: Editor<Reference> }
+  ).editor
+  if (!editor?.element) throw new Error('ReferenceInput editor is not mounted')
+
+  return {
+    wrapper,
+    editor: editor as Editor<Reference> & { readonly element: HTMLElement }
+  }
 }
 
 it('uses host reference serialization, clipboard and suggestions without initializing traQ stores', async () => {
   const { adapter, controller } = makeAdapter()
   const { wrapper, editor } = await makeInput('[host-id]', adapter)
-  expect(editor.view.dom.textContent).toBe('@host label')
+  expect(editor.element.textContent).toBe('@host label')
   expect(wrapper.find('[data-host-suggestions]').exists()).toBe(true)
   expect(adapter.suggestions).toHaveBeenCalledOnce()
   expect(useTraqReferenceInput).not.toHaveBeenCalled()
 
-  editor.commands.setTextSelection(2)
-  editor.commands.insertContent('!')
+  editor.setSelection(selection.cursor(1))
+  editor.insert('!')
   await nextTick()
   expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['[host-id]!'])
   expect(adapter.references.normalize).toHaveBeenCalled()
-  editor.commands.selectAll()
+  editor.setSelection(selection.range(0, editor.snapshot.document.text.length))
   const data = { getData: vi.fn(() => ''), setData: vi.fn() }
   const copy = new Event('copy', { bubbles: true, cancelable: true })
   Object.defineProperty(copy, 'clipboardData', { value: data })
-  editor.view.dom.dispatchEvent(copy)
+  editor.element.dispatchEvent(copy)
   expect(adapter.clipboard.write).toHaveBeenCalledWith(
     data,
     expect.any(Array),
@@ -108,11 +125,11 @@ it('uses host reference serialization, clipboard and suggestions without initial
   const pasteData = { getData: vi.fn(() => 'replacement') }
   const paste = new Event('paste', { bubbles: true, cancelable: true })
   Object.defineProperty(paste, 'clipboardData', { value: pasteData })
-  editor.view.dom.dispatchEvent(paste)
+  editor.element.dispatchEvent(paste)
   expect(adapter.clipboard.read).toHaveBeenCalledWith(pasteData, 'message')
   expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['replacement'])
 
-  editor.view.dom.dispatchEvent(
+  editor.element.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
   )
   expect(controller.onKeyDown).toHaveBeenCalled()
@@ -121,7 +138,7 @@ it('uses host reference serialization, clipboard and suggestions without initial
 it('keeps Markdown analysis and subtree rendering specific to each mounted editor', async () => {
   const first = makeAdapter().adapter
   const second = makeAdapter().adapter
-  second.markdown.render = vi.fn(() => '<i>other image</i>')
+  second.markdown.render = vi.fn(() => preview('i', 'other image'))
   const a = await makeInput('![alt](https://example.com/x.png)', first)
   const b = await makeInput('![alt](https://example.com/x.png)', second)
   await vi.waitFor(() => {

@@ -8,12 +8,13 @@ for (const stamp of [':scroll_00', ':@alice']) {
   }) => {
     await load({ text: '', markdown: true })
     await input.focus()
+    const image = { name: stamp + ':', exact: true }
     const prefix = stamp + '.atsumori.atsumori.conga.flashy'
     await input.pressSequentially(prefix + '.atsu')
 
     const menu = page.getByRole('grid', { name: '入力候補' })
     const fifth = menu.getByRole('gridcell', { name: '.atsumori', exact: true })
-    await expect(fifth.locator('.message-emoji')).toHaveCount(1)
+    await expect(fifth.getByRole('img', image)).toHaveCount(1)
     await expect(fifth.locator('.emoji-effect')).toHaveCount(5)
 
     await input.press('.')
@@ -25,13 +26,13 @@ for (const stamp of [':scroll_00', ':@alice']) {
       ).toBeVisible()
 
     const small = menu.getByRole('gridcell', { name: '.small', exact: true })
-    await expect(small.locator('.message-emoji')).toHaveCount(1)
+    await expect(small.getByRole('img', image)).toHaveCount(1)
     await small.click()
     await expect(page.getByTestId('source')).toHaveJSProperty(
       'textContent',
       prefix + '.atsumori.small: '
     )
-    await expect(input.locator('.message-emoji')).toBeVisible()
+    await expect(input.getByRole('img', image)).toBeVisible()
     await expect(menu).toHaveCount(0)
   })
 

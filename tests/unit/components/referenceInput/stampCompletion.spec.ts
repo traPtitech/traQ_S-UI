@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
+import type { Candidate } from '/@/lib/suggestion/types'
 
 import {
   focus,
@@ -30,7 +31,7 @@ it.each([
     const menu = wrapper.getComponent(DropdownSuggester)
     const candidate = menu
       .props('candidates')
-      ?.find(candidate => candidate.word.text === candidateText)
+      ?.find((candidate: Candidate) => candidate.word.text === candidateText)
     if (!candidate) throw new Error('Missing stamp candidate')
     expect(candidate.canAppendEffect).toBe(true)
 
@@ -60,7 +61,9 @@ it('does not offer the effect action for regular mentions or search', async () =
       .getComponent(DropdownSuggester)
       .props('candidates')
     expect(candidates?.length).toBeGreaterThan(0)
-    expect(candidates?.some(candidate => candidate.canAppendEffect)).toBe(false)
+    expect(
+      candidates?.some((candidate: Candidate) => candidate.canAppendEffect)
+    ).toBe(false)
   }
 })
 
@@ -81,7 +84,7 @@ it('keeps the animation limit when continuing from the effect button', async () 
   expect(
     menu
       .props('candidates')
-      ?.map(candidate => candidate.word.text)
+      ?.map((candidate: Candidate) => candidate.word.text)
       .sort()
   ).toEqual(['.ex-large', '.large', '.small'])
 })
@@ -198,7 +201,7 @@ it('allows the fifth animation and offers only sizes when continuing with dot', 
   expect(
     menu
       .props('candidates')
-      ?.map(candidate => candidate.word.text)
+      ?.map((candidate: Candidate) => candidate.word.text)
       .sort()
   ).toEqual(['.ex-large', '.large', '.small'])
 

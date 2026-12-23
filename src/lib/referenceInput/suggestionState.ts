@@ -1,4 +1,4 @@
-import type { Node } from '@tiptap/pm/model'
+import type { EditorDocument } from '@traq-flavored-markdown/editor-vue'
 
 import type { InputPart } from '../references'
 import type {
@@ -30,7 +30,7 @@ export type SuggestionState =
       target: SuggestionTarget
       selection: CandidateSelection
       candidates: Candidate[]
-      doc: Node
+      doc: Pick<EditorDocument<unknown>, 'text'>
     }
 
 export type SuggestionTransition = {
@@ -41,7 +41,7 @@ export type SuggestionTransition = {
 
 export const keepsSuggestionCycle = (
   state: SuggestionState,
-  doc: Node,
+  doc: Pick<EditorDocument<unknown>, 'text'>,
   selection: { from: number; to: number }
 ) =>
   state.status === 'cycling' &&
@@ -171,7 +171,7 @@ export type SuggestionNavigation = {
 export const previewSuggestion = (
   state: Exclude<SuggestionState, { status: 'closed' }>,
   candidates: Candidate[],
-  doc: Node,
+  doc: Pick<EditorDocument<unknown>, 'text'>,
   navigation: SuggestionNavigation,
   dmChannelId: (userId: string) => string | undefined
 ): SuggestionTransition | undefined => {

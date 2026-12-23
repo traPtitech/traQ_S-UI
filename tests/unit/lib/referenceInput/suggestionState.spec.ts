@@ -1,5 +1,3 @@
-import { Schema } from '@tiptap/pm/model'
-
 import {
   type SuggestionState,
   appendSuggestionEffect,
@@ -14,9 +12,7 @@ import {
 } from '/@/lib/referenceInput/suggestionState'
 import type { Candidate } from '/@/lib/suggestion/types'
 
-const schema = new Schema({ nodes: { doc: { content: 'text*' }, text: {} } })
-const createDocument = (text: string) =>
-  schema.node('doc', null, schema.text(text))
+const createDocument = (text: string) => ({ text })
 
 const dmChannelId = () => undefined
 const userCandidates: Candidate[] = [
