@@ -1,67 +1,76 @@
 <template>
-  <GenericReferenceInput
-    ref="input"
-    v-model="model"
-    :adapter="adapter"
-    :single-line="mode === 'search'"
-    :role="mode === 'search' ? 'combobox' : 'textbox'"
-    :placeholder="placeholder"
-    :dir="dir"
-    :labelled-by="labelledBy"
-    :readonly="readonly"
-    :markdown="markdown"
-    :prepare-paste="preparePaste"
-    :document-key="documentKey"
-    :test-id="testId"
+  <div
+    class="markdown-editor"
     :class="$style.theme"
-    @keydown="emit('keydown', $event)"
-    @keyup="emit('keyup', $event)"
-    @before-input="emit('beforeInput', $event)"
-    @focus="emit('focus')"
-    @blur="emit('blur')"
-    @layout-change="emit('layoutChange')"
+    @mousedown.left.self.prevent="focus()"
   >
-    <template #suggestions="{ popupId }">
-      <slot name="suggestions" :suggestions="suggestions" :popup-id="popupId">
-        <DropdownSuggester
-          v-if="suggestions"
-          :popup-id="popupId"
-          :is-shown="
-            suggestions.shown.value && suggestions.candidates.value.length > 0
-          "
-          :width="380"
-          :position="suggestions.position.value"
-          :placement="mode === 'search' ? 'below' : 'above'"
-          :teleport="mode !== 'search'"
-          :candidates="suggestions.candidates.value"
-          :shortcuts="suggestions.shortcuts.value"
-          :show-keyboard-hints="keyboardRecentlyUsed"
-          :selected-index="suggestions.selectedIndex.value"
-          @select="suggestions.confirmCandidate"
-          @continue-path="suggestions.continuePath"
-          @append-effect="suggestions.appendEffect"
-        />
-      </slot>
-    </template>
-  </GenericReferenceInput>
+    <EditorContent
+      :editor="editor"
+      :role="mode === 'search' ? 'combobox' : 'textbox'"
+      :placeholder="placeholder"
+      :dir="dir"
+      :labelled-by="labelledBy"
+      :test-id="testId"
+      @keydown="emit('keydown', $event)"
+      @keyup="emit('keyup', $event)"
+      @before-input="emit('beforeInput', $event)"
+      @focus="onFocus"
+      @blur="onBlur"
+      @layout-change="emit('layoutChange')"
+    />
+    <slot name="suggestions" :suggestions="suggestions" :popup-id="popupId">
+      <DropdownSuggester
+        v-if="suggestions"
+        :popup-id="popupId"
+        :is-shown="
+          suggestions.shown.value && suggestions.candidates.value.length > 0
+        "
+        :width="380"
+        :position="suggestions.position.value"
+        :placement="mode === 'search' ? 'below' : 'above'"
+        :teleport="mode !== 'search'"
+        :candidates="suggestions.candidates.value"
+        :shortcuts="suggestions.shortcuts.value"
+        :show-keyboard-hints="keyboardRecentlyUsed"
+        :selected-index="suggestions.selectedIndex.value"
+        @select="suggestions.confirmCandidate"
+        @continue-path="suggestions.continuePath"
+        @append-effect="suggestions.appendEffect"
+      />
+    </slot>
+
+    <span class="markdown-editor-announcement" aria-live="polite">{{
+      announcement
+    }}</span>
+  </div>
 </template>
 <script setup lang="ts">
-import { computed, proxyRefs, ref } from 'vue'
-
 import {
-  ReferenceInput as GenericReferenceInput,
-  type ReferenceInputHandle
-} from '@traq-flavored-markdown/vue-editor'
-import type { PreparePaste } from '@traq-flavored-markdown/vue-editor'
-import '@traq-flavored-markdown/vue-editor/index.css'
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  shallowRef,
+  useId,
+  watch,
+  watchPostEffect
+} from 'vue'
+
+import { EditorContent, modes } from '@traq-flavored-markdown/editor-vue'
+import '@traq-flavored-markdown/editor-vue/style.css'
 import { useEventListener } from '@vueuse/core'
 
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
 import useRecentKeyboardInput from '/@/composables/dom/useRecentKeyboardInput'
+import type { PreparePaste } from '/@/composables/messageComposer/usePaste'
 import { useTraqInputAdapter } from '/@/composables/referenceInput/useTraqInputAdapter'
 import useTraqReferenceInput from '/@/composables/referenceInput/useTraqReferenceInput'
 import type { ReferenceInputAdapter } from '/@/lib/referenceInput/adapter'
 import type { InputMode } from '/@/lib/references'
+import {
+  candidateLabel,
+  candidateRowId
+} from '/@/lib/suggestion/candidatePresentation'
 
 const model = defineModel<string>({ default: '' })
 const props = withDefaults(
@@ -88,37 +97,116 @@ const emit = defineEmits<{
   blur: []
   layoutChange: []
 }>()
-const { adapter, suggestions, normalizePasteSelection } = useTraqInputAdapter(
-  props.adapter ?? useTraqReferenceInput(),
-  props.mode
-)
+
 const keyboardRecentlyUsed = useRecentKeyboardInput()
-const input = ref<ReferenceInputHandle>()
-const element = computed(() => input.value?.element)
-
-useEventListener(element, 'paste', normalizePasteSelection, { capture: true })
-
-defineExpose(
-  proxyRefs({
-    focus: (position?: 'end') => input.value?.focus(position),
-    insertText: (...args: Parameters<ReferenceInputHandle['insertText']>) =>
-      input.value?.insertText(...args),
-    insertLineBreak: (
-      ...args: Parameters<ReferenceInputHandle['insertLineBreak']>
-    ) => input.value?.insertLineBreak(...args),
-    element
-  }) satisfies ReferenceInputHandle
+const popupId = useId()
+const displayMode = () => (props.markdown ? modes.inline : modes.source)
+const { editor, suggestions, settle } = useTraqInputAdapter(
+  props.adapter ?? useTraqReferenceInput(),
+  props.mode,
+  {
+    source: model.value,
+    documentKey: props.documentKey,
+    readonly: props.readonly,
+    mode: displayMode(),
+    update: source => {
+      model.value = source
+    },
+    preparePaste: () => props.preparePaste
+  }
 )
+const element = shallowRef<HTMLElement>()
+onMounted(async () => {
+  await nextTick()
+  element.value = editor.element
+})
+watch([model, () => props.documentKey], ([source, key]) =>
+  editor.setSource(source, key)
+)
+watch(displayMode, mode => editor.setMode(mode))
+watch(
+  () => props.readonly,
+  value => editor.setReadonly(value)
+)
+
+let timer: ReturnType<typeof setTimeout> | undefined
+useEventListener(element, 'compositionend', () => {
+  timer = setTimeout(settle, 0)
+})
+onBeforeUnmount(() => clearTimeout(timer))
+
+const active = computed(() =>
+  suggestions.shown.value
+    ? suggestions.candidates.value[suggestions.selectedIndex.value]
+    : undefined
+)
+const announcement = computed(() => {
+  const candidate = active.value
+  return candidate
+    ? candidateLabel(candidate.word, candidate.display) +
+        '、' +
+        (suggestions.selectedIndex.value + 1) +
+        ' / ' +
+        suggestions.candidates.value.length
+    : ''
+})
+
+watchPostEffect(() => {
+  const input = element.value
+  if (!input) return
+
+  const expanded =
+    suggestions.shown.value && suggestions.candidates.value.length > 0
+  input.setAttribute('aria-autocomplete', 'list')
+  input.setAttribute('aria-haspopup', 'grid')
+  input.setAttribute('aria-expanded', String(expanded))
+  if (expanded) input.setAttribute('aria-controls', popupId)
+  else input.removeAttribute('aria-controls')
+  if (active.value) {
+    input.setAttribute(
+      'aria-activedescendant',
+      candidateRowId(popupId, active.value.word)
+    )
+  } else {
+    input.removeAttribute('aria-activedescendant')
+  }
+})
+
+const onFocus = () => {
+  suggestions.update()
+  emit('focus')
+}
+
+const onBlur = () => {
+  suggestions.hide()
+  emit('blur')
+}
+
+const focus = (position?: 'end') => {
+  if (editor.element) editor.focus(position)
+  else void nextTick(() => editor.focus(position))
+}
+defineExpose({
+  focus,
+  get element() {
+    return editor.element
+  },
+  insertText(text: string, options?: { focus?: boolean }) {
+    if (options?.focus !== false) focus()
+    return editor.insert(text)
+  },
+  insertLineBreak: editor.insertLineBreak
+})
 </script>
 <style lang="scss" module>
 .theme {
-  --reference-input-text: #{$theme-text-primary-default};
-  --reference-input-accent: #{$theme-accent-primary-default};
-  --reference-input-reference-background: #{$theme-background-secondary-default};
-  --reference-input-focus: #{$theme-accent-focus-default};
-  --reference-input-muted: #{$theme-ui-secondary-default};
-  --reference-input-border: #{$theme-background-secondary-border};
-  --reference-input-spoiler-background: color-mix(
+  --tfm-editor-text: #{$theme-text-primary-default};
+  --tfm-editor-accent: #{$theme-accent-primary-default};
+  --tfm-editor-reference-bg: #{$theme-background-secondary-default};
+  --tfm-editor-focus: #{$theme-accent-focus-default};
+  --tfm-editor-muted: #{$theme-ui-secondary-default};
+  --tfm-editor-border: #{$theme-background-secondary-border};
+  --tfm-editor-spoiler-bg: color-mix(
     in srgb,
     #{$theme-text-primary-default} 10%,
     transparent

@@ -1,6 +1,6 @@
-import { endsWithResourceLink } from '@traq-flavored-markdown/profile-traq/messages'
-import type { SourceAnalysis } from '@traq-flavored-markdown/sdk/editor'
-import type { ReferenceReplacement } from '@traq-flavored-markdown/vue-editor'
+import type { SourceAnalysis } from '@traq-flavored-markdown/editor-core'
+import type { ReferenceReplacement } from '@traq-flavored-markdown/editor-vue'
+import { endsWithStandaloneLink } from '@traq-flavored-markdown/profile-traq/messages'
 
 import { isLiteralSource } from '../markdown/analysis'
 import { markdownParser } from '../markdown/syntax'
@@ -72,7 +72,7 @@ export const createMessageContentBuilder = (
   const trimmed = source.trimEnd()
   const endsWithEmbed =
     trimmed !== '' &&
-    endsWithResourceLink(markdownParser.parse(trimmed).ast(), embeddingOrigin)
+    endsWithStandaloneLink(markdownParser.parse(trimmed), embeddingOrigin)
   const text = endsWithEmbed ? trimmed : source
   const delimiter = trimmed === '' || endsWithEmbed ? '\n' : '\n\n'
 

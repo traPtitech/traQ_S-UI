@@ -1,7 +1,6 @@
 import type { Ref } from 'vue'
 
-import type { ReferenceInputHandle } from '@traq-flavored-markdown/vue-editor'
-
+import type ReferenceInput from '/@/components/UI/ReferenceInput.vue'
 import { constructStampString } from '/@/lib/markdown/constructStampString'
 import { useStampsStore } from '/@/store/entities/stamps'
 import type {
@@ -12,7 +11,7 @@ import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 
 const useTextStampPickerInvoker = (
   text: Ref<string>,
-  inputRef: Ref<ReferenceInputHandle | undefined>,
+  inputRef: Ref<InstanceType<typeof ReferenceInput> | undefined>,
   positionElement: Ref<HTMLElement | undefined>,
   positionOf: AlignmentPosition = 'bottom-right'
 ) => {

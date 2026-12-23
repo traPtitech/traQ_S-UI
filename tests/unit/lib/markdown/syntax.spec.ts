@@ -1,4 +1,12 @@
+import { ast, v1 } from '@traq-flavored-markdown/traq'
+
 import { markdownParser } from '/@/lib/markdown/syntax'
+
+import { createTestRuntime } from './testRuntime'
+
+const runtime = await createTestRuntime()
+const plain = runtime.compile(v1).withOutput(ast)
+afterAll(() => runtime.dispose())
 
 it.each([
   '***bold*** ~~strike~~ ==mark== !!spoiler!!',
@@ -15,7 +23,7 @@ it.each([
   'https://example.dev/a_b_c and <https://example.com>',
   '```js\nconst x = 1\n```\r\n\r\nend'
 ])('matches the message syntax for %s', source => {
-  expect(markdownParser.parseWithSyntax(source).document.document).toEqual(
-    markdownParser.parse(source).ast().document
+  expect(markdownParser.parse(source).children).toEqual(
+    plain.parse(source).children
   )
 })

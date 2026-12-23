@@ -1,9 +1,10 @@
 import { nextTick } from 'vue'
 
-import { EditorContent } from '@tiptap/vue-3'
+import { type Editor, EditorContent } from '@traq-flavored-markdown/editor-vue'
 import { type VueWrapper, mount } from '@vue/test-utils'
 
 import ReferenceInput from '/@/components/UI/ReferenceInput.vue'
+import type { Reference } from '/@/lib/references'
 import { encodeReference } from '/@/lib/references'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useCommandPalette } from '/@/store/app/commandPalette'
@@ -64,10 +65,12 @@ export const makeInput = async ({
 }
 
 export const getEditor = (wrapper: Pick<VueWrapper, 'getComponent'>) => {
-  const editor = wrapper.getComponent(EditorContent).props('editor')
-  if (!editor) throw new Error('ReferenceInput editor is not mounted')
+  const editor = (
+    wrapper.getComponent(EditorContent).props() as { editor: Editor<Reference> }
+  ).editor
+  if (!editor?.element) throw new Error('ReferenceInput editor is not mounted')
 
-  return editor
+  return editor as Editor<Reference> & { readonly element: HTMLElement }
 }
 
 export const focus = async (wrapper: Awaited<ReturnType<typeof makeInput>>) => {
@@ -146,7 +149,7 @@ export const installReferenceInputFixture = () => {
       const stamp = createStamp({
         id: name + '-stamp',
         name,
-        fileId: '',
+        fileId: '00000000-0000-0000-0000-000000000001',
         isUnicode: false,
         creatorId: user.id,
         createdAt: user.updatedAt,

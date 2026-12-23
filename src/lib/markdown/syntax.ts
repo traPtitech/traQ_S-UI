@@ -1,5 +1,5 @@
-import { v1 } from '@traq-flavored-markdown/profile-traq'
-import { loadRuntime } from '@traq-flavored-markdown/runtime-traq/browser'
+import { ast, v1 } from '@traq-flavored-markdown/traq'
+import { createRuntime } from '@traq-flavored-markdown/traq/browser'
 
-const runtime = await loadRuntime()
-export const markdownParser = runtime.createParser(v1)
+const runtime = await createRuntime()
+export const markdownParser = runtime.compile(v1).withOutput(ast.withSyntax())

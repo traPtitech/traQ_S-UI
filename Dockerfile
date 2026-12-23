@@ -2,6 +2,7 @@ FROM --platform=$BUILDPLATFORM docker.io/library/node:26.13.1-alpine@sha256:6bd9
 WORKDIR /app
 
 COPY package*.json ./
+COPY tools/typecheck/package.json ./tools/typecheck/
 COPY scripts/patch-dependencies.js ./scripts/
 COPY build/deepmerge ./build/deepmerge/
 RUN npm ci

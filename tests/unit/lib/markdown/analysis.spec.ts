@@ -54,7 +54,7 @@ it.each(['```\n```', '~~~\n~~~~  ', '> ```\n> ```', '- ```\n  ```'])(
       literal?.markers.map(range => text.slice(range.from, range.to))
     ).toHaveLength(2)
     expect(
-      [...markdownParser.parse(text).ast().walk()].find(
+      [...markdownParser.parse(text).walk()].find(
         node => node.kind === 'commonmark.code_block'
       )?.data.literal
     ).toBe('')

@@ -1,16 +1,16 @@
-import { v1 } from '@traq-flavored-markdown/profile-traq'
-import { createHtmlRenderer } from '@traq-flavored-markdown/profile-traq/renderer'
-
+import { ast, v1 } from '@traq-flavored-markdown/profile-traq'
 import {
-  createMessageRenderer,
-  withDefaultAdapters
-} from '/@/lib/markdown/runtime'
+  createHtmlRenderer,
+  createMessageView
+} from '@traq-flavored-markdown/profile-traq/renderer'
+
+import { withDefaultAdapters } from '/@/lib/markdown/runtime'
 
 import { createTestRuntime } from './testRuntime'
 
 const runtime = await createTestRuntime()
-const parser = runtime.createParser(v1)
-const parse = (text: string) => parser.parse(text).ast()
+const parser = runtime.compile(v1).withOutput(ast)
+const parse = (text: string) => parser.parse(text)
 const renderer = createHtmlRenderer(withDefaultAdapters())
 afterAll(() => runtime.dispose())
 
@@ -46,12 +46,15 @@ $$`,
   })
 
   it('renders chemistry in condensed previews', () => {
-    const { renderCondensed } = createMessageRenderer({
+    const view = createMessageView({
       ...withDefaultAdapters(),
       origin: 'https://example.com'
     })
     const container = document.createElement('div')
-    container.innerHTML = renderCondensed(parse(String.raw`$\ce{H2O}$`))
+    container.innerHTML = runtime
+      .compile(v1)
+      .withOutput(view.condensed)
+      .parse(String.raw`$\ce{H2O}$`)
 
     expect(container.querySelector('.katex .msupsub')).not.toBeNull()
     expect(container.querySelector('.katex-error')).toBeNull()

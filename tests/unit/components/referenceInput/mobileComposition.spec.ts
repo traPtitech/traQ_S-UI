@@ -1,5 +1,7 @@
 import { nextTick } from 'vue'
 
+import { selection } from '@traq-flavored-markdown/editor-vue'
+
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
 
 import {
@@ -29,8 +31,8 @@ const compose = async (
 ) => {
   const editor = getEditor(wrapper)
 
-  editor.commands.setTextSelection(prefix.length + 1)
-  const element = editor.view.dom
+  editor.setSelection(selection.cursor(prefix.length))
+  const element = editor.element
   element.dispatchEvent(
     new CompositionEvent('compositionstart', { bubbles: true })
   )
@@ -54,9 +56,9 @@ it.each([':te', '@al', '#ti', ':@al', ':test.la'])(
     await focus(wrapper)
     const editor = await compose(wrapper, value)
 
-    expect(editor.view.composing).toBe(true)
+    expect(editor.composing).toBe(true)
     expect(wrapper.getComponent(DropdownSuggester).props('isShown')).toBe(true)
-    editor.view.dom.dispatchEvent(
+    editor.element.dispatchEvent(
       new CompositionEvent('compositionend', { bubbles: true })
     )
   }
@@ -73,14 +75,14 @@ it('waits for compositionend before replacing a tapped candidate', async () => {
   menu.vm.$emit('select', word)
   await nextTick()
   expect(lastValue(wrapper)).toBe(prefix + '@al')
-  expect(editor.view.composing).toBe(true)
+  expect(editor.composing).toBe(true)
 
-  editor.view.dom.dispatchEvent(
+  editor.element.dispatchEvent(
     new CompositionEvent('compositionend', { bubbles: true })
   )
   await vi.waitFor(() => {
     expect(lastValue(wrapper)).toBe(prefix + embedded + ' ')
-    expect(editor.isFocused).toBe(true)
+    expect(editor.element === document.activeElement).toBe(true)
   })
 })
 
@@ -93,20 +95,20 @@ it('discards a deferred candidate when composition changes before confirmation',
   if (!word) throw new Error('Missing mention candidate')
   menu.vm.$emit('select', word)
 
-  const text = editor.view.dom.querySelector('p')?.firstChild
+  const text = editor.element.querySelector('p')?.firstChild
   if (!(text instanceof Text)) throw new Error('Missing composition text')
   text.data = prefix + '@another'
   document.getSelection()?.collapse(text, text.length)
   await vi.waitFor(() => expect(lastValue(wrapper)).toBe(prefix + '@another'))
   vi.useFakeTimers()
   try {
-    editor.view.dom.dispatchEvent(
+    editor.element.dispatchEvent(
       new CompositionEvent('compositionend', { bubbles: true })
     )
     await vi.advanceTimersByTimeAsync(1)
 
     expect(lastValue(wrapper)).toBe(prefix + '@another')
-    expect(editor.isFocused).toBe(false)
+    expect(editor.element === document.activeElement).toBe(false)
   } finally {
     vi.useRealTimers()
   }
