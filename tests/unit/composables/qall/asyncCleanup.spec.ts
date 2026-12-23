@@ -310,8 +310,7 @@ describe('async cleanup in Qall', () => {
       'switchMicrophone: target.micStream',
       // 公開の後で、同時に始まった別の公開が先に引き取ったかを確かめる
       'addMicTrack: target.micTrack',
-      // つなぎ直し・公開し直し・切り替えの後で、同じマイクのままかを確かめる
-      'toggleMicTrack: target.micTrack',
+      // つなぎ直し・公開し直しの後で、同じマイクのままかを確かめる
       'toggleMicTrack: target.micTrack',
       'toggleMicTrack: target.micTrack',
       // 送り直しの後で、まだ同じ組を持っているかを確かめる

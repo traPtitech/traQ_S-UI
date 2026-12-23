@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
 import FormButton from '/@/components/UI/FormButton.vue'
@@ -25,19 +25,20 @@ const emit = defineEmits<{
 const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
 const backgroundImage = ref<File | undefined>()
 const selectedCamera = ref('')
-const selectedVideoInput = ref<MediaDeviceInfo>()
+const selectedVideoInput = computed(() =>
+  props.videoInputs.find(d => d.deviceId === selectedCamera.value)
+)
 
 const { addCameraTrack, isCameraStarting } = useQall()
 
-watch(selectedCamera, () => {
-  handleSave()
-})
-onMounted(() => {
-  if (props.videoInputs[0] !== undefined && props.videoInputs.length > 0) {
-    selectedCamera.value = props.videoInputs[0].deviceId
-    selectedVideoInput.value = props.videoInputs[0]
-  }
-})
+// 一覧は後から届くので、届いたら先頭のカメラを選んでおく
+watch(
+  () => props.videoInputs,
+  ([first]) => {
+    if (!selectedVideoInput.value) selectedCamera.value = first?.deviceId ?? ''
+  },
+  { immediate: true }
+)
 
 const handleFileChange = (e: Event) => {
   const target = e.target as HTMLInputElement
@@ -48,14 +49,10 @@ const handleFileChange = (e: Event) => {
 }
 
 const handleSave = () => {
-  const selectedVideoInput = props.videoInputs.find(
-    d => d.deviceId === selectedCamera.value
-  )
-
   emit('save', {
     backgroundType: backgroundType.value,
     backgroundImage: backgroundImage.value,
-    selectedVideoInput
+    selectedVideoInput: selectedVideoInput.value
   })
 }
 
@@ -88,6 +85,7 @@ const handleClose = () => {
                 id="camera-select"
                 v-model="selectedCamera"
                 :class="$style.input"
+                @change="handleSave"
               >
                 <option value="" disabled>選択してください</option>
                 <option

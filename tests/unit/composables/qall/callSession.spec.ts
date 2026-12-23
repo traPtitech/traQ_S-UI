@@ -231,23 +231,29 @@ describe('CallSession', () => {
     const session = new CallSession(room)
     const camera = createCameraProcessor()
     const video = {} as never
-    const mic = {} as never
+    const rawMicrophone = createTrack()
+    const mic = { isMuted: false, on: () => mic } as never
     session.cameraProcessors.set(video, camera.cameraProcessor)
     session.screenShares.set(video, {} as never)
-    session.micTrack = mic
+    session.adoptMicrophone({
+      context: {} as never,
+      stream: { getTracks: () => [rawMicrophone] } as never,
+      track: mic,
+      source: { disconnect: () => undefined } as never,
+      input: {} as never,
+      browserSuppression: false
+    })
 
     session.forgetTrack(video)
     expect(session.cameraProcessors.size).toBe(0)
     expect(camera.processor.track.stop).toHaveBeenCalledOnce()
     expect(session.screenShares.size).toBe(0)
-    expect(session.micTrack).toBeDefined()
+    expect(session.micTrack).toBe(mic)
+    expect(session.isMicOn).toBe(true)
 
-    const rawMicrophone = createTrack()
-    session.micStream = {
-      getTracks: () => [rawMicrophone]
-    } as unknown as MediaStream
     session.forgetTrack(mic)
     expect(session.micTrack).toBeUndefined()
+    expect(session.isMicOn).toBe(false)
     expect(rawMicrophone.stop).toHaveBeenCalledOnce()
   })
 

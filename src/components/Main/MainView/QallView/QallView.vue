@@ -153,7 +153,7 @@ const filteredParticipants = computed(() => {
   const knownIdentities = new Set(entries.map(e => e.identity))
   for (const [identity, trackInfo] of micTracks) {
     if (knownIdentities.has(identity)) continue
-    const user = usersMap.value.get(trackInfo.userName)
+    const user = usersMap.value.get(trackInfo.userId)
     if (!user) continue
     entries.push({ user, identity, trackInfo, canPublish: true })
   }
@@ -175,6 +175,7 @@ const handleBackgroundSave = (data: {
 }) => {
   backgroundType.value = data.backgroundType
   backgroundImage.value = data.backgroundImage
+  selectedVideoInput.value = data.selectedVideoInput
   showCameraDetailSetting.value = false
 }
 

@@ -93,6 +93,7 @@ describe('useLiveKitSDK resources', () => {
         'qallMitt',
         'room',
         'rtcSettings',
+        'screenSharePairs',
         'screenShareTrackSidMap',
         'screenShareTracks',
         'session',
@@ -370,8 +371,6 @@ describe('shared state after await', () => {
         'WITHDRAWAL_WAIT_MS'
       ])
     ).toEqual([
-      // 退出していないこと、同じマイクのままかを確かめた直後(同期)に使う
-      'turnOffMicrophone in handleReconnected',
       // isCurrentで確かめた直後(同期)に使う
       'isCurrent in joinRoom',
       // 登録するだけ。呼ばれるときはwhileCurrentで確かめる
@@ -391,7 +390,7 @@ describe('shared state after await', () => {
       'handleLocalTrackPublished in joinRoom',
       'whileCurrent in joinRoom',
       'whileCurrent in joinRoom',
-      'handleParticipantAttributesChanged in joinRoom',
+      'updateParticipants in joinRoom',
       'whileCurrent in joinRoom',
       'handleParticipantConnected in joinRoom',
       'whileCurrent in joinRoom',
@@ -405,13 +404,13 @@ describe('shared state after await', () => {
       'canPublish in joinRoom',
       'canPublish in joinRoom',
       'isWebinar in joinRoom',
-      'updateParticipantIdentities in joinRoom',
+      'updateParticipants in joinRoom',
       'canPublish in joinRoom',
       'addMicTrack in joinRoom',
       'failOnDisconnect in joinRoom',
       'isCurrent in joinRoom',
-      'setScreenShareAudio in joinRoom',
       'applyAudioOutputDevice in joinRoom',
+      'isCurrent in joinRoom',
       'isCurrent in joinRoom',
       'isCurrent in joinRoom',
       'leaveRoom in joinRoom',
@@ -419,9 +418,6 @@ describe('shared state after await', () => {
       // 参加の途中で切断されていたら、isCurrentを確かめた直後(同期)に退出する
       'leaveRoom in joinRoom',
       'handleBeforeUnload in joinRoom',
-      // 同じマイクを使い続けていることを確かめた直後(同期)に使う
-      'watchMicrophone in reconnectMicrophone',
-      'turnOffMicrophone in switchMicrophone',
       // canStillPublish・isCurrentで確かめた直後(同期)に使う
       'canStillPublish in addMicTrack',
       // 既定のマイクを取り直す前に、まだ要るかを確かめるために渡す
@@ -429,18 +425,7 @@ describe('shared state after await', () => {
       'canStillPublish in addMicTrack',
       'canStillPublish in addMicTrack',
       'isCurrent in addMicTrack',
-      'isMicOn in addMicTrack',
-      'watchMicrophone in addMicTrack',
-      'isCurrent in addMicTrack',
-      // マイクを用意し直す分岐は待った後に戻るので、この呼び出しの前には待たない
-      'reconnectMicrophone in toggleMicTrack',
-      // 退出していないこと、同じマイクのままかを確かめた直後(同期)に使う
-      'isMicOn in toggleMicTrack',
-      // isClosedと画面共有が続いているかを確かめた直後(同期)に使う
-      'screenShareTrackSidMap in resendScreenShareAttribute',
-      // shouldAbortで確かめた直後(同期)に使う
-      'screenShareTrackSidMap in publishScreenShare',
-      'publishScreenShare in addScreenShareTrack'
+      'isCurrent in addMicTrack'
     ])
   })
 

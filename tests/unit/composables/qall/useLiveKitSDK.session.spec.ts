@@ -1,5 +1,5 @@
 import type * as LiveKit from 'livekit-client'
-import { RoomEvent, Track } from 'livekit-client'
+import { RoomEvent, Track, TrackEvent } from 'livekit-client'
 
 type Deferred<T> = {
   promise: Promise<T>
@@ -76,6 +76,16 @@ const fake = vi.hoisted(() => {
     removeEventListener(type: string, listener: () => void) {
       this.listeners.get(type)?.delete(listener)
     }
+    on(type: string, listener: () => void) {
+      this.addEventListener(type, listener)
+      return this
+    }
+    setMuted(muted: boolean) {
+      this.isMuted = muted
+      this.listeners
+        .get(muted ? TrackEvent.Muted : TrackEvent.Unmuted)
+        ?.forEach(listener => listener())
+    }
     /** 機器が外れたときのように、止めずに終わらせる */
     end() {
       this.stopped = true
@@ -88,12 +98,8 @@ const fake = vi.hoisted(() => {
       return { readyState: this.readyState }
     }
     isMuted = false
-    mute = vi.fn(async () => {
-      this.isMuted = true
-    })
-    unmute = vi.fn(async () => {
-      this.isMuted = false
-    })
+    mute = vi.fn(async () => this.setMuted(true))
+    unmute = vi.fn(async () => this.setMuted(false))
     restartTrack = vi.fn(async () => undefined)
   }
 
@@ -125,6 +131,11 @@ const fake = vi.hoisted(() => {
           if (value === '') delete this.localParticipant.attributes[key]
           else this.localParticipant.attributes[key] = value
         })
+        this.emit(
+          RoomEvent.ParticipantAttributesChanged,
+          attributes,
+          this.localParticipant
+        )
         failLate('setAttributes', index)
       }),
       publishTrack: vi.fn(async (track: FakeTrack) => {
@@ -973,6 +984,37 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isMicOn.value).toBe(true)
   })
 
+  it('turns the microphone off when LiveKit withdraws it', async () => {
+    await sdk.joinRoom('a')
+    expect(sdk.isMicOn.value).toBe(true)
+    const { localParticipant } = room(0)
+    const [published] = localParticipant.trackPublications.values()
+    const { track } = published as {
+      track: InstanceType<typeof fake.FakeTrack>
+    }
+
+    await localParticipant.unpublishTrack(track)
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(localParticipant.publishTrack).toHaveBeenCalledOnce()
+
+    await sdk.toggleMicTrack()
+    expect(localParticipant.publishTrack).toHaveBeenCalledTimes(2)
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('shows the microphone as off when LiveKit mutes it', async () => {
+    await sdk.joinRoom('a')
+    const [published] = room(0).localParticipant.trackPublications.values()
+    const { track } = published as {
+      track: InstanceType<typeof fake.FakeTrack>
+    }
+
+    track.setMuted(true)
+    expect(sdk.isMicOn.value).toBe(false)
+    track.setMuted(false)
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
   it('shows the microphone as it is when muting fails', async () => {
     await sdk.joinRoom('a')
     const micPublication = Array.from(
@@ -1152,6 +1194,29 @@ describe('useLiveKitSDK sessions', () => {
     await vi.waitFor(() => expect(micContext.closed).toBe(true))
     expect(fake.log).toContain('room1.unpublish audio')
     expect(room(0).localParticipant.trackPublications.size).toBe(0)
+  })
+
+  it('stays muted when speaking comes back after LiveKit withdrew the microphone', async () => {
+    await sdk.joinRoom('a')
+    const { localParticipant } = room(0)
+    const published = () =>
+      Array.from(localParticipant.trackPublications.values()).map(
+        p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
+      )
+    await localParticipant.unpublishTrack(at(published(), 0))
+    expect(sdk.isMicOn.value).toBe(false)
+
+    setCanPublish(0, false)
+    setCanPublish(0, true)
+    await vi.waitFor(() => expect(published()).toHaveLength(1))
+    expect(at(published(), 0).isMuted).toBe(true)
+    expect(sdk.isMicOn.value).toBe(false)
+
+    await vi.waitFor(async () => {
+      await sdk.toggleMicTrack()
+      expect(sdk.isMicOn.value).toBe(true)
+    })
+    expect(at(published(), 0).isMuted).toBe(false)
   })
 
   it('stops the video when the speaking permission is revoked', async () => {
@@ -1380,6 +1445,90 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isMicOn.value).toBe(false)
     const micContexts = fake.FakeAudioContext.instances.slice(0, -1)
     expect(micContexts.filter(c => !c.closed)).toHaveLength(1)
+  })
+
+  it('plays no sound before the output device is decided', async () => {
+    const decided = defer<'applied'>()
+    vi.mocked(setAudioContextSinkId).mockImplementationOnce(
+      () => decided.promise
+    )
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(setAudioContextSinkId).toHaveBeenCalled())
+    room(0).emit(RoomEvent.ParticipantConnected, { identity: 'other_device' })
+    await new Promise(r => setTimeout(r, 0))
+    expect(fake.FakeMixer.instances.flatMap(m => m.played)).toEqual([])
+
+    decided.resolve('applied')
+    await expect(joining).resolves.toBe(true)
+    expect(at(fake.FakeMixer.instances, 0).played).toEqual(['qall_start'])
+  })
+
+  describe('pairing of a remote screen share', () => {
+    const sharer = (videoSid: string, audioSid: string) => ({
+      identity: 'other_device',
+      attributes: { [videoSid]: audioSid }
+    })
+    const share = (
+      event: RoomEvent.TrackSubscribed | RoomEvent.TrackUnsubscribed,
+      participant: ReturnType<typeof sharer>
+    ) => {
+      const [[videoSid, audioSid] = []] = Object.entries(participant.attributes)
+      for (const [kind, trackSid] of [
+        ['video', videoSid],
+        ['audio', audioSid]
+      ]) {
+        room(0).emit(event, { kind }, { kind, trackSid }, participant)
+      }
+    }
+    const pairs = () => Object.fromEntries(sdk.screenShareTrackSidMap.value)
+
+    it.each([true, false])(
+      'comes back when only this side reconnects (microphone: %s)',
+      async canPublish => {
+        const joining = sdk.joinRoom('a')
+        room(0).localParticipant.permissions.canPublish = canPublish
+        await joining
+        const other = sharer('TR_v', 'TR_a')
+        room(0).remoteParticipants.set(other.identity, other)
+        room(0).emit(RoomEvent.ParticipantConnected, other)
+        share(RoomEvent.TrackSubscribed, other)
+        expect(pairs()).toEqual({ TR_v: 'TR_a' })
+
+        // 属性は変わらないので、変更は届かない
+        share(RoomEvent.TrackUnsubscribed, other)
+        expect(pairs()).toEqual({})
+        room(0).emit(RoomEvent.Reconnected)
+        share(RoomEvent.TrackSubscribed, other)
+
+        expect(pairs()).toEqual({ TR_v: 'TR_a' })
+      }
+    )
+
+    it('follows a share that was replaced while reconnecting', async () => {
+      await sdk.joinRoom('a')
+      const before = sharer('TR_v', 'TR_a')
+      room(0).remoteParticipants.set(before.identity, before)
+      room(0).emit(RoomEvent.ParticipantConnected, before)
+      share(RoomEvent.TrackSubscribed, before)
+
+      share(RoomEvent.TrackUnsubscribed, before)
+      const after = sharer('TR_v2', 'TR_a2')
+      room(0).remoteParticipants.set(after.identity, after)
+      room(0).emit(RoomEvent.Reconnected)
+      share(RoomEvent.TrackSubscribed, after)
+
+      expect(pairs()).toEqual({ TR_v2: 'TR_a2' })
+    })
+
+    it('is read for participants who were sharing before the join', async () => {
+      const joining = sdk.joinRoom('a')
+      const other = sharer('TR_v', 'TR_a')
+      room(0).remoteParticipants.set(other.identity, other)
+      await joining
+      share(RoomEvent.TrackSubscribed, other)
+
+      expect(pairs()).toEqual({ TR_v: 'TR_a' })
+    })
   })
 
   it('keeps the media of tracks LiveKit republishes after a reconnect', async () => {

@@ -109,25 +109,19 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
   )
 
   /**
-   * 問題ないdeviceIdがセットされていることを確認する
-   * セットされていなかったらセットする
-   *
-   * @returns 問題ないものがセットされているかどうか
+   * マイクをまだ選んでいなければ、使えるものを選ぶ。
+   * 選んだマイクが外れていても、つなぎ直したときに使えるよう選び直さない
    */
   const selectAvailableAudioInput = (devices: MediaDeviceInfo[]) => {
-    const audioInputDevices = devices.filter(
+    if (state.audioInputDeviceId !== '') return
+    const available = devices.find(
       device => device.kind === 'audioinput' && device.label !== ''
     )
-    if (audioInputDevices.some(d => d.deviceId === state.audioInputDeviceId)) {
-      return true
-    }
-    if (!audioInputDevices[0]) return false
-    state.audioInputDeviceId = audioInputDevices[0].deviceId
-    return true
+    if (available) state.audioInputDeviceId = available.deviceId
   }
 
   /**
-   * マイクを開いて機器の一覧を取り、使えるマイクを選ぶ
+   * マイクを開いて機器の一覧を取り、まだ選んでいなければ使えるマイクを選ぶ
    *
    * @returns マイクを開いている間に取った一覧。取れなければundefined
    */

@@ -22,7 +22,7 @@ vi.mock('/@/store/entities/users', () => ({
   useUsersStore: () => ({ usersMap: ref(new Map()) })
 }))
 vi.mock('/@/store/ui/stampPicker', () => ({
-  useStampPickerInvoker: () => ({ toggleStampPicker: vi.fn() })
+  useStampPickerInvoker: () => ({ openStampPicker: vi.fn() })
 }))
 
 describe('QallView', () => {
@@ -59,13 +59,15 @@ describe('QallView', () => {
     }
   })
 
-  it('does not reopen the speaker panels after the permission comes back', async () => {
-    const wrapper = shallowMount(QallView, {
+  const mountView = () =>
+    shallowMount(QallView, {
       global: {
         plugins: [createPinia()],
         stubs: { QallMessageView: { template: '<div><slot /></div>' } }
       }
     })
+  it('does not reopen the speaker panels after the permission comes back', async () => {
+    const wrapper = mountView()
     const canPublish = qall.value['canPublish'] as { value: boolean }
     for (const button of wrapper.findAllComponents({ name: 'DetailButton' })) {
       button.vm.$emit('click')
@@ -89,5 +91,23 @@ describe('QallView', () => {
     expect(
       wrapper.findComponent({ name: 'ScreenShareDetailSetting' }).props('open')
     ).toBe(false)
+  })
+
+  it('turns on the camera chosen in the settings', async () => {
+    const wrapper = mountView()
+    const camera = { deviceId: 'back' } as MediaDeviceInfo
+
+    wrapper.findComponent({ name: 'CameraDetailSetting' }).vm.$emit('save', {
+      backgroundType: 'original',
+      selectedVideoInput: camera
+    })
+    await nextTick()
+    const onClick = wrapper
+      .findAllComponents({ name: 'CallControlButton' })
+      .find(b => b.props('icon') === 'video-off')
+      ?.props('onClick')
+    await onClick?.()
+
+    expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(camera)
   })
 })

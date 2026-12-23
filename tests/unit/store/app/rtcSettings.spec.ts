@@ -137,4 +137,22 @@ describe('rtcSettings migrations', () => {
     expect(audioInputDeviceId.value).toBe('mic')
     expect(capturing).toBe(false)
   })
+
+  it('keeps the chosen microphone while it is unplugged', async () => {
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { selectAvailableAudioInput, audioInputDeviceId } = useRtcSettings()
+    const builtIn = {
+      kind: 'audioinput',
+      deviceId: 'built-in',
+      label: 'Built-in'
+    } as MediaDeviceInfo
+    audioInputDeviceId.value = 'headset'
+
+    selectAvailableAudioInput([builtIn])
+    expect(audioInputDeviceId.value).toBe('headset')
+
+    audioInputDeviceId.value = ''
+    selectAvailableAudioInput([builtIn])
+    expect(audioInputDeviceId.value).toBe('built-in')
+  })
 })
