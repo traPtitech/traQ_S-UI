@@ -55,8 +55,8 @@ it.each(['', 'first\nsecond\n', `hello ${embedded}`, ':test:'])(
         const editor = getEditor(input)
 
         expect(document.activeElement).toBe(input.vm.element)
-        expect(editor.state.selection.head).toBe(
-          editor.state.doc.content.size - 1
+        expect(editor.snapshot.selection.head).toBe(
+          editor.snapshot.document.text.length
         )
       })
 

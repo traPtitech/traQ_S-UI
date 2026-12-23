@@ -1,3 +1,5 @@
+import { selection } from '@traq-flavored-markdown/editor-vue'
+
 import usePaste from '/@/composables/messageComposer/usePaste'
 import { REFERENCE_CLIPBOARD_TYPE } from '/@/lib/referenceInput/clipboard'
 import { encodeReference } from '/@/lib/references'
@@ -31,7 +33,7 @@ it.each([
     await focus(wrapper)
 
     const editor = getEditor(wrapper)
-    editor.commands.setTextSelection({ from: 2, to: 5 })
+    editor.setSelection(selection.range(1, 4))
 
     const file = new File(['png'], 'image.png', { type: 'image/png' })
     const event = new Event('paste', { bubbles: true, cancelable: true })
@@ -48,7 +50,7 @@ it.each([
 
     expect(event.defaultPrevented).toBe(true)
     expect(emit).toHaveBeenCalledExactlyOnceWith('addAttachments', [file])
-    expect(editor.state.doc.textContent).toBe(expected)
+    expect(editor.snapshot.document.text).toBe(expected)
   }
 )
 
@@ -75,12 +77,12 @@ it('preserves the selection when asynchronous clipboard conversion has no text',
   })
   await focus(wrapper)
   const editor = getEditor(wrapper)
-  editor.commands.setTextSelection({ from: 2, to: 5 })
+  editor.setSelection(selection.range(1, 4))
   pasteText(wrapper, '')
 
   await Promise.resolve()
-  expect(editor.state.doc.textContent).toBe('hello')
-  expect(editor.state.selection).toMatchObject({ from: 2, to: 5 })
+  expect(editor.snapshot.document.text).toBe('hello')
+  expect(editor.snapshot.selection).toMatchObject({ from: 1, to: 4 })
 })
 
 it.each([false, true])(
@@ -92,7 +94,7 @@ it.each([false, true])(
     await focus(wrapper)
 
     const editor = getEditor(wrapper)
-    editor.commands.setTextSelection({ from: 8, to: 15 })
+    editor.setSelection(selection.range(7, 14))
     pasteText(wrapper, copiedChannelLink())
 
     const reference = encodeReference({
@@ -118,7 +120,7 @@ it('preserves the copied Markdown when pasted into an existing code span', async
   const wrapper = await makeInput({ source: '`before  after`' })
   await focus(wrapper)
 
-  getEditor(wrapper).commands.setTextSelection(9)
+  getEditor(wrapper).setSelection(selection.cursor(8))
 
   pasteText(wrapper, copiedChannelLink())
 

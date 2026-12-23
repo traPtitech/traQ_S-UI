@@ -1,5 +1,7 @@
 import { nextTick } from 'vue'
 
+import { selection } from '@traq-flavored-markdown/editor-vue'
+
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
 
 import {
@@ -23,10 +25,10 @@ it('restores suggestions after importing the confirmed composition text', async 
   await focus(wrapper)
 
   const editor = getEditor(wrapper)
-  if (!editor) throw new Error('Expected editor')
+  if (!editor?.element) throw new Error('Expected editor')
 
-  editor.commands.setTextSelection(7)
-  const element = editor.view.dom
+  editor.setSelection(selection.cursor(6))
+  const element = editor.element
 
   element.dispatchEvent(
     new CompositionEvent('compositionstart', { bubbles: true })

@@ -1,9 +1,5 @@
-import {
-  type NodeVariant,
-  type ReadonlyNode,
-  names
-} from '@traq-flavored-markdown/profile-traq/nodes'
-import type { ParsedDocument } from '@traq-flavored-markdown/sdk'
+import type { Document, Node } from '@traq-flavored-markdown/traq'
+import { names } from '@traq-flavored-markdown/traq/nodes'
 
 export const formatUrl = (text: string, embeddingOrigin: string) => {
   try {
@@ -29,11 +25,8 @@ export const formatUrl = (text: string, embeddingOrigin: string) => {
   }
 }
 
-export const format = (
-  document: ParsedDocument<NodeVariant>,
-  embeddingOrigin: string
-) => {
-  const render = (node: ReadonlyNode): string => {
+export const format = (document: Document, embeddingOrigin: string) => {
+  const render = (node: Node): string => {
     switch (node.kind) {
       case names.Text:
         return node.data.value
@@ -65,5 +58,5 @@ export const format = (
         return (node.children ?? []).map(render).join('')
     }
   }
-  return document.document.children.map(render).join('')
+  return document.children.map(render).join('')
 }

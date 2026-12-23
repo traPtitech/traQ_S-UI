@@ -1,11 +1,5 @@
 import { computed, shallowRef } from 'vue'
 
-import {
-  analyzeEditorProbe,
-  editInput,
-  editorTextBetween
-} from '@traq-flavored-markdown/vue-editor/prosemirror'
-
 import useWordSuggestionList from '/@/composables/suggestion/useWordSuggestionList'
 import { isMobilePlatform } from '/@/lib/dom/browser'
 import type {
@@ -143,19 +137,23 @@ const useReferenceSuggestions = (
 
     const editor = options.editor()
 
-    if (!editor || !editor.isEditable || !editor.isFocused) {
+    if (
+      !editor ||
+      editor.readonly ||
+      editor.element !== document.activeElement
+    ) {
       hide()
 
       return
     }
 
-    const { from, to } = editor.state.selection
+    const { from, to } = editor.snapshot.selection
 
     // 手入力やカーソル移動があれば、現在の原文から候補を検索し直す。
     const keepCycle = keepsSuggestionCycle(
       state.value,
-      editor.state.doc,
-      editor.state.selection
+      editor.snapshot.document,
+      editor.snapshot.selection
     )
 
     let next: SuggestionTarget | undefined
@@ -164,10 +162,10 @@ const useReferenceSuggestions = (
       next = cycle.value?.target
     } else if (from === to) {
       next = findSuggestionTarget(
-        editorTextBetween(editor.state.doc, 1, from),
+        editor.snapshot.document.text.slice(0, from),
         from,
         options.mode(),
-        source => analyzeEditorProbe(editor.state.doc, source, options.analyze)
+        options.analyze
       )
     }
 
@@ -192,19 +190,18 @@ const useReferenceSuggestions = (
 
     const editor = options.editor()
     if (editor && canSuggestDuringComposition(target.value)) {
-      const { doc, selection } = editor.state
+      const snapshot = editor.snapshot
       options.finishComposition(() => {
         if (
           options.editor() !== editor ||
-          editor.isDestroyed ||
-          !editor.isEditable ||
+          editor.disposed ||
+          editor.readonly ||
           options.isComposing() ||
-          editor.state.doc !== doc ||
-          !editor.state.selection.eq(selection)
+          editor.snapshot !== snapshot
         )
           return
 
-        editor.view.focus()
+        editor.element?.focus()
         update()
         action()
       })
@@ -215,7 +212,12 @@ const useReferenceSuggestions = (
 
   const applyTransition = (transition: SuggestionTransition | undefined) => {
     const editor = options.editor()
-    if (!transition || !editor?.isEditable || options.isComposing())
+    if (
+      !transition ||
+      !editor?.element ||
+      editor.readonly ||
+      options.isComposing()
+    )
       return false
 
     const next = transition.nextState
@@ -228,14 +230,12 @@ const useReferenceSuggestions = (
         const onlyPart = edit.parts.length === 1 ? edit.parts[0] : undefined
         const unchanged =
           onlyPart?.type === 'text' &&
-          editorTextBetween(
-            editor.state.doc,
+          editor.snapshot.document.text.slice(
             edit.range.from,
             edit.range.to
           ) === onlyPart.text
 
-        if (!unchanged)
-          editInput(editor, () => options.insertParts(edit.parts, edit.range))
+        if (!unchanged) editor.replace(edit.range, edit.parts)
       }
 
       const stampId = transition.effects?.recordStamp
@@ -246,7 +246,7 @@ const useReferenceSuggestions = (
     } finally {
       applyingCompletion = false
       if (state.value === next && next.status === 'cycling')
-        state.value = { ...next, doc: editor.state.doc }
+        state.value = { ...next, doc: editor.snapshot.document }
       if (transition.effects?.refreshTarget) update()
     }
 
@@ -267,7 +267,7 @@ const useReferenceSuggestions = (
       previewSuggestion(
         state.value,
         candidates.value,
-        editor.state.doc,
+        editor.snapshot.document,
         navigation,
         dmChannelId
       )

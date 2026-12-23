@@ -1,13 +1,15 @@
-import { createHtmlRenderer } from '@traq-flavored-markdown/profile-traq/renderer'
-import type { MarkdownServices } from '@traq-flavored-markdown/vue-editor'
+import { dom } from '@traq-flavored-markdown/traq/adapters'
+import { createMarkdownServices } from '@traq-flavored-markdown/traq/editor'
+import { createHtmlRenderer } from '@traq-flavored-markdown/traq/renderer'
 
-import { analyzeMarkdownSource } from '../markdown/analysis'
 import { presentation } from '../markdown/presentation'
 import { withDefaultAdapters } from '../markdown/runtime'
+import { markdownParser } from '../markdown/syntax'
 
-const renderer = createHtmlRenderer(withDefaultAdapters(presentation))
-export const defaultMarkdownServices: MarkdownServices = {
-  analyze: analyzeMarkdownSource,
-  render: (document, node) =>
-    renderer.createSession(document).render({ roots: [node] })
-}
+export const defaultMarkdownServices = createMarkdownServices({
+  parser: markdownParser,
+  renderer: createHtmlRenderer({
+    ...withDefaultAdapters(presentation),
+    serialize: dom()
+  })
+})

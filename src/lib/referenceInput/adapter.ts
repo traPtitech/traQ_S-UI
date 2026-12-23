@@ -1,11 +1,11 @@
 import type { Ref } from 'vue'
 
-import type { Editor } from '@tiptap/core'
-import type { SourceAnalysis } from '@traq-flavored-markdown/sdk/editor'
+import type { SourceAnalysis } from '@traq-flavored-markdown/editor-core'
 import type {
+  Editor,
   MarkdownServices,
   ReferenceReplacement
-} from '@traq-flavored-markdown/vue-editor'
+} from '@traq-flavored-markdown/editor-vue'
 
 import type { InputMode, InputPart, Reference } from '../references'
 import type {
@@ -15,11 +15,10 @@ import type {
 } from '../suggestion/types'
 
 export interface ReferenceSuggestionOptions {
-  editor: () => Editor | undefined
+  editor: () => Editor<Reference> | undefined
   mode: () => InputMode
   isComposing: () => boolean
   finishComposition: (action: () => void) => void
-  insertParts: (parts: InputPart[], range: { from: number; to: number }) => void
   analyze: MarkdownServices['analyze']
 }
 

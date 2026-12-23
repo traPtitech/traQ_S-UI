@@ -1,4 +1,4 @@
-import type { MarkdownLineBreakOptions } from '@traq-flavored-markdown/vue-editor'
+import type { MarkdownLineBreakOptions } from '@traq-flavored-markdown/editor-vue'
 
 import { isMac, isMobilePlatform } from '/@/lib/dom/browser'
 import type { SendKey, SendKeys } from '/@/store/app/browserSettings'

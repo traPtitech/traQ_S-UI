@@ -1,6 +1,11 @@
-import type { PreparePaste } from '@traq-flavored-markdown/vue-editor'
-
 import { getTextFromHtml } from '/@/lib/dom/dataTransfer'
+
+export type PreparePaste = (
+  event: Pick<ClipboardEvent, 'clipboardData'>
+) =>
+  | { type: 'text'; text: string | Promise<string> }
+  | { type: 'handled' }
+  | undefined
 
 const readSvgFiles = async (): Promise<File[]> => {
   try {
@@ -28,7 +33,7 @@ const readSvgFiles = async (): Promise<File[]> => {
   }
 }
 
-export const readPaste = (event: ClipboardEvent) => {
+export const readPaste = (event: Pick<ClipboardEvent, 'clipboardData'>) => {
   const data = event.clipboardData
   if (!data) return
 

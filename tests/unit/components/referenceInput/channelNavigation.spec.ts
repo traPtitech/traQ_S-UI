@@ -2,7 +2,10 @@ import { nextTick } from 'vue'
 
 import DropdownSuggester from '/@/components/UI/DropdownSuggester/DropdownSuggester.vue'
 import { encodeReference } from '/@/lib/references'
-import { type Candidate } from '/@/lib/suggestion/types'
+import {
+  type Candidate,
+  type SuggestionShortcut
+} from '/@/lib/suggestion/types'
 
 import {
   focus,
@@ -25,7 +28,10 @@ const hintText = (wrapper: Awaited<ReturnType<typeof makeInput>>) =>
   wrapper
     .getComponent(DropdownSuggester)
     .props('shortcuts')
-    .map(({ keys, description }) => `${keys.join('・')} ${description}`)
+    .map(
+      ({ keys, description }: SuggestionShortcut) =>
+        `${keys.join('・')} ${description}`
+    )
     .join(' ')
 
 it.each(['message', 'search'] as const)(
@@ -308,8 +314,8 @@ describe.each(['message', 'search'] as const)(
             ).toBe(path)
             expect(lastValue(wrapper)).toBe(prefix + path)
             expect(wrapper.find('.reference-token').exists()).toBe(false)
-            expect(getEditor(wrapper).state.selection.head).toBe(
-              (prefix + path).length + 1
+            expect(getEditor(wrapper).snapshot.selection.head).toBe(
+              (prefix + path).length
             )
             expect(
               wrapper

@@ -1,100 +1,116 @@
-import { shallowRef } from 'vue'
-
-import { AllSelection } from '@tiptap/pm/state'
-import type {
-  ReferenceInputAdapter as EditorAdapter,
-  SuggestionContext
-} from '@traq-flavored-markdown/vue-editor'
-
-import type {
-  ReferenceInputAdapter,
-  ReferenceSuggestions
-} from '/@/lib/referenceInput/adapter'
-import type { InputMode, Reference } from '/@/lib/references'
 import {
-  candidateLabel,
-  candidateRowId
-} from '/@/lib/suggestion/candidatePresentation'
+  type Editor,
+  type EditorMode,
+  useMarkdownEditor
+} from '@traq-flavored-markdown/editor-vue'
 
-/** Adapt the traQ completion state machine to the reusable input's lifecycle. */
-export const useTraqInputAdapter = (
+import type { ReferenceInputAdapter } from '/@/lib/referenceInput/adapter'
+import type { InputMode, Reference } from '/@/lib/references'
+
+import type { PreparePaste } from '../messageComposer/usePaste'
+
+export function useTraqInputAdapter(
   host: ReferenceInputAdapter,
-  mode: InputMode
-) => {
-  const suggestions = shallowRef<ReferenceSuggestions>()
-  let getEditor: SuggestionContext<Reference>['editor'] | undefined
+  mode: InputMode,
+  options: {
+    source: string
+    documentKey?: string | number | undefined
+    readonly: boolean
+    mode: EditorMode
+    preparePaste: () => PreparePaste | undefined
+    update(source: string): void
+  }
+) {
+  const message = mode === 'message'
+  let deferred: (() => void) | undefined
+  const editor: Editor<Reference> = useMarkdownEditor<Reference>({
+    source: options.source,
+    documentKey: options.documentKey,
+    singleLine: !message,
+    readonly: options.readonly,
+    mode: options.mode,
+    config: {
+      markdown: host.markdown,
+      references: {
+        label: host.label,
+        editText: reference => reference.raw,
+        codec: {
+          *scan(source) {
+            let offset = 0
 
-  const adapter: EditorAdapter<Reference> = {
-    markdown: host.markdown,
-    label: host.label,
-    references: {
-      parse: source => host.references.parse(source, mode),
-      serialize: host.references.serialize,
-      ...(mode === 'message' ? { normalize: host.references.normalize } : {})
-    },
-    clipboard: {
-      read: data => host.clipboard.read(data, mode),
-      write: (data, parts) => host.clipboard.write(data, parts, mode),
-      ...(mode === 'message' ? { fromText: host.clipboard.fromText } : {})
-    },
-    suggestions: context => {
-      getEditor = context.editor
-      const current = host.suggestions({
-        editor: context.editor,
-        mode: () => mode,
-        analyze: host.markdown.analyze,
-        isComposing: context.isComposing,
-        finishComposition: context.finishComposition,
-        insertParts: (parts, range) =>
-          context.insertParts(parts, { from: range.from - 1, to: range.to - 1 })
-      })
-      suggestions.value = current
-      return {
-        update: current.update,
-        updatePosition: current.updatePosition,
-        hide: current.hide,
-        onKeyDown: current.onKeyDown,
-        accessibility: () => {
-          const candidates = current.candidates.value
-          if (!current.shown.value || candidates.length === 0) {
-            return { popupRole: 'grid', expanded: false }
-          }
+            for (const part of host.references.parse(source, mode)) {
+              const from = offset
+              offset += host.references.serialize([part]).length
 
-          const selectedIndex = current.selectedIndex.value
-          const candidate = candidates[selectedIndex]
+              if (part.type === 'reference') {
+                yield { from, to: offset, reference: part.reference }
+              }
+            }
+          },
+          encode: reference =>
+            host.references.serialize([{ type: 'reference', reference }])
+        },
+        ...(message ? { normalize: host.references.normalize } : {})
+      },
+      clipboard: {
+        copy: ({ data, parts }) => host.clipboard.write(data, parts, mode),
+        paste({ data, text, snapshot }) {
+          const parts = host.clipboard.read(data, mode)
+          if (parts) return parts
 
-          return {
-            popupRole: 'grid',
-            expanded: true,
-            ...(candidate
-              ? {
-                  activeId: candidateRowId(context.popupId, candidate.word),
-                  announcement: `${candidateLabel(candidate.word, candidate.display)}、${selectedIndex + 1} / ${candidates.length}`
-                }
-              : {})
-          }
+          const plan = options.preparePaste()?.({
+            clipboardData: data as DataTransfer
+          })
+          if (plan?.type === 'handled') return ''
+
+          const { document, selection } = snapshot
+          const convert = (value: string) =>
+            message && value
+              ? (host.clipboard.fromText?.(
+                  value,
+                  document.text.slice(0, selection.from),
+                  document.text.slice(selection.to)
+                ) ?? value)
+              : value
+          const value = plan?.text ?? text
+          return typeof value === 'string'
+            ? convert(value)
+            : value.then(convert)
         }
+      },
+      keymap: event => suggestions.onKeyDown(event)
+    },
+    // eslint-disable-next-line no-console
+    onError: error => console.error('エディタの処理に失敗しました', error),
+    onChange({ previous, current, origin }) {
+      if (
+        origin !== 'external' &&
+        current.document.source !== previous.document.source
+      ) {
+        options.update(current.document.source)
       }
+
+      suggestions.update()
     }
+  })
+
+  const suggestions = host.suggestions({
+    editor: () => editor,
+    mode: () => mode,
+    analyze: host.markdown.analyze,
+    isComposing: () => editor.composing,
+    finishComposition: action => {
+      deferred = action
+      editor.element?.blur()
+    }
+  })
+
+  function settle() {
+    const action = deferred
+    deferred = undefined
+    suggestions.update()
+    action?.()
   }
 
-  const normalizePasteSelection = (event: ClipboardEvent) => {
-    const editor = getEditor?.()
-
-    if (
-      !editor?.isEditable ||
-      !event.clipboardData ||
-      !(editor.state.selection instanceof AllSelection)
-    ) {
-      return
-    }
-
-    // Clipboard operations use ranges inside the input paragraph.
-    editor.commands.setTextSelection({
-      from: 1,
-      to: editor.state.doc.content.size - 1
-    })
-  }
-
-  return { adapter, suggestions, normalizePasteSelection }
+  return { editor, suggestions, settle }
 }

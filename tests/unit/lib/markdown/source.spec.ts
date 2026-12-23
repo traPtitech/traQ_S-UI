@@ -1,4 +1,12 @@
+import { ast, v1 } from '@traq-flavored-markdown/traq'
+
 import { markdownParser } from '/@/lib/markdown/syntax'
+
+import { createTestRuntime } from './testRuntime'
+
+const runtime = await createTestRuntime()
+const plain = runtime.compile(v1).withOutput(ast)
+afterAll(() => runtime.dispose())
 
 describe('Markdown source positions', () => {
   it.each([
@@ -15,26 +23,24 @@ describe('Markdown source positions', () => {
     '!{"type":"group","id":"group","raw":"@group"}',
     '$x^2$ and !!secret!!\n\n```\nexample.com\n```'
   ])('preserves the message renderer output and embeddings for %s', text => {
-    expect(markdownParser.parseWithSyntax(text).document.document).toEqual(
-      markdownParser.parse(text).ast().document
+    expect(markdownParser.parse(text).children).toEqual(
+      plain.parse(text).children
     )
-    expect(
-      markdownParser.parseInlineWithSyntax(text).document.document
-    ).toEqual(markdownParser.parseInline(text).ast().document)
+    expect(markdownParser.parseInline(text).children).toEqual(
+      plain.parseInline(text).children
+    )
   })
 
   it('retains stamp data alongside its original source position', () => {
     const source = 'before :traq.large: after'
-    const parsed = markdownParser.parseWithSyntax(source)
-    const stamp = [...parsed.document.walk()].find(
-      node => node.kind === 'traq.stamp'
-    )
+    const parsed = markdownParser.parse(source)
+    const stamp = [...parsed.walk()].find(node => node.kind === 'traq.stamp')
     if (!stamp) throw new Error('Expected a parsed stamp')
     expect(stamp.data).toMatchObject({
       literal: ':traq.large:',
       effects: { size: 'large' }
     })
     expect(stamp.span).toEqual({ start: 7, end: 19 })
-    expect(parsed.syntaxFor(stamp).source).toBeDefined()
+    expect(parsed.syntaxFor(stamp)).toBeDefined()
   })
 })

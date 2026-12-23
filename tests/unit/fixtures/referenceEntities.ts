@@ -45,7 +45,13 @@ vi.mock('/@/store/entities/channels', async () => {
 vi.mock('/@/store/entities/stamps', async () => {
   const { ref } = await import('vue')
   const stampsMap = ref(new Map<string, Stamp>())
-  return { useStampsStore: () => ({ stampsMap }) }
+  return {
+    useStampsStore: () => ({
+      stampsMap,
+      getStampByName: (name: string) =>
+        [...stampsMap.value.values()].find(stamp => stamp.name === name)
+    })
+  }
 })
 
 vi.mock('/@/store/domain/channelTree', async () => {
