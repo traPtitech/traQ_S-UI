@@ -67,6 +67,7 @@ const room = computed(() => session.value?.room)
 const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
 const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
 const participantIdentities = ref<string[]>([])
+const localIdentity = ref('')
 const canPublish = ref(false)
 const isWebinar = ref(false)
 /** 参加者の属性にある、画面共有の映像と音声のSIDの対応 */
@@ -91,6 +92,7 @@ const updateParticipants = () => {
   const participants: Participant[] = current
     ? [current.localParticipant, ...current.remoteParticipants.values()]
     : []
+  localIdentity.value = current?.localParticipant.identity ?? ''
   participantIdentities.value = participants
     .map(p => p.identity)
     .filter(identity => identity !== '' && !isSoundboardIdentity(identity))
@@ -180,7 +182,7 @@ async function handleParticipantPermissionsChanged(
   const newCanPublish = participant.permissions?.canPublish ?? false
   if (newCanPublish === canPublish.value) return
   canPublish.value = newCanPublish
-  target.cancelMicrophoneStarts()
+  target.cancelStarts('microphone')
 
   if (!newCanPublish) {
     addInfoToast('発言権限がなくなりました')
@@ -232,10 +234,15 @@ function handleDisconnect() {
 
 async function handleReconnected() {
   updateParticipants()
-  // 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
   const target = session.value
-  const micTrack = target?.micTrack
-  if (!target || !micTrack) return
+  if (!target) return
+  // 接続が切れて送れなかった画面共有の対応を送り直す
+  for (const video of target.screenShares.keys()) {
+    void resendScreenShareAttribute(target, video)
+  }
+  // 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
+  const { micTrack } = target
+  if (!micTrack) return
   if (await republishMicrophone(target, micTrack)) return
   if (target.isClosed || target.micTrack !== micTrack || micTrack.isMuted) {
     return
@@ -278,15 +285,34 @@ const whileCurrent =
     if (session.value === target) handler(...args)
   }
 
-/** 切断されたら拒否する。参加の途中で、許可などの結果を待ち続けないために使う */
-const failOnDisconnect = (room: Room) =>
-  new Promise<never>((_, reject) => {
-    const fail = () => reject(new Error('Disconnected while joining'))
-    if (room.state === ConnectionState.Disconnected) fail()
-    else room.once(RoomEvent.Disconnected, fail)
-  })
+/**
+ * 参加した後に、マイクと効果音を用意する
+ */
+const startCallAudio = async (target: CallSession) => {
+  try {
+    // 参加の途中で発言権限が付いたなら、権限の変更の処理がマイクを用意している
+    if (canPublish.value && !target.starting.microphone && !target.micTrack) {
+      await addMicTrack()
+      if (target.isClosed) return
+    }
+    const context = new ExtendedAudioContext()
+    target.mixerContext = context
+    // 出力先が決まる前に鳴らすと、既定のスピーカーから出る
+    await applyAudioOutputDevice(context, target)
+    if (target.isClosed) return
+    const mixer = new AudioStreamMixer(context, rtcSettings.masterVolume.value)
+    target.mixer = mixer
+    await mixer.initializePromise
+    if (target.isClosed) return
+    await mixer.playFileSource('qall_start')
+  } catch (e) {
+    warnSound(e)
+  }
+}
 
 /**
+ * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない
+ *
  * @returns 参加できたか。参加の途中で退出した場合はfalse
  */
 const joinRoom = async (
@@ -362,41 +388,11 @@ const joinRoom = async (
       await newRoom.disconnect()
       return false
     }
-    // 接続中に発言権限が付いたなら、マイクは権限の変更の処理が始めている
-    const grantedWhileConnecting = canPublish.value
     canPublish.value =
       newRoom.localParticipant?.permissions?.canPublish ?? false
     isWebinar.value = parseIsWebinar(newRoom.metadata)
     updateParticipants()
-
-    if (canPublish.value && !grantedWhileConnecting) {
-      await Promise.race([addMicTrack(), failOnDisconnect(newRoom)])
-    }
-
     await newRoom.localParticipant.setAttributes({})
-    if (!isCurrent()) return false
-
-    const mixerContext = new ExtendedAudioContext()
-    newSession.mixerContext = mixerContext
-    // 出力先が決まる前に鳴らすと、既定のスピーカーから出る
-    await applyAudioOutputDevice(mixerContext, newSession)
-    if (!isCurrent()) return false
-    const newMixer = new AudioStreamMixer(
-      mixerContext,
-      rtcSettings.masterVolume.value
-    )
-    newSession.mixer = newMixer
-    const soundsLoaded = await newMixer.initializePromise.then(
-      () => true,
-      e => {
-        warnSound(e)
-        return false
-      }
-    )
-    if (!isCurrent()) return false
-    if (soundsLoaded) {
-      await newMixer.playFileSource('qall_start').catch(warnSound)
-    }
   } catch (e) {
     if (!isCurrent()) {
       await newSession.close({ silent: true })
@@ -413,6 +409,7 @@ const joinRoom = async (
 
   newSession.joined = true
   window.addEventListener('beforeunload', handleBeforeUnload)
+  void startCallAudio(newSession)
   return true
 }
 
@@ -441,6 +438,7 @@ const resetCallView = () => {
   tracksMap.value.clear()
   screenSharePairs.value.clear()
   participantIdentities.value = []
+  localIdentity.value = ''
   canPublish.value = false
   isWebinar.value = false
 }
@@ -684,7 +682,7 @@ const addMicTrack = async ({
     context?.close().catch(() => undefined)
   }
   // 発言権限がなくなったら、公開を待たずにここで止める
-  const { isCancelled, finish } = target?.startMicrophone(discard) ?? {
+  const { isCancelled, finish } = target?.start('microphone', discard) ?? {
     isCancelled: () => true,
     finish: (): void => undefined
   }
@@ -825,9 +823,10 @@ const toggleMicTrack = async () => {
   }
   const micTrack = target.micTrack
   const input = target.micStream
-  // 用意できなかったマイクは、用意し直す。用意している途中なら重ねない
+  // 用意している途中なら取り消す。用意できなかったマイクは、用意し直す
   if (!micTrack) {
-    if (target.preparingMicrophones === 0) await addMicTrack()
+    if (target.starting.microphone) target.cancelStarts('microphone')
+    else await addMicTrack()
     return
   }
   const muting = !micTrack.isMuted
@@ -866,6 +865,9 @@ const toggleMicTrack = async () => {
   }
 }
 
+const isMicStarting = computed(
+  () => session.value?.starting.microphone ?? false
+)
 const isCameraStarting = computed(() => session.value?.starting.camera ?? false)
 const isScreenShareStarting = computed(
   () => session.value?.starting.screenShare ?? false
@@ -1240,7 +1242,7 @@ const addCameraTrack = async (
   const target = sessionForVideo()
   if (!target) return false
   const pending: Partial<CameraMedia> = {}
-  const { isCancelled, finish } = target.startVideo('camera', () =>
+  const { isCancelled, finish } = target.start('camera', () =>
     stopCameraMedia(pending)
   )
   try {
@@ -1354,7 +1356,7 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   const target = sessionForVideo()
   if (!target) return false
   let localTracks: LocalTrack[] = []
-  const { isCancelled, finish } = target.startVideo('screenShare', () =>
+  const { isCancelled, finish } = target.start('screenShare', () =>
     localTracks.forEach(t => t.stop())
   )
   try {
@@ -1455,8 +1457,8 @@ const stopVideoSources = (isScreenShare: boolean) =>
  * サーバーがすでに取り下げていることもあるので、失敗は知らせない
  */
 const releaseVideo = async (target: CallSession) => {
-  target.cancelVideoStarts('camera')
-  target.cancelVideoStarts('screenShare')
+  target.cancelStarts('camera')
+  target.cancelStarts('screenShare')
   const publications = Array.from(
     target.room.localParticipant.trackPublications.values()
   ).filter(p => p.kind === Track.Kind.Video)
@@ -1482,11 +1484,11 @@ const releaseVideo = async (target: CallSession) => {
 }
 
 const stopCamera = () => {
-  session.value?.cancelVideoStarts('camera')
+  session.value?.cancelStarts('camera')
   return stopVideoSources(false)
 }
 const stopScreenShare = () => {
-  session.value?.cancelVideoStarts('screenShare')
+  session.value?.cancelStarts('screenShare')
   return stopVideoSources(true)
 }
 
@@ -1527,9 +1529,11 @@ export const useLiveKitSDK = () => {
     stopScreenShare,
     isCameraOn,
     isScreenSharing,
+    isMicStarting,
     isCameraStarting,
     isScreenShareStarting,
     participantIdentities,
+    localIdentity,
     applyAudioOutputDevice,
     publishData,
     setTrackEnabled,

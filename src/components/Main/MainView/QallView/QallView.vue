@@ -7,6 +7,7 @@ import { Track } from 'livekit-client'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
+import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
 import {
@@ -34,7 +35,6 @@ const {
   callingChannel,
   leaveQall,
   addScreenShareTrack,
-  addCameraTrack,
   stopCamera,
   stopScreenShare,
   publishData,
@@ -48,36 +48,51 @@ const {
   isMicOn,
   isCameraOn,
   isScreenSharing,
+  isMicStarting,
   isCameraStarting,
   isScreenShareStarting,
   participantIdentities,
+  localIdentity,
   isSubView
 } = useQall()
 
 const { usersMap } = useUsersStore()
 
-const micIcon = computed(() =>
-  isMicOn.value ? 'microphone' : 'microphone-off'
+const { updateVideoInputs, startCamera } = useCameraSettings()
+onMounted(updateVideoInputs)
+
+// 開始中もボタンで取り消せるので、オンとして見せる
+const isMicActive = computed(() => isMicOn.value || isMicStarting.value)
+const isCameraActive = computed(
+  () => isCameraOn.value || isCameraStarting.value
 )
-const cameraIcon = computed(() => (isCameraOn.value ? 'video' : 'video-off'))
+const isScreenShareActive = computed(
+  () => isScreenSharing.value || isScreenShareStarting.value
+)
+const micIcon = computed(() =>
+  isMicActive.value ? 'microphone' : 'microphone-off'
+)
+const cameraIcon = computed(() =>
+  isCameraActive.value ? 'video' : 'video-off'
+)
 const screenShareIcon = computed(() =>
-  isScreenSharing.value ? 'stop-screen-share' : 'screen-share'
+  isScreenShareActive.value ? 'stop-screen-share' : 'screen-share'
 )
 
 const toggleAudio = () => toggleMicMute()
 
 const toggleVideo = async () => {
-  if (isCameraOn.value) {
+  if (isCameraActive.value) {
     await stopCamera()
-  } else if (!isCameraStarting.value) {
-    await addCameraTrack(selectedVideoInput.value)
+  } else {
+    await startCamera()
   }
 }
 
 const toggleScreen = async () => {
-  if (isScreenSharing.value) {
+  if (isScreenShareActive.value) {
     await stopScreenShare()
-  } else if (!isScreenShareStarting.value) {
+  } else {
     await addScreenShareTrack()
   }
 }
@@ -108,15 +123,6 @@ const showParticipants = ref(false)
 const handleGroup = () => {
   showParticipants.value = !showParticipants.value
 }
-
-const videoInputs = ref<MediaDeviceInfo[]>([])
-onMounted(async () => {
-  const devices = await navigator.mediaDevices.enumerateDevices()
-  videoInputs.value = devices.filter(d => d.kind === 'videoinput')
-})
-const selectedVideoInput = ref<MediaDeviceInfo>()
-const backgroundImage = ref<File>()
-const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
 
 const showSoundBoard = ref(false)
 
@@ -167,17 +173,6 @@ const filteredParticipants = computed(() => {
     deviceLabel: deviceLabelOf(entry.identity, identities)
   }))
 })
-
-const handleBackgroundSave = (data: {
-  backgroundType: 'original' | 'blur' | 'file' | 'screen'
-  backgroundImage?: File
-  selectedVideoInput?: MediaDeviceInfo
-}) => {
-  backgroundType.value = data.backgroundType
-  backgroundImage.value = data.backgroundImage
-  selectedVideoInput.value = data.selectedVideoInput
-  showCameraDetailSetting.value = false
-}
 
 const showCameraDetailSetting = ref(false)
 const showShareScreenSettingDetail = ref(false)
@@ -242,10 +237,11 @@ const toggleDanmaku = () => {
             <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="screenShareIcon"
-                :is-on="isScreenSharing"
+                :is-on="isScreenShareActive"
+                :is-starting="isScreenShareStarting"
                 :on-click="toggleScreen"
                 :mdi="false"
-                :inverted="isScreenSharing"
+                :inverted="isScreenShareActive"
               />
               <DetailButton @click="showShareScreenSettingDetail = true" />
               <ScreenShareDetailSetting
@@ -256,24 +252,24 @@ const toggleDanmaku = () => {
             <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="cameraIcon"
-                :is-on="isCameraOn"
+                :is-on="isCameraActive"
+                :is-starting="isCameraStarting"
                 :on-click="toggleVideo"
-                :inverted="isCameraOn"
+                :inverted="isCameraActive"
               />
               <DetailButton @click="showCameraDetailSetting = true" />
               <CameraDetailSetting
                 :open="showCameraDetailSetting"
-                :video-inputs="videoInputs"
-                @save="handleBackgroundSave"
                 @close="showCameraDetailSetting = false"
               />
             </div>
             <CallControlButton
               v-if="canPublish"
               :icon="micIcon"
-              :is-on="isMicOn"
+              :is-on="isMicActive"
+              :is-starting="isMicStarting"
               :on-click="toggleAudio"
-              :inverted="isMicOn"
+              :inverted="isMicActive"
             />
             <CallControlButton
               icon="phone-hangup"
@@ -292,6 +288,7 @@ const toggleDanmaku = () => {
                         :key="participant.identity"
                         :participant="participant.user"
                         :track-info="participant.trackInfo"
+                        :is-local="participant.identity === localIdentity"
                         :device-label="participant.deviceLabel"
                         :webinar="
                           isWebinar

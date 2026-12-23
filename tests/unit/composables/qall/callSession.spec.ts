@@ -172,17 +172,17 @@ describe('CallSession', () => {
     const session = new CallSession(createRoom().room)
     const stopCamera = vi.fn()
     const stopScreenShare = vi.fn()
-    const camera = session.startVideo('camera', stopCamera)
-    const screenShare = session.startVideo('screenShare', stopScreenShare)
+    const camera = session.start('camera', stopCamera)
+    const screenShare = session.start('screenShare', stopScreenShare)
     expect(camera.isCancelled()).toBe(false)
 
-    session.cancelVideoStarts('camera')
+    session.cancelStarts('camera')
     expect(camera.isCancelled()).toBe(true)
     // 取得途中の資源は、取り消した時点で止める
     expect(stopCamera).toHaveBeenCalledOnce()
     expect(screenShare.isCancelled()).toBe(false)
     expect(stopScreenShare).not.toHaveBeenCalled()
-    expect(session.startVideo('camera', vi.fn()).isCancelled()).toBe(false)
+    expect(session.start('camera', vi.fn()).isCancelled()).toBe(false)
 
     await session.close()
     expect(screenShare.isCancelled()).toBe(true)
@@ -193,9 +193,9 @@ describe('CallSession', () => {
   it('does not stop the media of a start that has finished', async () => {
     const session = new CallSession(createRoom().room)
     const stopPending = vi.fn()
-    session.startVideo('camera', stopPending).finish()
+    session.start('camera', stopPending).finish()
 
-    session.cancelVideoStarts('camera')
+    session.cancelStarts('camera')
     await session.close()
     expect(stopPending).not.toHaveBeenCalled()
   })

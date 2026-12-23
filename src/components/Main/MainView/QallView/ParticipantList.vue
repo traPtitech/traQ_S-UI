@@ -7,9 +7,11 @@ import UserIcon from '/@/components/UI/UserIcon.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
 
-const { participant, trackInfo, deviceLabel, webinar } = defineProps<{
+const { participant, trackInfo, isLocal, deviceLabel, webinar } = defineProps<{
   participant: User
   trackInfo?: TrackInfo
+  /** この端末か。自分の音は鳴らさないので、音量は変えられない */
+  isLocal?: boolean
   deviceLabel?: string
   webinar?: {
     canPublish: boolean
@@ -72,8 +74,8 @@ const volumeSliderClass = computed(() => ({
     <div :class="$style.leftSide">
       <UserIcon :size="40" :user-id="participant.id" />
       <bdi :class="$style.userName">{{ participant.displayName }}</bdi>
-      <span v-if="deviceLabel" :class="$style.deviceLabel">
-        {{ deviceLabel }}
+      <span v-if="isLocal || deviceLabel" :class="$style.deviceLabel">
+        {{ isLocal ? 'この端末' : deviceLabel }}
       </span>
       <span v-if="webinar?.canPublish" :class="$style.speakerBadge">
         発言可
@@ -97,7 +99,7 @@ const volumeSliderClass = computed(() => ({
         {{ webinar.canPublish ? '発言権限を外す' : '発言権限を付与' }}
       </button>
       <input
-        v-if="trackInfo"
+        v-if="trackInfo && !isLocal"
         :value="volume"
         type="range"
         :min="minValue"

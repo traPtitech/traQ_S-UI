@@ -15,7 +15,7 @@ export type CameraProcessor = {
 }
 
 export type VideoKind = 'camera' | 'screenShare'
-type StartKind = VideoKind | 'microphone'
+export type StartKind = VideoKind | 'microphone'
 
 export type DeviceProblem =
   'missingMicrophone' | 'speakerFallback' | 'speakerFailed' | 'suppressorFailed'
@@ -57,9 +57,10 @@ export class CallSession {
   readonly screenShares = shallowReactive(
     new Map<LocalTrack, LocalTrack | undefined>()
   )
-  readonly starting = reactive<Record<VideoKind, boolean>>({
+  readonly starting = reactive<Record<StartKind, boolean>>({
     camera: false,
-    screenShare: false
+    screenShare: false,
+    microphone: false
   })
   private readonly startGenerations: Record<StartKind, number> = {
     camera: 0,
@@ -82,11 +83,6 @@ export class CallSession {
 
   get isClosed() {
     return this.closed
-  }
-
-  /** 用意している途中のマイクの数。取り消したものは数えない。その間はボタンから重ねて用意しない */
-  get preparingMicrophones() {
-    return this.pendingStarts.microphone.size
   }
 
   get micTrack() {
@@ -139,28 +135,11 @@ export class CallSession {
   }
 
   /**
-   * 映像の開始を始める。取得途中の資源は、停止・退出の時点でstopPendingで止める。
+   * 映像やマイクの開始を始める。取得途中の資源は、停止・退出の時点でstopPendingで止める。
    * isCancelledは取り消されたかを返し、finishは開始を終えたら呼ぶ
    */
-  startVideo(kind: VideoKind, stopPending: () => void) {
+  start(kind: StartKind, stopPending: () => void) {
     this.starting[kind] = true
-    const { isCancelled, finish } = this.start(kind, stopPending)
-    return {
-      isCancelled,
-      finish: () => {
-        finish()
-        // 取り消した開始は、取り消した時点で表示を戻している
-        if (!isCancelled()) this.starting[kind] = false
-      }
-    }
-  }
-
-  /** マイクの公開を始める。発言権限の変更・退出で取り消す */
-  startMicrophone(stopPending: () => void) {
-    return this.start('microphone', stopPending)
-  }
-
-  private start(kind: StartKind, stopPending: () => void) {
     const generation = this.startGenerations[kind]
     const release = this.hold(stopPending)
     const stopNow = () => {
@@ -168,26 +147,21 @@ export class CallSession {
       stopPending()
     }
     this.pendingStarts[kind].add(stopNow)
+    const isCancelled = () =>
+      this.closed || generation !== this.startGenerations[kind]
     return {
-      isCancelled: () =>
-        this.closed || generation !== this.startGenerations[kind],
+      isCancelled,
       finish: () => {
         release()
         this.pendingStarts[kind].delete(stopNow)
+        // 取り消した開始は、取り消した時点で表示を戻している
+        if (!isCancelled()) this.starting[kind] = false
       }
     }
   }
 
-  cancelVideoStarts(kind: VideoKind) {
-    this.cancelStarts(kind)
+  cancelStarts(kind: StartKind) {
     this.starting[kind] = false
-  }
-
-  cancelMicrophoneStarts() {
-    this.cancelStarts('microphone')
-  }
-
-  private cancelStarts(kind: StartKind) {
     this.startGenerations[kind]++
     const pending = Array.from(this.pendingStarts[kind])
     this.pendingStarts[kind].clear()

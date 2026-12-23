@@ -77,6 +77,22 @@ describe('rtcSettings migrations', () => {
     expect(noiseSuppression.value).toBe('browser')
   })
 
+  it('moves the old "none" an old tab wrote back while the update waited', async () => {
+    // 古いタブが閉じるまで版4に上がれず、その間に古い形の設定を書き戻された
+    await writeStoredState(4, {
+      isEnabled: true,
+      masterVolume: 0.5,
+      noiseSuppression: 'none',
+      isMute: false
+    })
+
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { masterVolume, noiseSuppression } = useRtcSettings()
+
+    await vi.waitFor(() => expect(masterVolume.value).toBe(0.25))
+    expect(noiseSuppression.value).toBe('browser')
+  })
+
   it('halves the master volume only once', async () => {
     // 半分にして書き込んだあと、版を上げる前に別のタブや中断でもう一度走る
     await writeStoredState(4, {

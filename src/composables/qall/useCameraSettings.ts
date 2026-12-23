@@ -1,0 +1,57 @@
+import { computed, ref } from 'vue'
+
+import { useQall } from '/@/composables/qall/useQall'
+import { useToastStore } from '/@/store/ui/toast'
+
+const videoInputs = ref<MediaDeviceInfo[]>([])
+const chosenCameraId = ref('')
+const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
+const backgroundImage = ref<File>()
+
+/** 使うカメラ。まだ選んでいないか、選んだものがなければ先頭のカメラ */
+const selectedVideoInput = computed(
+  () =>
+    videoInputs.value.find(d => d.deviceId === chosenCameraId.value) ??
+    videoInputs.value[0]
+)
+const selectedCameraId = computed({
+  get: () => selectedVideoInput.value?.deviceId ?? '',
+  set: id => {
+    chosenCameraId.value = id
+  }
+})
+
+const updateVideoInputs = async () => {
+  const devices = await navigator.mediaDevices.enumerateDevices()
+  videoInputs.value = devices.filter(d => d.kind === 'videoinput')
+}
+
+/**
+ * カメラと背景の設定。通話画面のボタンと詳細設定で同じものを使う
+ */
+export const useCameraSettings = () => {
+  const { addCameraTrack } = useQall()
+  const { addErrorToast } = useToastStore()
+
+  const startCamera = async () => {
+    // 選んだつもりの背景なしで、実際の背景を映さない
+    if (backgroundType.value === 'file' && !backgroundImage.value) {
+      addErrorToast('背景画像を選択してください')
+      return
+    }
+    await addCameraTrack(
+      selectedVideoInput.value,
+      backgroundType.value,
+      backgroundImage.value
+    )
+  }
+
+  return {
+    videoInputs,
+    selectedCameraId,
+    backgroundType,
+    backgroundImage,
+    updateVideoInputs,
+    startCamera
+  }
+}

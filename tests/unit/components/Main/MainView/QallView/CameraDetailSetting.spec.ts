@@ -1,62 +1,96 @@
 import { mount } from '@vue/test-utils'
-import { createPinia } from 'pinia'
+import { createPinia, setActivePinia } from 'pinia'
 
-import CameraDetailSetting from '/@/components/Main/MainView/QallView/CameraDetailSetting.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 
 const addCameraTrack = vi.hoisted(() => vi.fn())
+const addErrorToast = vi.hoisted(() => vi.fn())
 vi.mock('/@/composables/qall/useQall', async () => {
   const { ref } = await import('vue')
   return {
     useQall: () => ({ addCameraTrack, isCameraStarting: ref(false) })
   }
 })
+vi.mock('/@/store/ui/toast', () => ({
+  useToastStore: () => ({ addErrorToast })
+}))
 
 const cameras = ['front', 'back'].map(
   deviceId =>
     ({ kind: 'videoinput', deviceId, label: deviceId }) as MediaDeviceInfo
 )
 
-// 一覧は開いた後から届く
-const mountWithLateCameras = async () => {
-  const wrapper = mount(CameraDetailSetting, {
-    props: { open: true, videoInputs: [] },
-    global: { plugins: [createPinia()], mocks: { $boolAttr: () => undefined } }
-  })
-  await wrapper.setProps({ videoInputs: cameras })
-  const add = () => wrapper.findComponent(FormButton).vm.$emit('click')
-  return { wrapper, add }
+// 設定は画面を開き直しても残るので、テストごとに読み込み直す
+const setup = async () => {
+  vi.resetModules()
+  const { default: CameraDetailSetting } =
+    await import('/@/components/Main/MainView/QallView/CameraDetailSetting.vue')
+  const { useCameraSettings } =
+    await import('/@/composables/qall/useCameraSettings')
+  const mountSetting = () =>
+    mount(CameraDetailSetting, {
+      props: { open: true },
+      global: {
+        plugins: [createPinia()],
+        mocks: { $boolAttr: () => undefined }
+      }
+    })
+  const wrapper = mountSetting()
+  // 一覧は開いた後から届く
+  await useCameraSettings().updateVideoInputs()
+  await wrapper.vm.$nextTick()
+  const add = () =>
+    wrapper.findComponent({ name: FormButton.name }).vm.$emit('click')
+  return { wrapper, mountSetting, add, settings: useCameraSettings() }
 }
 
 describe('CameraDetailSetting', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setActivePinia(createPinia())
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { enumerateDevices: async () => cameras }
+    })
   })
 
   it('uses the first camera once the cameras are listed', async () => {
-    const { wrapper, add } = await mountWithLateCameras()
+    const { wrapper, settings } = await setup()
 
-    add()
+    expect(
+      wrapper.find<HTMLSelectElement>('#camera-select').element.value
+    ).toBe('front')
+    await settings.startCamera()
     expect(addCameraTrack).toHaveBeenCalledWith(
       cameras[0],
       'original',
       undefined
     )
-    expect(wrapper.emitted('save')).toBeUndefined()
   })
 
-  it('uses the camera that was chosen', async () => {
-    const { wrapper, add } = await mountWithLateCameras()
-
+  it('keeps the chosen camera and background when it is opened again', async () => {
+    const { wrapper, mountSetting, settings } = await setup()
     await wrapper.find('#camera-select').setValue('back')
-    add()
-    expect(addCameraTrack).toHaveBeenCalledWith(
-      cameras[1],
-      'original',
-      undefined
-    )
-    expect(wrapper.emitted('save')?.[0]).toEqual([
-      expect.objectContaining({ selectedVideoInput: cameras[1] })
-    ])
+    await wrapper.find('#blur').setValue()
+    wrapper.unmount()
+
+    const reopened = mountSetting()
+
+    expect(
+      reopened.find<HTMLSelectElement>('#camera-select').element.value
+    ).toBe('back')
+    expect(reopened.find<HTMLInputElement>('#blur').element.checked).toBe(true)
+    await settings.startCamera()
+    expect(addCameraTrack).toHaveBeenCalledWith(cameras[1], 'blur', undefined)
+  })
+
+  it('does not show the real background when no image is chosen yet', async () => {
+    const { wrapper, settings } = await setup()
+    await wrapper.find('#file').setValue()
+
+    await settings.startCamera()
+
+    expect(addCameraTrack).not.toHaveBeenCalled()
+    expect(addErrorToast).toHaveBeenCalledWith('背景画像を選択してください')
   })
 })

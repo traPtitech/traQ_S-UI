@@ -1,10 +1,11 @@
 import { nextTick, ref } from 'vue'
 
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
 import { createPinia, setActivePinia } from 'pinia'
 
 import QallView from '/@/components/Main/MainView/QallView/QallView.vue'
+import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 
 // 子の部品が読み込む音声まわりは、読み込めればよい
 vi.hoisted(() => {
@@ -28,6 +29,12 @@ vi.mock('/@/store/ui/stampPicker', () => ({
 describe('QallView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    // 設定は画面を作り直しても残る
+    const { selectedCameraId, backgroundType, backgroundImage } =
+      useCameraSettings()
+    selectedCameraId.value = ''
+    backgroundType.value = 'original'
+    backgroundImage.value = undefined
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: { enumerateDevices: async () => [] }
@@ -52,9 +59,11 @@ describe('QallView', () => {
       isMicOn: ref(false),
       isCameraOn: ref(false),
       isScreenSharing: ref(false),
+      isMicStarting: ref(false),
       isCameraStarting: ref(false),
       isScreenShareStarting: ref(false),
       participantIdentities: ref([]),
+      localIdentity: ref(''),
       isSubView: ref(false)
     }
   })
@@ -66,6 +75,7 @@ describe('QallView', () => {
         stubs: { QallMessageView: { template: '<div><slot /></div>' } }
       }
     })
+
   it('does not reopen the speaker panels after the permission comes back', async () => {
     const wrapper = mountView()
     const canPublish = qall.value['canPublish'] as { value: boolean }
@@ -93,21 +103,131 @@ describe('QallView', () => {
     ).toBe(false)
   })
 
-  it('turns on the camera chosen in the settings', async () => {
-    const wrapper = mountView()
-    const camera = { deviceId: 'back' } as MediaDeviceInfo
-
-    wrapper.findComponent({ name: 'CameraDetailSetting' }).vm.$emit('save', {
-      backgroundType: 'original',
-      selectedVideoInput: camera
-    })
-    await nextTick()
-    const onClick = wrapper
+  const buttonOf = (wrapper: ReturnType<typeof mountView>, icon: string) =>
+    wrapper
       .findAllComponents({ name: 'CallControlButton' })
-      .find(b => b.props('icon') === 'video-off')
-      ?.props('onClick')
-    await onClick?.()
+      .find(b => b.props('icon') === icon)
 
-    expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(camera)
+  it('starts the camera with the chosen camera and background', async () => {
+    const cameras = [{ kind: 'videoinput', deviceId: 'back' }]
+    navigator.mediaDevices.enumerateDevices = async () =>
+      cameras as MediaDeviceInfo[]
+    const wrapper = mountView()
+    await flushPromises()
+    const { backgroundType, backgroundImage } = useCameraSettings()
+    const image = new File([], 'background.png')
+    backgroundType.value = 'file'
+    backgroundImage.value = image
+
+    await buttonOf(wrapper, 'video-off')?.props('onClick')()
+
+    expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(
+      cameras[0],
+      'file',
+      image
+    )
+  })
+
+  it('marks the row of this device even without a microphone', async () => {
+    qall.value['localIdentity'] = ref('user_pc')
+    qall.value['rooms'] = ref([
+      {
+        channel: { id: 'channel' },
+        participants: ['user_pc', 'user_phone'].map(identity => ({
+          user: { id: 'user' },
+          identity,
+          canPublish: false
+        }))
+      }
+    ])
+    const wrapper = shallowMount(QallView, {
+      global: {
+        plugins: [createPinia()],
+        stubs: {
+          QallMessageView: { template: '<div><slot /></div>' },
+          ClickOutside: { template: '<div><slot /></div>' }
+        }
+      }
+    })
+    await wrapper
+      .findAllComponents({ name: 'CallControlButtonSmall' })
+      .find(b => b.props('icon') === 'account-multiple')
+      ?.props('onClick')()
+    await nextTick()
+
+    expect(
+      wrapper
+        .findAllComponents({ name: 'ParticipantList' })
+        .map(row => row.props('isLocal'))
+    ).toEqual([true, false])
+  })
+
+  it('keeps the chosen camera and background after the permission comes back', async () => {
+    const cameras = ['front', 'back'].map(deviceId => ({
+      kind: 'videoinput',
+      deviceId,
+      label: deviceId
+    }))
+    navigator.mediaDevices.enumerateDevices = async () =>
+      cameras as MediaDeviceInfo[]
+    const wrapper = shallowMount(QallView, {
+      global: {
+        plugins: [createPinia()],
+        mocks: { $boolAttr: () => undefined },
+        stubs: {
+          QallMessageView: { template: '<div><slot /></div>' },
+          ClickOutside: { template: '<div><slot /></div>' },
+          CameraDetailSetting: false
+        }
+      }
+    })
+    await flushPromises()
+    const settings = () =>
+      wrapper.findComponent({ name: 'CameraDetailSetting' })
+    const open = async () => {
+      wrapper
+        .findAllComponents({ name: 'DetailButton' })
+        .at(-1)
+        ?.vm.$emit('click')
+      await nextTick()
+    }
+    await open()
+    await settings().find('#blur').setValue()
+    await settings().find('#camera-select').setValue('back')
+
+    const canPublish = qall.value['canPublish'] as { value: boolean }
+    canPublish.value = false
+    await nextTick()
+    canPublish.value = true
+    await nextTick()
+    await open()
+
+    expect(
+      settings().find<HTMLSelectElement>('#camera-select').element.value
+    ).toBe('back')
+    await buttonOf(wrapper, 'video-off')?.props('onClick')()
+    expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(
+      cameras[1],
+      'blur',
+      undefined
+    )
+  })
+
+  it.each([
+    ['isCameraStarting', 'video', 'stopCamera'],
+    ['isScreenShareStarting', 'stop-screen-share', 'stopScreenShare'],
+    ['isMicStarting', 'microphone', 'toggleMicMute']
+  ])('can be cancelled from the button while %s', async (state, icon, stop) => {
+    const wrapper = mountView()
+    ;(qall.value[state] as { value: boolean }).value = true
+    await nextTick()
+
+    const button = buttonOf(wrapper, icon)
+    expect(button?.props('isStarting')).toBe(true)
+    await button?.props('onClick')()
+
+    expect(qall.value[stop]).toHaveBeenCalledOnce()
+    expect(qall.value['addCameraTrack']).not.toHaveBeenCalled()
+    expect(qall.value['addScreenShareTrack']).not.toHaveBeenCalled()
   })
 })

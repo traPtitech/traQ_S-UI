@@ -86,8 +86,10 @@ describe('useLiveKitSDK resources', () => {
         'isCameraOn',
         'isCameraStarting',
         'isMicOn',
+        'isMicStarting',
         'isScreenShareStarting',
         'isScreenSharing',
+        'localIdentity',
         'localVideoPublications',
         'participantIdentities',
         'qallMitt',
@@ -155,13 +157,13 @@ describe('useLiveKitSDK resources', () => {
       return undefined
     })
     expect(acquisitions).toEqual([
+      // targetに持たせ、close()で閉じる。閉じた後には作らない
+      'new ExtendedAudioContext in startCallAudio',
+      'new AudioStreamMixer in startCallAudio',
       // session.close()で切断。接続中に閉じられたらjoinRoomが切断する
       'new CallSession in joinRoom',
       'new Room in joinRoom',
       'call newRoom.connect in joinRoom',
-      // newSessionに持たせ、close()で閉じる
-      'new ExtendedAudioContext in joinRoom',
-      'new AudioStreamMixer in joinRoom',
       // replaceSessionで外す
       'call window.addEventListener in joinRoom',
       'call navigator.mediaDevices.getUserMedia in getMicrophoneStream',
@@ -371,6 +373,8 @@ describe('shared state after await', () => {
         'WITHDRAWAL_WAIT_MS'
       ])
     ).toEqual([
+      // targetのisClosedを確かめた直後(同期)に使う
+      'applyAudioOutputDevice in startCallAudio',
       // isCurrentで確かめた直後(同期)に使う
       'isCurrent in joinRoom',
       // 登録するだけ。呼ばれるときはwhileCurrentで確かめる
@@ -402,22 +406,15 @@ describe('shared state after await', () => {
       'isCurrent in joinRoom',
       'isCurrent in joinRoom',
       'canPublish in joinRoom',
-      'canPublish in joinRoom',
       'isWebinar in joinRoom',
       'updateParticipants in joinRoom',
-      'canPublish in joinRoom',
-      'addMicTrack in joinRoom',
-      'failOnDisconnect in joinRoom',
-      'isCurrent in joinRoom',
-      'applyAudioOutputDevice in joinRoom',
-      'isCurrent in joinRoom',
-      'isCurrent in joinRoom',
       'isCurrent in joinRoom',
       'leaveRoom in joinRoom',
       'isCurrent in joinRoom',
       // 参加の途中で切断されていたら、isCurrentを確かめた直後(同期)に退出する
       'leaveRoom in joinRoom',
       'handleBeforeUnload in joinRoom',
+      'startCallAudio in joinRoom',
       // canStillPublish・isCurrentで確かめた直後(同期)に使う
       'canStillPublish in addMicTrack',
       // 既定のマイクを取り直す前に、まだ要るかを確かめるために渡す

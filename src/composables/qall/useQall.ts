@@ -1,12 +1,9 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import { isAxiosError } from 'axios'
 import type { LocalAudioTrack } from 'livekit-client'
 
-import {
-  type TrackInfo,
-  useLiveKitSDK
-} from '/@/composables/qall/useLiveKitSDK'
+import { useLiveKitSDK } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import apis from '/@/lib/apis'
 import { speakingPermissionErrors } from '/@/lib/qall/webinar'
@@ -27,9 +24,11 @@ const {
   stopScreenShare,
   isCameraOn,
   isScreenSharing,
+  isMicStarting,
   isCameraStarting,
   isScreenShareStarting,
   participantIdentities,
+  localIdentity,
   addCameraTrack,
   setLocalTrackMute,
   publishData,
@@ -75,7 +74,11 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
-const selectedTrack = ref<TrackInfo>()
+/** 大きく表示しているトラック。映像や音声はtracksMapから引き、なくなったら一覧に戻る */
+const selectedSid = ref<string>()
+const selectedTrack = computed(() =>
+  tracksMap.value.get(selectedSid.value ?? '')
+)
 
 const pendingSpeakingPermissionUserIds = ref(new Set<string>())
 
@@ -118,7 +121,7 @@ const changeSpeakingPermission = async (
 const resetCallView = () => {
   callingChannel.value = ''
   isSubView.value = false
-  selectedTrack.value = undefined
+  selectedSid.value = undefined
   pendingSpeakingPermissionUserIds.value = new Set()
   clearParticipantVolumes()
 }
@@ -191,10 +194,13 @@ export const useQall = () => {
     pendingSpeakingPermissionUserIds,
     isCameraOn,
     isScreenSharing,
+    isMicStarting,
     isCameraStarting,
     isScreenShareStarting,
     participantIdentities,
+    localIdentity,
     speakerIdentities,
+    selectedSid,
     selectedTrack
   }
 }
