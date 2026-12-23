@@ -2,6 +2,7 @@ import { reactive, shallowReactive } from 'vue'
 
 import type { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
 import type { LocalAudioTrack, LocalTrack, Room } from 'livekit-client'
+import { TrackEvent } from 'livekit-client'
 
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
@@ -33,13 +34,17 @@ export class CallSession {
   mixerContext?: ExtendedAudioContext
   micContext?: AudioContext
   micStream?: MediaStream
-  micTrack?: LocalAudioTrack
   /** マイクを差し替えるときに、新しいマイクをつなぐ先 */
   micSource?: MediaStreamAudioSourceNode
   micInput?: AudioNode
   micBrowserSuppression = false
   /** 用意している途中のマイクの数。その間はボタンから重ねて用意しない */
   preparingMicrophones = 0
+  /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
+  private readonly mic = shallowReactive<{
+    track?: LocalAudioTrack
+    isMuted: boolean
+  }>({ isMuted: false })
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
   joined = false
   /**
@@ -76,6 +81,26 @@ export class CallSession {
 
   get isClosed() {
     return this.closed
+  }
+
+  get micTrack() {
+    return this.mic.track
+  }
+
+  /** マイクの音を送っているか */
+  get isMicOn() {
+    return !!this.mic.track && !this.mic.isMuted
+  }
+
+  private setMicTrack(track: LocalAudioTrack | undefined) {
+    this.mic.track = track
+    if (!track) return
+    // LiveKitがミュートすることもあるので、操作の結果ではなくトラックに合わせる
+    const update = () => {
+      if (this.mic.track === track) this.mic.isMuted = track.isMuted
+    }
+    track.on(TrackEvent.Muted, update).on(TrackEvent.Unmuted, update)
+    update()
   }
 
   /**
@@ -170,7 +195,7 @@ export class CallSession {
     this.screenShares.delete(track)
     this.stopCameraProcessor(track)
     if (this.micTrack === track) {
-      this.micTrack = undefined
+      this.setMicTrack(undefined)
       this.stopMicrophone()
     }
   }
@@ -197,7 +222,7 @@ export class CallSession {
     }
     this.micContext = microphone.context
     this.micStream = microphone.stream
-    this.micTrack = microphone.track
+    this.setMicTrack(microphone.track)
     this.micSource = microphone.source
     this.micInput = microphone.input
     this.micBrowserSuppression = microphone.browserSuppression
@@ -239,7 +264,7 @@ export class CallSession {
     this.stopUnpublishedVideo('screenShare')
     // 再接続で公開し直せなかったマイクは、切断では止まらない
     this.micTrack?.stop()
-    this.micTrack = undefined
+    this.setMicTrack(undefined)
   }
 
   async close({ silent = false }: { silent?: boolean } = {}) {

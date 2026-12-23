@@ -66,17 +66,37 @@ const session = shallowRef<CallSession>()
 const room = computed(() => session.value?.room)
 const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
 const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
-const screenShareTrackSidMap = ref<Map<string, string>>(new Map())
 const participantIdentities = ref<string[]>([])
+/** 参加者の属性にある、画面共有の映像と音声のSIDの対応 */
+const screenSharePairs = ref<Map<string, string>>(new Map())
+// 終わった共有の対応が属性に残っていても、どちらも届いていなければ除く
+const screenShareTrackSidMap = computed(
+  () =>
+    new Map(
+      Array.from(screenSharePairs.value).filter(sids =>
+        sids.some(sid => tracksMap.value.has(sid))
+      )
+    )
+)
+const isMicOn = computed(() => session.value?.isMicOn ?? false)
 
-const updateParticipantIdentities = () => {
+/**
+ * 参加者の一覧と画面共有の対応を読み直す。
+ * 参加・再接続したときにすでにある属性は変更として届かないので、変わった分だけでなく全員分を読む
+ */
+const updateParticipants = () => {
   const current = room.value
-  participantIdentities.value = current
-    ? [
-        current.localParticipant.identity,
-        ...Array.from(current.remoteParticipants.keys())
-      ].filter(identity => identity !== '' && !isSoundboardIdentity(identity))
+  const participants: Participant[] = current
+    ? [current.localParticipant, ...current.remoteParticipants.values()]
     : []
+  participantIdentities.value = participants
+    .map(p => p.identity)
+    .filter(identity => identity !== '' && !isSoundboardIdentity(identity))
+  screenSharePairs.value = new Map(
+    participants
+      .flatMap(p => Object.entries(p.attributes))
+      .filter(([, audioSid]) => audioSid !== '')
+  )
 }
 
 function handleTrackSubscribed(
@@ -102,7 +122,6 @@ function handleTrackUnsubscribed(
 ) {
   // remove tracks from all attached elements
   tracksMap.value.delete(publication.trackSid)
-  screenShareTrackSidMap.value.delete(publication.trackSid)
 }
 
 function handleLocalTrackUnpublished(
@@ -111,7 +130,6 @@ function handleLocalTrackUnpublished(
 ) {
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
-  screenShareTrackSidMap.value.delete(publication.trackSid)
   // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
   const track = publication.track && toRaw(publication.track)
   const current = session.value
@@ -168,8 +186,9 @@ function handleDisconnect() {
   qallMitt.emit('disconnected')
 }
 
-// 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
 async function handleReconnected() {
+  updateParticipants()
+  // 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
   const target = session.value
   const micTrack = target?.micTrack
   if (!target || !micTrack) return
@@ -191,31 +210,14 @@ function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
   }
 }
 
-const setScreenShareAudio = (videoSid: string, audioSid: string) => {
-  if (audioSid === '') {
-    screenShareTrackSidMap.value.delete(videoSid)
-  } else {
-    screenShareTrackSidMap.value.set(videoSid, audioSid)
-  }
-}
-
-function handleParticipantAttributesChanged(
-  changed: Record<string, string>,
-  _participant: Participant
-) {
-  Object.entries(changed).forEach(([videoSid, audioSid]) =>
-    setScreenShareAudio(videoSid, audioSid)
-  )
-}
-
 function handleParticipantConnected(participant: Participant) {
-  updateParticipantIdentities()
+  updateParticipants()
   if (isSoundboardIdentity(participant.identity)) return
   session.value?.mixer?.playFileSource('qall_joined').catch(warnSound)
 }
 
 function handleParticipantDisconnected(participant: Participant) {
-  updateParticipantIdentities()
+  updateParticipants()
   if (isSoundboardIdentity(participant.identity)) return
   session.value?.mixer?.playFileSource('qall_left').catch(warnSound)
 }
@@ -289,7 +291,7 @@ const joinRoom = async (
       .on(RoomEvent.DataReceived, whileCurrent(newSession, handleDataReceived))
       .on(
         RoomEvent.ParticipantAttributesChanged,
-        whileCurrent(newSession, handleParticipantAttributesChanged)
+        whileCurrent(newSession, updateParticipants)
       )
       .on(
         RoomEvent.ParticipantConnected,
@@ -308,7 +310,7 @@ const joinRoom = async (
       await newRoom.disconnect()
       return false
     }
-    updateParticipantIdentities()
+    updateParticipants()
 
     if (newRoom.localParticipant?.permissions?.canPublish) {
       await Promise.race([addMicTrack(), failOnDisconnect(newRoom)])
@@ -316,20 +318,17 @@ const joinRoom = async (
 
     await newRoom.localParticipant.setAttributes({})
     if (!isCurrent()) return false
-    newRoom.remoteParticipants.forEach(participant => {
-      Object.entries(participant.attributes).forEach(([videoSid, audioSid]) =>
-        setScreenShareAudio(videoSid, audioSid)
-      )
-    })
 
     const mixerContext = new ExtendedAudioContext()
+    newSession.mixerContext = mixerContext
+    // 出力先が決まる前に鳴らすと、既定のスピーカーから出る
+    await applyAudioOutputDevice(mixerContext, newSession)
+    if (!isCurrent()) return false
     const newMixer = new AudioStreamMixer(
       mixerContext,
       rtcSettings.masterVolume.value
     )
-    newSession.mixerContext = mixerContext
     newSession.mixer = newMixer
-    void applyAudioOutputDevice(mixerContext, newSession)
     const soundsLoaded = await newMixer.initializePromise.then(
       () => true,
       e => {
@@ -383,8 +382,7 @@ const screenShareTracks = computed(() =>
 const resetCallView = () => {
   speakerIdentities.value = []
   tracksMap.value.clear()
-  screenShareTrackSidMap.value.clear()
-  isMicOn.value = false
+  screenSharePairs.value.clear()
   participantIdentities.value = []
 }
 
@@ -571,7 +569,6 @@ const switchMicrophone = async (target: CallSession, ended: MediaStream) => {
 
 /** 送れる音がないので、ミュートとして見せる */
 const turnOffMicrophone = async (target: CallSession, message: string) => {
-  isMicOn.value = false
   addErrorToast(message)
   await target.micTrack?.mute().catch(() => undefined)
 }
@@ -722,7 +719,6 @@ const addMicTrack = async () => {
         '設定されたマイクが見つからないため、既定のマイクを使用します'
       )
     }
-    isMicOn.value = true
     watchMicrophone(target, stream)
   } catch (e) {
     // eslint-disable-next-line no-console
@@ -788,8 +784,6 @@ const toggleMicTrack = async () => {
         : 'マイクのミュートの解除に失敗しました'
     )
   }
-  if (target.isClosed || target.micTrack !== micTrack) return
-  isMicOn.value = !micTrack.isMuted
 }
 
 const isCameraStarting = computed(() => session.value?.starting.camera ?? false)
@@ -895,9 +889,7 @@ const resendScreenShareAttribute = async (
     if (target.isClosed) return
     if (target.screenShares.get(video) !== audio) {
       await participant.setAttributes({ [videoSid]: '' })
-      return
     }
-    screenShareTrackSidMap.value.set(videoSid, audioSid)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to resend the screen share attribute', e)
@@ -1264,7 +1256,6 @@ const publishScreenShare = async (
       sentAttribute = videoSid
       await localParticipant.setAttributes({ [videoSid]: audioSid })
       if (shouldAbort()) return await abort(videoSid)
-      screenShareTrackSidMap.value.set(videoSid, audioSid)
     }
     return true
   } catch (e) {
@@ -1413,7 +1404,6 @@ const publishData = async (data: { type: 'stamp'; message: string }) => {
   await room.value.localParticipant.publishData(encoded, { reliable: true })
 }
 const decoder = new TextDecoder()
-const isMicOn = ref(false)
 
 export const useLiveKitSDK = () => {
   return {

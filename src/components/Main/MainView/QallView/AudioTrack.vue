@@ -38,13 +38,10 @@ watchEffect(() => {
   )
 })
 
-watch(
-  audioOutputDeviceId,
-  () => {
-    void applyAudioOutputDevice(audioContext)
-  },
-  { immediate: true }
-)
+const outputDecided = applyAudioOutputDevice(audioContext)
+watch(audioOutputDeviceId, () => {
+  void applyAudioOutputDevice(audioContext)
+})
 
 onMounted(() => {
   if (audioElement.value) {
@@ -54,8 +51,9 @@ onMounted(() => {
       audioContext
         .createMediaStreamSource(trackInfo.trackPublication?.track?.mediaStream)
         .connect(gainNode)
-        .connect(audioContext.destination)
       audioElement.value.muted = true
+      // 出力先が決まる前につなぐと、既定のスピーカーから通話の音声が出る
+      void outputDecided.then(() => gainNode.connect(audioContext.destination))
     }
   }
 })
