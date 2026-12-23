@@ -251,12 +251,20 @@ const {
 
 const isAudioWorkletSupported = checkAudioWorkletSupport()
 
-const audioInputDeviceOptions = computed(() =>
-  audioInputDevices.value.map(d => ({
+const audioInputDeviceOptions = computed(() => {
+  const options = audioInputDevices.value.map(d => ({
     key: d.label,
     value: d.deviceId
   }))
-)
+  const selected = state.audioInputDeviceId
+  if (selected !== '' && options.every(o => o.value !== selected)) {
+    options.push({
+      key: '選択中のマイク（接続されていません）',
+      value: selected
+    })
+  }
+  return options
+})
 
 const audioOutputDeviceOptions = computed(() =>
   audioOutputDevices.value.map(d => ({

@@ -151,6 +151,7 @@ const handleBackgroundSave = (data: {
 }) => {
   backgroundType.value = data.backgroundType
   backgroundImage.value = data.backgroundImage
+  selectedVideoInput.value = data.selectedVideoInput
   showCameraDetailSetting.value = false
 }
 

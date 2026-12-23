@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import boolAttr from '/@/bool-attr'
 import FormButton from '/@/components/UI/FormButton.vue'
+import { useRtcSettings } from '/@/store/app/rtcSettings'
 import QallTab from '/@/views/Settings/QallTab.vue'
 
 const toast = vi.hoisted(() => ({ addErrorToast: vi.fn() }))
@@ -86,5 +87,27 @@ describe('QallTab', () => {
 
     expect(toast.addErrorToast).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Microphone')
+  })
+
+  it('shows the chosen microphone as unplugged instead of nothing', async () => {
+    const { audioInputDeviceId } = useRtcSettings()
+    audioInputDeviceId.value = 'headset'
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      { kind: 'audioinput', deviceId: 'built-in', label: 'Built-in' }
+    ] as MediaDeviceInfo[])
+    try {
+      const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+      await flushPromises()
+
+      const select = wrapper
+        .findAll('select')
+        .find(s => s.text().includes('Built-in'))
+      expect(select?.element.value).toBe('headset')
+      expect(select?.element.selectedOptions[0]?.text).toContain(
+        '接続されていません'
+      )
+    } finally {
+      audioInputDeviceId.value = ''
+    }
   })
 })
