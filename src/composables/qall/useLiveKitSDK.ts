@@ -964,12 +964,12 @@ const withdrawTrack = (participant: LocalParticipant, track: LocalTrack) =>
     console.warn('[Qall] failed to withdraw a track', e)
   })
 
-/**
- * 手元で止めたトラックの公開を取り下げる。どれかが失敗しても残りを試してから投げる
- */
 /** 取り下げを待ってから対応を消すが、返ってこなくてもこれだけ待ったら消す */
 const WITHDRAWAL_WAIT_MS = 3000
 
+/**
+ * 手元で止めたトラックの公開を取り下げる。どれかが失敗しても残りを試してから投げる
+ */
 const withdrawTracks = async (
   participant: LocalParticipant,
   tracks: LocalTrack[],
