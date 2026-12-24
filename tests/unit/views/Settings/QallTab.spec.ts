@@ -26,6 +26,7 @@ vi.mock('/@/store/app/rtcSettings', async () => {
     voiceRate: ref(1.2),
     voiceVolume: ref(1),
     isMute: ref(false),
+    restoring: ref(false),
     ensureDeviceIds,
     selectAvailableAudioInput: () => false
   }
@@ -66,6 +67,25 @@ describe('QallTab', () => {
 
     expect(wrapper.text()).toContain('読み上げに対応していません')
     expect(wrapper.findComponent(AToggle).exists()).toBe(false)
+  })
+
+  it('tells the user that changes are not saved until the settings are restored', async () => {
+    vi.useFakeTimers()
+    const { restoring } = useRtcSettings()
+    onTestFinished(() => {
+      vi.useRealTimers()
+      restoring.value = false
+    })
+    restoring.value = true
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    expect(wrapper.text()).not.toContain('保存されない')
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.text()).toContain('保存されない')
+
+    restoring.value = false
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('保存されない')
   })
 
   it('tells the user when the microphone is still not allowed', async () => {
