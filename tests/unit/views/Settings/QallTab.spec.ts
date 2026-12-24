@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 
 import boolAttr from '/@/bool-attr'
+import AToggle from '/@/components/UI/AToggle.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import QallTab from '/@/views/Settings/QallTab.vue'
@@ -55,6 +56,16 @@ describe('QallTab', () => {
         enumerateDevices: vi.fn(async () => [hiddenMicrophone])
       })
     })
+  })
+
+  it('opens on a browser that cannot read messages aloud', async () => {
+    vi.stubGlobal('speechSynthesis', undefined)
+    Reflect.deleteProperty(globalThis, 'speechSynthesis')
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('読み上げに対応していません')
+    expect(wrapper.findComponent(AToggle).exists()).toBe(false)
   })
 
   it('tells the user when the microphone is still not allowed', async () => {

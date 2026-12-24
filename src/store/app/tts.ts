@@ -1,10 +1,11 @@
-import { watchEffect } from 'vue'
+import { watch } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import { embeddingOrigin } from '/@/lib/apis'
 import { parse } from '/@/lib/markdown/markdown'
 import { format } from '/@/lib/tts/format'
+import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { ChannelId } from '/@/types/entity-ids'
@@ -21,6 +22,11 @@ const MAX_SPEED_RATIO = 2
 const MAX_CHAR_COUNT = 140
 
 const useTtsPinia = defineStore('ui/tts', () => {
+  const speechSynthesis = getSpeechSynthesis()
+  if (!speechSynthesis) {
+    return { addQueue: (_speech: Speech): void => undefined }
+  }
+
   const rtcSettings = useRtcSettings()
   let lastSpeechPromise = Promise.resolve()
   const queue: Speech[] = []
@@ -98,10 +104,8 @@ const useTtsPinia = defineStore('ui/tts', () => {
     speechSynthesis.cancel()
   }
 
-  watchEffect(() => {
-    if (!rtcSettings.isTtsEnabled.value) {
-      stop()
-    }
+  watch(rtcSettings.isTtsEnabled, isEnabled => {
+    if (!isEnabled) stop()
   })
 
   return { addQueue }
