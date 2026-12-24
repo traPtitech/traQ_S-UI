@@ -441,7 +441,7 @@ const notifySpeakerProblem = (problem: SpeakerProblem) => {
   addInfoToast(
     problem === 'fallback'
       ? '設定されたスピーカーが使えないため、既定のスピーカーから再生します'
-      : '設定されたスピーカーに切り替えられませんでした'
+      : 'スピーカーを切り替えられませんでした'
   )
 }
 
