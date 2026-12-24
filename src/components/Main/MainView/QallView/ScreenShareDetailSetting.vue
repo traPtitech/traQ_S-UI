@@ -46,6 +46,8 @@ const handleClose = () => {
   position: absolute;
   z-index: 50;
   bottom: 0;
+  // ボタンの上に出すが、画面からはみ出さない
+  left: clamp(0px, 50% - 124px, 100% - 15rem);
 }
 
 .popoverContent {

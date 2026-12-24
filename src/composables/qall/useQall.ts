@@ -1,11 +1,12 @@
 import { computed, ref } from 'vue'
 
 import { isAxiosError } from 'axios'
-import type { LocalAudioTrack } from 'livekit-client'
+import { type LocalAudioTrack, Track } from 'livekit-client'
 
 import { useLiveKitSDK } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import apis from '/@/lib/apis'
+import { isSoundboardIdentity } from '/@/lib/qall/identity'
 import { speakingPermissionErrors } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
@@ -67,12 +68,26 @@ messageMitt.on('addMessage', ({ message }) => {
   })
 })
 const callingChannel = ref('')
+let isJoining = false
 const isSubView = ref(false)
 const getQallingState = (channelId: string) => {
   if (!callingChannel.value) return 'none'
   if (callingChannel.value === channelId && !isSubView.value) return 'mainView'
   return 'subView'
 }
+
+/** 人のカードとして並べるトラック。効果音と、共有の映像と一緒に出す共有の音声は並べない */
+const cardTracksMap = computed(() => {
+  const shareAudioSids = new Set(screenShareTrackSidMap.value.values())
+  return new Map(
+    [...tracksMap.value].filter(
+      ([sid, track]) =>
+        !isSoundboardIdentity(track.identity) &&
+        track.trackPublication?.source !== Track.Source.ScreenShareAudio &&
+        !shareAudioSids.has(sid)
+    )
+  )
+})
 
 /** 大きく表示しているトラック。映像や音声はtracksMapから引き、なくなったら一覧に戻る */
 const selectedSid = ref<string>()
@@ -134,34 +149,36 @@ qallMitt.on('disconnected', () => {
 export const useQall = () => {
   const { rooms } = useRoomsStore()
 
-  let joiningPromise: Promise<void> | null = null
-  const joinQall = async (channelName: string, asWebinar: boolean = false) => {
-    // 二重実行を防ぐチェック
-    if (joiningPromise) return
+  /** チャンネルの通話にいる人。複数の端末で参加していても1人として数える */
+  const getParticipantUserIds = (channelId: string) => {
+    const room = rooms.value.find(room => room.channel.id === channelId)
+    return [...new Set(room?.participants.map(p => p.user.id))]
+  }
 
-    const attemptJoin = async () => {
-      try {
-        if (callingChannel.value) {
-          await leaveQall()
-          return
-        }
-        if (!myId.value) {
-          addErrorToast('接続に失敗しました')
-          return
-        }
-        if (await joinRoom(channelName, asWebinar)) {
-          callingChannel.value = channelName
-        }
-      } catch (e) {
-        // eslint-disable-next-line no-console
-        console.error('[Qall] failed to join', e)
-        addErrorToast('Qallへの参加に失敗しました')
-      } finally {
-        joiningPromise = null
-      }
+  const joinQall = async (channelName: string, asWebinar: boolean = false) => {
+    if (callingChannel.value) {
+      await leaveQall()
+      return
+    }
+    // 二重実行を防ぐチェック
+    if (isJoining) return
+    if (!myId.value) {
+      addErrorToast('接続に失敗しました')
+      return
     }
 
-    joiningPromise = attemptJoin()
+    isJoining = true
+    try {
+      if (await joinRoom(channelName, asWebinar)) {
+        callingChannel.value = channelName
+      }
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[Qall] failed to join', e)
+      addErrorToast('Qallへの参加に失敗しました')
+    } finally {
+      isJoining = false
+    }
   }
   const leaveQall = async () => {
     resetCallView()
@@ -172,6 +189,7 @@ export const useQall = () => {
     callingChannel,
     isSubView,
     rooms,
+    getParticipantUserIds,
     joinQall,
     leaveQall,
     addScreenShareTrack,
@@ -183,6 +201,7 @@ export const useQall = () => {
     setSpeakerMute,
     toggleMicMute: toggleMicTrack,
     tracksMap,
+    cardTracksMap,
     screenShareTrackSidMap,
     screenShareTracks,
     qallMitt,

@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, useTemplateRef, watchEffect } from 'vue'
+import {
+  onActivated,
+  onMounted,
+  onUnmounted,
+  ref,
+  useTemplateRef,
+  watchEffect
+} from 'vue'
 
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 
@@ -24,6 +31,11 @@ onMounted(() => {
   if (!track || !element) return
   track.attach(element)
   detach = () => track.detach(element)
+})
+
+// 設定画面などを開いて画面から外れると、ブラウザが映像を止める
+onActivated(() => {
+  videoElement.value?.play().catch(() => undefined)
 })
 
 onUnmounted(() => {

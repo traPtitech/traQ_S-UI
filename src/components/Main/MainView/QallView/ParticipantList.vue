@@ -119,6 +119,8 @@ const volumeSliderClass = computed(() => ({
   padding: 8px;
   border-bottom: 1px solid rgba(206, 214, 219, 0.2);
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
   &:last-child {
@@ -128,22 +130,28 @@ const volumeSliderClass = computed(() => ({
 }
 
 .leftSide {
+  min-width: 0;
   display: flex;
   align-items: center;
 }
 
 .userName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 24px;
   margin-left: 12px;
 }
 
 .deviceLabel {
+  flex-shrink: 0;
   margin-left: 8px;
   @include color-ui-secondary;
   @include size-caption;
 }
 
 .speakerBadge {
+  flex-shrink: 0;
   margin-left: 8px;
   padding: 0 6px;
   border-radius: 4px;
@@ -169,6 +177,7 @@ const volumeSliderClass = computed(() => ({
 }
 
 .rightSide {
+  margin-left: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;

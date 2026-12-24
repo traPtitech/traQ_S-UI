@@ -85,9 +85,11 @@ onMounted(() => {
   position: absolute;
   margin: 0.5rem;
   padding: 0.5rem;
-  bottom: 48px;
-  left: 0;
-  height: 32rem;
+  bottom: 100%;
+  // 幅が足りればボタンの上に、足りなければ画面の端に寄せる
+  left: max(0px, 50% - 300px);
+  max-width: calc(100% - 1rem);
+  height: min(32rem, 50vh);
   overflow: auto;
   border-radius: 0.5rem;
   @include background-primary;

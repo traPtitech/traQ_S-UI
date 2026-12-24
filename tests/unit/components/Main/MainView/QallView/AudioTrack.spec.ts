@@ -13,6 +13,9 @@ vi.mock('/@/store/app/rtcSettings', async () => {
   return { useRtcSettings: () => settings }
 })
 
+const mediaStreamTrack = { id: 'mic' }
+const createSource = vi.fn((_stream: unknown) => ({ connect: () => gain }))
+const resume = vi.fn(async () => undefined)
 const speaker = { name: 'speaker' }
 const connectGain = vi.fn()
 const gain = {
@@ -21,7 +24,7 @@ const gain = {
 }
 
 const mountTrack = () => {
-  const track = { mediaStream: {}, attach: vi.fn(), detach: vi.fn() }
+  const track = { mediaStreamTrack, attach: vi.fn(), detach: vi.fn() }
   const publication: { trackSid: string; track?: typeof track } = {
     trackSid: 'TR_mic',
     track
@@ -44,13 +47,20 @@ describe('AudioTrack', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.stubGlobal(
+      'MediaStream',
+      class {
+        constructor(readonly tracks: unknown[]) {}
+      }
+    )
+    vi.stubGlobal(
       'AudioContext',
       class {
         state = 'running'
         currentTime = 0
         destination = speaker
         createGain = () => gain
-        createMediaStreamSource = () => ({ connect: () => gain })
+        createMediaStreamSource = createSource
+        resume = resume
         close = async () => undefined
       }
     )
@@ -69,6 +79,11 @@ describe('AudioTrack', () => {
     const [context, play] = output.start.mock.calls[0] ?? []
     play()
     expect(connectGain).toHaveBeenCalledExactlyOnceWith(speaker)
+    expect(resume).toHaveBeenCalled()
+    // 同じ端末のほかの共有の音が混ざらないよう、このトラックだけを鳴らす
+    expect(createSource).toHaveBeenCalledExactlyOnceWith({
+      tracks: [mediaStreamTrack]
+    })
 
     wrapper.unmount()
     expect(output.remove).toHaveBeenCalledExactlyOnceWith(context)

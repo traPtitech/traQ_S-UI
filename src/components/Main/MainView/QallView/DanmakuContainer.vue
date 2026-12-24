@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Message } from '@traptitech/traq'
+
 import { nextTick, onUnmounted, ref, useTemplateRef } from 'vue'
 
 import party from 'party-js'
@@ -13,7 +15,7 @@ import { useDanmakuSparkle } from './useDanmakuSparkle'
 
 const { callingChannel, qallMitt } = useQall()
 
-const comments = ref<{ id: string; markdown: string }[]>([])
+const comments = ref<{ id: string; flowId: number; markdown: string }[]>([])
 const stamps = ref<{ id: string; stampId: string }[]>([])
 const danmakuContainer = useTemplateRef<HTMLDivElement>('danmakuContainer')
 
@@ -42,16 +44,24 @@ onUnmounted(() => {
   timers.clear()
 })
 
-useMittListener(messageMitt, 'addMessage', ({ message }) => {
-  if (message.channelId !== callingChannel.value) return
-
+// 編集で流し直すと同じIDになるので、流したものごとに消す
+let flowCount = 0
+const flow = (message: Message) => {
+  const flowId = ++flowCount
   comments.value.push({
     id: message.id,
+    flowId,
     markdown: message.content
   })
   later(() => {
-    comments.value = comments.value.filter(v => v.id !== message.id)
+    comments.value = comments.value.filter(v => v.flowId !== flowId)
   }, 6000)
+}
+
+useMittListener(messageMitt, 'addMessage', ({ message }) => {
+  if (message.channelId !== callingChannel.value) return
+
+  flow(message)
 })
 
 useMittListener(messageMitt, 'deleteMessage', messageId => {
@@ -63,13 +73,7 @@ useMittListener(messageMitt, 'updateMessage', message => {
   comments.value = comments.value.filter(v => v.id !== message.id)
   // 一度消してから足し直して、流し直す
   void nextTick(() => {
-    comments.value.push({
-      id: message.id,
-      markdown: message.content
-    })
-    later(() => {
-      comments.value = comments.value.filter(v => v.id !== message.id)
-    }, 6000)
+    flow(message)
   })
 })
 

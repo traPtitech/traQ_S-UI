@@ -1,7 +1,11 @@
+import type * as QallAudio from '/@/lib/qall/audio'
 import { type SinkIdResult, setAudioContextSinkId } from '/@/lib/qall/audio'
 import { AudioOutput } from '/@/lib/qall/audioOutput'
 
-vi.mock('/@/lib/qall/audio', () => ({ setAudioContextSinkId: vi.fn() }))
+vi.mock('/@/lib/qall/audio', async importOriginal => ({
+  ...(await importOriginal<typeof QallAudio>()),
+  setAudioContextSinkId: vi.fn()
+}))
 
 const settle = () => new Promise(r => setTimeout(r, 0))
 const createContext = () => ({}) as AudioContext
@@ -13,10 +17,29 @@ describe('AudioOutput', () => {
   /** 実際の出力先 */
   const sinks = new Map<AudioContext, string>()
   const onProblem = vi.fn()
+  /** つながっているスピーカー。空なら、まだ一覧を見られない */
+  let connected: string[] = []
+  const mediaDevices = Object.assign(new EventTarget(), {
+    enumerateDevices: async () =>
+      connected.map(deviceId => ({ kind: 'audiooutput', deviceId }))
+  })
+  const connect = (...deviceIds: string[]) => {
+    connected = deviceIds
+    deviceIds.forEach(id => usable.add(id))
+    mediaDevices.dispatchEvent(new Event('devicechange'))
+  }
+
+  beforeAll(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: mediaDevices
+    })
+  })
 
   const setUp = (deviceId: string) => {
     chosen = deviceId
     const output = new AudioOutput(() => chosen, onProblem)
+    onTestFinished(() => output.close())
     const start = () => {
       const context = createContext()
       const playedOn: (string | undefined)[] = []
@@ -27,6 +50,7 @@ describe('AudioOutput', () => {
   }
 
   beforeEach(() => {
+    connected = []
     usable.clear()
     usable.add('')
     sinks.clear()
@@ -106,7 +130,32 @@ describe('AudioOutput', () => {
     await settle()
 
     expect(sink()).toBe('headset')
-    expect(playedOn).toHaveLength(1)
+    expect(playedOn).toEqual(['', 'headset'])
+  })
+
+  it('goes on from the default speaker while the chosen one is unplugged', async () => {
+    const { output, start } = setUp('headset')
+    connect('desk', 'headset')
+    output.settleMicrophone()
+    const { playedOn, sink } = start()
+    await settle()
+    expect(playedOn).toEqual(['headset'])
+
+    connect('desk')
+    await settle()
+    // 抜けるとcontextが止まるので、もう一度鳴らし始める
+    expect(playedOn).toEqual(['headset', ''])
+    expect(onProblem).toHaveBeenCalledExactlyOnceWith('fallback')
+
+    connect('desk', 'headset')
+    await settle()
+    expect(sink()).toBe('headset')
+    expect(playedOn).toEqual(['headset', '', 'headset'])
+
+    output.close()
+    connect('desk')
+    await settle()
+    expect(sink()).toBe('headset')
   })
 
   it('does not report the speaker of an attempt made before the microphone was allowed', async () => {
@@ -145,7 +194,7 @@ describe('AudioOutput', () => {
     output.update()
     await settle()
     expect(sink()).toBe('monitor')
-    expect(playedOn).toHaveLength(1)
+    expect(playedOn).toEqual(['', 'monitor'])
   })
 
   it.each([

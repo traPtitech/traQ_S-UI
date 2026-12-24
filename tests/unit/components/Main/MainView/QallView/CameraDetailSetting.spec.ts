@@ -84,6 +84,23 @@ describe('CameraDetailSetting', () => {
     expect(addCameraTrack).toHaveBeenCalledWith(cameras[1], 'blur', undefined)
   })
 
+  it('lists the cameras by name once the camera is allowed', async () => {
+    let isAllowed = false
+    navigator.mediaDevices.enumerateDevices = async () =>
+      isAllowed
+        ? cameras
+        : [{ kind: 'videoinput', deviceId: '', label: '' } as MediaDeviceInfo]
+    const { wrapper, settings } = await setup()
+    expect(wrapper.text()).toContain('No Label')
+
+    addCameraTrack.mockImplementationOnce(async () => (isAllowed = true))
+    await settings.startCamera()
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).not.toContain('No Label')
+    expect(wrapper.text()).toContain('back')
+  })
+
   it('does not show the real background when no image is chosen yet', async () => {
     const { wrapper, settings } = await setup()
     await wrapper.find('#file').setValue()

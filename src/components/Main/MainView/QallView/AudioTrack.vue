@@ -5,7 +5,7 @@ import {
   type TrackInfo,
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
-import { masterVolumeToGain } from '/@/lib/qall/audio'
+import { masterVolumeToGain, resumeOnGesture } from '/@/lib/qall/audio'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 
 const { trackInfo, volume } = defineProps<{
@@ -15,17 +15,7 @@ const { trackInfo, volume } = defineProps<{
 const audioElement = useTemplateRef<HTMLMediaElement>('audioElement')
 const audioContext = new AudioContext()
 const gainNode = audioContext.createGain()
-// 操作のないうちに作られると止まったままのブラウザがあるので、次の操作で動かす
-const resumeAudio = () => {
-  audioContext.resume().catch(() => undefined)
-}
-const resumeOn = ['pointerdown', 'keydown'] as const
-if (audioContext.state === 'suspended') {
-  resumeAudio()
-  resumeOn.forEach(type =>
-    document.addEventListener(type, resumeAudio, { once: true })
-  )
-}
+const stopResuming = resumeOnGesture(audioContext)
 const { masterVolume } = useRtcSettings()
 const { audioOutput } = useLiveKitSDK()
 const output = audioOutput.value
@@ -49,17 +39,21 @@ onMounted(() => {
   // chromeだと一回要素に入れないと上手く再生してくれない
   track.attach(element)
   detach = () => track.detach(element)
-  if (track.mediaStream) {
-    audioContext.createMediaStreamSource(track.mediaStream).connect(gainNode)
+  if (track.mediaStreamTrack) {
+    // 同じ端末の画面共有は1つのMediaStreamにまとまって届き、最初の音声しか鳴らせない
+    audioContext
+      .createMediaStreamSource(new MediaStream([track.mediaStreamTrack]))
+      .connect(gainNode)
     element.muted = true
-    output?.start(audioContext, () =>
+    output?.start(audioContext, () => {
       gainNode.connect(audioContext.destination)
-    )
+      audioContext.resume().catch(() => undefined)
+    })
   }
 })
 
 onUnmounted(() => {
-  resumeOn.forEach(type => document.removeEventListener(type, resumeAudio))
+  stopResuming()
   detach()
   output?.remove(audioContext)
   audioContext.close().catch(() => undefined)

@@ -195,14 +195,12 @@ async function handleParticipantPermissionsChanged(
     void releaseVideo(target)
     return
   }
+  // マイクの許可を求められる理由が分かるよう、先に知らせる
+  addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
   const published = await addMicTrack({ startMuted: true })
-  if (target.isClosed) return
-  if (published) {
-    addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
-  } else {
-    // 参加の途中で付いた権限なら、マイクを取れなかったことをここで伝える
-    target.audioOutput.settleMicrophone()
-  }
+  if (target.isClosed || published) return
+  // 参加の途中で付いた権限なら、マイクを取れなかったことをここで伝える
+  target.audioOutput.settleMicrophone()
 }
 
 function handleLocalTrackPublished(
@@ -232,7 +230,7 @@ function handleActiveSpeakerChange(speakers: Participant[]) {
   speakerIdentities.value = speakers
 }
 
-// 自分で退出するときは先にsessionを外すので、ここに来るのは予期しない切断だけ
+// 自分で退出するときは先にsessionを外すので、ここに来るのは予期しない切断と、ページを離れたときだけ
 function handleDisconnect() {
   const target = session.value
   // 参加の途中なら、参加の処理が失敗として扱う
@@ -248,6 +246,13 @@ async function handleReconnected() {
   // 接続が切れて送れなかった画面共有の対応を送り直す
   for (const video of target.screenShares.keys()) {
     void resendScreenShareAttribute(target, video)
+  }
+  // 完全な再接続で公開し直せなかった映像も、同じトラックで公開し直す
+  for (const video of [
+    ...target.cameraProcessors.keys(),
+    ...target.screenShares.keys()
+  ]) {
+    void target.runVideoOperation(() => republishVideo(target, video))
   }
   // 完全な再接続でマイクを公開し直せなかったら、同じトラックで公開し直す
   const { micTrack } = target
@@ -271,15 +276,23 @@ function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
 }
 
 function handleParticipantConnected(participant: Participant) {
+  // 再接続の後には、前からいた人の参加も届き直す
+  const isNew = !participantIdentities.value.includes(participant.identity)
   updateParticipants()
-  if (isSoundboardIdentity(participant.identity)) return
+  if (!isNew || isSoundboardIdentity(participant.identity)) return
   session.value?.mixer?.playFileSource('qall_joined').catch(warnSound)
 }
 
-function handleParticipantDisconnected(participant: Participant) {
+async function handleParticipantDisconnected(participant: Participant) {
+  const target = session.value
   updateParticipants()
   if (isSoundboardIdentity(participant.identity)) return
-  session.value?.mixer?.playFileSource('qall_left').catch(warnSound)
+  // 自分が再接続するときも全員の退出が届き、直後に再接続中になる
+  await Promise.resolve()
+  if (target?.isClosed || target?.room.state !== ConnectionState.Connected) {
+    return
+  }
+  target.mixer?.playFileSource('qall_left').catch(warnSound)
 }
 
 // 効果音が鳴らせなくても通話は続ける
@@ -321,6 +334,7 @@ const startSoundEffects = async (
   target: CallSession,
   context: ExtendedAudioContext
 ) => {
+  if (target.mixer) return
   try {
     const mixer = new AudioStreamMixer(context, rtcSettings.masterVolume.value)
     target.mixer = mixer
@@ -342,7 +356,12 @@ const joinRoom = async (
   asWebinar: boolean = false
 ): Promise<boolean> => {
   const newSession = new CallSession(
-    new Room({ dynacast: true, adaptiveStream: true }),
+    // LiveKitはbeforeunloadで切断するので、ページに残る場合にも通話が切れてしまう
+    new Room({
+      dynacast: true,
+      adaptiveStream: true,
+      disconnectOnPageLeave: false
+    }),
     new AudioOutput(
       () => rtcSettings.audioOutputDeviceId.value,
       notifySpeakerProblem
@@ -434,13 +453,9 @@ const joinRoom = async (
   }
 
   newSession.joined = true
-  window.addEventListener('beforeunload', handleBeforeUnload)
+  window.addEventListener('pagehide', handleDisconnect)
   void startCallAudio(newSession)
   return true
-}
-
-const handleBeforeUnload = () => {
-  void leaveRoom()
 }
 
 watch(rtcSettings.masterVolume, v => {
@@ -481,7 +496,7 @@ const replaceSession = async (
   const previous = session.value
   session.value = next
   resetCallView()
-  window.removeEventListener('beforeunload', handleBeforeUnload)
+  window.removeEventListener('pagehide', handleDisconnect)
   await previous?.close({ silent })
 }
 
@@ -637,6 +652,47 @@ const isPublished = (target: CallSession, track: LocalTrack) =>
     publication => publication.track === track
   )
 
+const publishVideoMedia = (target: CallSession, track: LocalTrack) =>
+  target.room.localParticipant.publishTrack(
+    track,
+    track.kind === Track.Kind.Video
+      ? { simulcast: true }
+      : {
+          audioPreset: AudioPresets.musicHighQualityStereo,
+          dtx: false,
+          red: false
+        }
+  )
+
+/** 公開されていない映像と共有の音声を、同じトラックで公開し直す。できなければ止める */
+const republishVideo = async (target: CallSession, video: LocalTrack) => {
+  const { localParticipant } = target.room
+  const isStillUsed = () =>
+    !target.isClosed &&
+    (target.cameraProcessors.has(video) || target.screenShares.has(video))
+  for (const track of [video, target.screenShares.get(video)]) {
+    if (!isStillUsed()) return
+    if (!track || isPublished(target, track)) continue
+    try {
+      await publishVideoMedia(target, track)
+    } catch (e) {
+      if (!isStillUsed()) return
+      // eslint-disable-next-line no-console
+      console.warn('[Qall] failed to republish the video', e)
+      addErrorToast('再接続で映像を共有できなかったため、共有を止めました')
+      await withdrawTracks(
+        localParticipant,
+        target.stopVideoTrack(video)
+      ).catch(e => {
+        // eslint-disable-next-line no-console
+        console.warn('[Qall] failed to withdraw the video', e)
+      })
+      return
+    }
+    if (!isStillUsed()) await withdrawTrack(localParticipant, track)
+  }
+}
+
 /** 公開されていないマイクを、加工済みの同じトラックで公開し直す。公開されているか */
 const republishMicrophone = async (
   target: CallSession,
@@ -723,6 +779,8 @@ const addMicTrack = async ({
       canStillPublish
     )
     stream = acquired
+    // 参加に時間がかかると、マイクを使い始めるまで止まったままのブラウザがある
+    context.resume().catch(() => undefined)
     target.audioOutput.settleMicrophone()
     if (!canStillPublish()) {
       discard()
@@ -830,6 +888,8 @@ const toggleMicTrack = async () => {
     return
   }
   const muting = !micTrack.isMuted
+  // 電話などで止められたcontextは、操作しないと動かないことがある
+  target.micContext?.resume().catch(() => undefined)
   // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
   if (
     !muting &&
@@ -1203,7 +1263,7 @@ const publishCamera = async (
     return false
   }
   try {
-    await localParticipant.publishTrack(media.localTrack, { simulcast: true })
+    await publishVideoMedia(target, media.localTrack)
   } catch (e) {
     await giveUp()
     // 取り消しで止めたトラックの公開が失敗しても知らせない
@@ -1333,15 +1393,7 @@ const publishScreenShare = async (
   try {
     for (const t of localTracks) {
       if (shouldAbort()) return await abort()
-      if (t.kind === Track.Kind.Video) {
-        await localParticipant.publishTrack(t, { simulcast: true })
-      } else {
-        await localParticipant.publishTrack(t, {
-          audioPreset: AudioPresets.musicHighQualityStereo,
-          dtx: false,
-          red: false
-        })
-      }
+      await publishVideoMedia(target, t)
       publishedTracks.push(t)
     }
     if (shouldAbort()) return await abort()

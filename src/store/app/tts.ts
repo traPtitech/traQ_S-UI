@@ -99,7 +99,7 @@ const useTtsPinia = defineStore('ui/tts', () => {
   }
 
   watchEffect(() => {
-    if (!rtcSettings.isTtsEnabled) {
+    if (!rtcSettings.isTtsEnabled.value) {
       stop()
     }
   })

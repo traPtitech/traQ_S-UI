@@ -69,6 +69,27 @@ describe('useRoomsStore', () => {
     expect(rooms.value[0]?.participants).toHaveLength(1)
   })
 
+  it('does not show a call where only a sound effect is left', () => {
+    const { rooms } = useRoomsStore()
+    const update = (identities: string[]) =>
+      listeners.get('QALL_ROOM_STATE_CHANGED')?.({
+        roomStates: [
+          {
+            ...roomState,
+            participants: identities.map(id => ({
+              ...roomState.participants[0],
+              identity: id
+            }))
+          }
+        ]
+      })
+
+    update([identity, 'soundboard-1'])
+    expect(rooms.value).toHaveLength(1)
+    update(['soundboard-1'])
+    expect(rooms.value).toEqual([])
+  })
+
   it('keeps a websocket update that arrived while fetching', async () => {
     let resolveFetch: (value: unknown) => void = () => undefined
     mockGetRooms.mockReturnValue(

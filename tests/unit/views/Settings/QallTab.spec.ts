@@ -51,9 +51,9 @@ describe('QallTab', () => {
     })
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: {
+      value: Object.assign(new EventTarget(), {
         enumerateDevices: vi.fn(async () => [hiddenMicrophone])
-      }
+      })
     })
   })
 
@@ -109,5 +109,52 @@ describe('QallTab', () => {
     } finally {
       audioInputDeviceId.value = ''
     }
+  })
+
+  it('shows the default speaker, and the chosen one even while it is unplugged', async () => {
+    const speaker = (deviceId: string, label: string) =>
+      ({ kind: 'audiooutput', deviceId, label }) as MediaDeviceInfo
+    const microphone = {
+      kind: 'audioinput',
+      deviceId: 'mic',
+      label: 'Microphone'
+    } as MediaDeviceInfo
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        setSinkId() {
+          return undefined
+        }
+      }
+    )
+    const { audioOutputDeviceId } = useRtcSettings()
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    const connect = async (...devices: MediaDeviceInfo[]) => {
+      vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+        microphone,
+        ...devices
+      ])
+      navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+      await flushPromises()
+    }
+    const speakers = () =>
+      wrapper
+        .findAll('option')
+        .map(option => option.text())
+        .filter(text => /スピーカー|ヘッドセット/.test(text))
+
+    await connect(
+      speaker('default', '既定 - スピーカー'),
+      speaker('h', 'ヘッドセット')
+    )
+    expect(speakers()).toEqual(['既定のスピーカー', 'ヘッドセット'])
+
+    audioOutputDeviceId.value = 'h'
+    await connect()
+    expect(speakers()).toEqual([
+      '既定のスピーカー',
+      '選択中のスピーカー（接続されていません）'
+    ])
+    audioOutputDeviceId.value = ''
   })
 })

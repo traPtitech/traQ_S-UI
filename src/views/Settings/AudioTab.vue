@@ -17,6 +17,7 @@
           type="secondary"
           icon="plus"
           mdi
+          :disabled="isUploading"
           @click="openFileDialog"
         />
       </div>
@@ -45,7 +46,7 @@
         <FormButton
           label="アップロード"
           type="primary"
-          :disabled="!audioName"
+          :disabled="!audioName || isUploading"
           @click="handleUpload"
         />
       </div>
@@ -92,6 +93,7 @@ const soundNameMaxLength = 32
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const audioName = ref('')
+const isUploading = ref(false)
 
 // StampPicker関連
 const stampId = ref('')
@@ -134,6 +136,7 @@ const handleFileSelect = (event: Event) => {
  * アップロードボタン押下時
  */
 const handleUpload = async () => {
+  if (isUploading.value) return
   if (!selectedFile.value) {
     addErrorToast('音声ファイルが指定されていません')
     return
@@ -148,6 +151,7 @@ const handleUpload = async () => {
     addErrorToast(`音声名は${soundNameMaxLength}文字以内にしてください`)
     return
   }
+  isUploading.value = true
   try {
     await apis.postSoundboard(
       selectedFile.value,
@@ -165,6 +169,8 @@ const handleUpload = async () => {
         ? 'アップロードできない音声です (30秒以内の mp3 / wav / ogg に対応しています)'
         : 'アップロードに失敗しました'
     )
+  } finally {
+    isUploading.value = false
   }
 }
 

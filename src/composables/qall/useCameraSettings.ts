@@ -31,7 +31,7 @@ const updateVideoInputs = async () => {
  */
 export const useCameraSettings = () => {
   const { addCameraTrack } = useQall()
-  const { addErrorToast } = useToastStore()
+  const { addErrorToast, addInfoToast } = useToastStore()
 
   const startCamera = async () => {
     // 選んだつもりの背景なしで、実際の背景を映さない
@@ -39,11 +39,19 @@ export const useCameraSettings = () => {
       addErrorToast('背景画像を選択してください')
       return
     }
-    await addCameraTrack(
+    if (
+      chosenCameraId.value !== '' &&
+      selectedCameraId.value !== chosenCameraId.value
+    ) {
+      addInfoToast('選んだカメラが見つからないため、別のカメラを使います')
+    }
+    const isAdded = await addCameraTrack(
       selectedVideoInput.value,
       backgroundType.value,
       backgroundImage.value
     )
+    // 許可するまでカメラの名前とIDは分からないので、使えたら一覧を取り直す
+    if (isAdded) await updateVideoInputs()
   }
 
   return {
