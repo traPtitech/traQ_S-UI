@@ -1,9 +1,8 @@
 import type { Room } from 'livekit-client'
 
-import {
-  CallSession,
-  type CameraProcessor
-} from '/@/composables/qall/callSession'
+import { CallSession } from '/@/composables/qall/callSession'
+import type { Camera } from '/@/composables/qall/camera'
+import type { Microphone } from '/@/composables/qall/microphone'
 import { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
@@ -24,21 +23,9 @@ const createSession = (room: Room) =>
 
 const createTrack = () => ({ stop: vi.fn() })
 
-const createCameraProcessor = () => {
-  const track = createTrack()
-  const backgroundTrack = createTrack()
-  const processor = {
-    processor: { stopProcessing: vi.fn() },
-    track,
-    backgroundImageSrc: { getTracks: () => [backgroundTrack] },
-    disposeBackground: vi.fn()
-  }
-  return {
-    cameraProcessor: processor as unknown as CameraProcessor,
-    processor,
-    backgroundTrack
-  }
-}
+const createCamera = () => createTrack() as unknown as Camera
+const createMicrophone = (track?: object) =>
+  ({ track, isMuted: false, stop: vi.fn() }) as unknown as Microphone
 
 describe('CallSession', () => {
   beforeEach(() => {
@@ -52,19 +39,15 @@ describe('CallSession', () => {
     const { room, disconnect } = createRoom()
     const session = createSession(room)
 
-    const micTrack = createTrack()
-    session.micStream = {
-      getTracks: () => [micTrack]
-    } as unknown as MediaStream
-    const micContext = { close: vi.fn(async () => undefined) }
-    session.micContext = micContext as unknown as AudioContext
+    const microphone = createMicrophone()
+    session.adoptMicrophone(microphone)
     const mixerContext = { close: vi.fn(async () => undefined) }
     session.mixerContext = mixerContext as unknown as ExtendedAudioContext
     const mixer = { playFileSource: vi.fn(async () => undefined) }
     session.mixer = mixer as unknown as AudioStreamMixer
-    const camera = createCameraProcessor()
+    const camera = createCamera()
     const cameraTrack = createTrack()
-    session.cameraProcessors.set(cameraTrack as never, camera.cameraProcessor)
+    session.cameras.set(cameraTrack as never, camera)
     const shareVideo = createTrack()
     const shareAudio = createTrack()
     session.screenShares.set(shareVideo as never, shareAudio as never)
@@ -75,21 +58,16 @@ describe('CallSession', () => {
 
     expect(session.isClosed).toBe(true)
     expect(pending).toHaveBeenCalledOnce()
-    expect(micTrack.stop).toHaveBeenCalledOnce()
-    expect(session.micStream).toBeUndefined()
-    expect(camera.processor.processor.stopProcessing).toHaveBeenCalledOnce()
-    expect(camera.processor.track.stop).toHaveBeenCalledOnce()
-    expect(camera.backgroundTrack.stop).toHaveBeenCalledOnce()
-    expect(camera.processor.disposeBackground).toHaveBeenCalledOnce()
-    expect(session.cameraProcessors.size).toBe(0)
+    expect(microphone.stop).toHaveBeenCalledOnce()
+    expect(session.microphone).toBeUndefined()
+    expect(camera.stop).toHaveBeenCalledOnce()
+    expect(session.cameras.size).toBe(0)
     expect(session.screenShares.size).toBe(0)
     expect(cameraTrack.stop).toHaveBeenCalled()
     expect(shareVideo.stop).toHaveBeenCalled()
     expect(shareAudio.stop).toHaveBeenCalled()
     expect(disconnect).toHaveBeenCalledOnce()
     expect(mixer.playFileSource).toHaveBeenCalledWith('qall_end')
-    expect(micContext.close).toHaveBeenCalledOnce()
-
     expect(mixerContext.close).not.toHaveBeenCalled()
     await vi.runAllTimersAsync()
     expect(mixerContext.close).toHaveBeenCalledOnce()
@@ -106,31 +84,27 @@ describe('CallSession', () => {
     const session = createSession({ disconnect } as unknown as Room)
     const pending = vi.fn()
     session.hold(pending)
-    const micTrack = createTrack()
-    session.micStream = {
-      getTracks: () => [micTrack]
-    } as unknown as MediaStream
-    const camera = createCameraProcessor()
+    const microphone = createMicrophone()
+    session.adoptMicrophone(microphone)
+    const camera = createCamera()
     const cameraTrack = createTrack()
-    session.cameraProcessors.set(cameraTrack as never, camera.cameraProcessor)
+    session.cameras.set(cameraTrack as never, camera)
 
     const closing = session.close()
     expect(pending).toHaveBeenCalledOnce()
     expect(session.isClosed).toBe(true)
-    expect(micTrack.stop).toHaveBeenCalledOnce()
+    expect(microphone.stop).toHaveBeenCalledOnce()
     expect(cameraTrack.stop).toHaveBeenCalled()
-    expect(camera.processor.track.stop).toHaveBeenCalledOnce()
+    expect(camera.stop).toHaveBeenCalledOnce()
     finishDisconnect()
     await closing
   })
 
-  it('closes the audio contexts even if the end sound never finishes', async () => {
+  it('closes the audio context even if the end sound never finishes', async () => {
     const session = createSession(createRoom().room)
     session.mixer = {
       playFileSource: vi.fn(() => new Promise<void>(() => undefined))
     } as unknown as AudioStreamMixer
-    const micContext = { close: vi.fn(async () => undefined) }
-    session.micContext = micContext as unknown as AudioContext
     const mixerContext = { close: vi.fn(async () => undefined) }
     session.mixerContext = mixerContext as unknown as ExtendedAudioContext
 
@@ -138,7 +112,6 @@ describe('CallSession', () => {
     await vi.runAllTimersAsync()
     await closing
 
-    expect(micContext.close).toHaveBeenCalledOnce()
     expect(mixerContext.close).toHaveBeenCalledOnce()
   })
 
@@ -235,48 +208,41 @@ describe('CallSession', () => {
   it('forgets the resources tied to a stopped track', () => {
     const { room } = createRoom()
     const session = createSession(room)
-    const camera = createCameraProcessor()
+    const camera = createCamera()
     const video = {} as never
-    const rawMicrophone = createTrack()
-    const mic = { isMuted: false, on: () => mic } as never
-    session.cameraProcessors.set(video, camera.cameraProcessor)
+    const micTrack = {} as never
+    const microphone = createMicrophone(micTrack)
+    session.cameras.set(video, camera)
     session.screenShares.set(video, {} as never)
-    session.adoptMicrophone({
-      context: {} as never,
-      stream: { getTracks: () => [rawMicrophone] } as never,
-      track: mic,
-      source: { disconnect: () => undefined } as never,
-      input: {} as never,
-      browserSuppression: false
-    })
+    session.adoptMicrophone(microphone)
 
     session.forgetTrack(video)
-    expect(session.cameraProcessors.size).toBe(0)
-    expect(camera.processor.track.stop).toHaveBeenCalledOnce()
+    expect(session.cameras.size).toBe(0)
+    expect(camera.stop).toHaveBeenCalledOnce()
     expect(session.screenShares.size).toBe(0)
-    expect(session.micTrack).toBe(mic)
+    expect(session.microphone).toBe(microphone)
     expect(session.isMicOn).toBe(true)
 
-    session.forgetTrack(mic)
-    expect(session.micTrack).toBeUndefined()
+    session.forgetTrack(micTrack)
+    expect(session.microphone).toBeUndefined()
     expect(session.isMicOn).toBe(false)
-    expect(rawMicrophone.stop).toHaveBeenCalledOnce()
+    expect(microphone.stop).toHaveBeenCalledOnce()
   })
 
   it('stops the video it owns but no longer publishes', () => {
     const { room } = createRoom()
     const session = createSession(room)
-    const camera = createCameraProcessor()
+    const camera = createCamera()
     const cameraTrack = createTrack()
-    session.cameraProcessors.set(cameraTrack as never, camera.cameraProcessor)
+    session.cameras.set(cameraTrack as never, camera)
     const screen = createTrack()
     const screenAudio = createTrack()
     session.screenShares.set(screen as never, screenAudio as never)
 
     session.stopUnpublishedVideo('camera')
     expect(cameraTrack.stop).toHaveBeenCalledOnce()
-    expect(camera.processor.processor.stopProcessing).toHaveBeenCalledOnce()
-    expect(session.cameraProcessors.size).toBe(0)
+    expect(camera.stop).toHaveBeenCalledOnce()
+    expect(session.cameras.size).toBe(0)
     expect(screen.stop).not.toHaveBeenCalled()
 
     session.stopUnpublishedVideo('screenShare')
