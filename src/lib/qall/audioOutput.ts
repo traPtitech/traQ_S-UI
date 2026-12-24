@@ -1,4 +1,4 @@
-import { isSpeakerMissing, setAudioContextSinkId } from './audio'
+import { hasLostSpeaker, setAudioContextSinkId } from './audio'
 
 export type SpeakerProblem = 'fallback' | 'failed'
 
@@ -68,7 +68,7 @@ export class AudioOutput {
       if (!isLatest()) return
       const deviceId = this.getDeviceId()
       // 使っているスピーカーが外れても、同じIDの設定は成功するので、先に確かめる
-      const result = (await isSpeakerMissing(deviceId))
+      const result = (await hasLostSpeaker(context, deviceId))
         ? 'failed'
         : await setAudioContextSinkId(context, deviceId)
       if (!isLatest()) return

@@ -8,6 +8,9 @@ type AudioContextWithSinkId = AudioContext & {
 
 export type SinkIdResult = 'applied' | 'unsupported' | 'failed'
 
+const getSinkId = (context: AudioContext) =>
+  (context as AudioContextWithSinkId).sinkId ?? ''
+
 export const setAudioContextSinkId = async (
   context: AudioContext,
   deviceId: string
@@ -15,7 +18,7 @@ export const setAudioContextSinkId = async (
   const ctx = context as AudioContextWithSinkId
   if (typeof ctx.setSinkId !== 'function') return 'unsupported'
   if (ctx.state === 'closed') return 'unsupported'
-  if (deviceId === (ctx.sinkId ?? '')) return 'applied'
+  if (deviceId === getSinkId(ctx)) return 'applied'
   try {
     await ctx.setSinkId(deviceId)
     return 'applied'
@@ -26,9 +29,15 @@ export const setAudioContextSinkId = async (
   }
 }
 
-/** 外れたスピーカーか。許可する前などでIDが分からなければ、外れたとは言わない */
-export const isSpeakerMissing = async (deviceId: string) => {
-  if (deviceId === '') return false
+/**
+ * contextが使っているスピーカーが外れたか。許可する前などでIDが分からなければ、外れたとは言わない。
+ * 前面にないと一覧を返さないブラウザがあるので、まだ使っていなければ一覧を待たない
+ */
+export const hasLostSpeaker = async (
+  context: AudioContext,
+  deviceId: string
+) => {
+  if (deviceId === '' || deviceId !== getSinkId(context)) return false
   try {
     const devices = await navigator.mediaDevices.enumerateDevices()
     const ids = devices
