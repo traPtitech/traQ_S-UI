@@ -1,35 +1,52 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed } from 'vue'
 
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import { useQallVolume } from '/@/composables/qall/useQallVolume'
 
 import AudioTrack from './AudioTrack.vue'
 import VideoComponent from './VideoComponent.vue'
 
-const { trackInfo, audioTrackInfo } = defineProps<{
+const { trackInfo, audioTrackInfo, notMute } = defineProps<{
   trackInfo: TrackInfo
   audioTrackInfo: TrackInfo | undefined
   notMute?: boolean
 }>()
 
-const volume = ref(1)
+const { getShareVolume, setShareVolume } = useQallVolume()
+
+/** この画面で鳴らす、共有の音声 */
+const playedAudio = computed(() =>
+  notMute && trackInfo.isRemote && audioTrackInfo?.trackPublication
+    ? audioTrackInfo
+    : undefined
+)
+const audioSid = computed(() => playedAudio.value?.trackPublication?.trackSid)
+const volume = computed({
+  get: () => getShareVolume(audioSid.value ?? ''),
+  set: v => setShareVolume(audioSid.value ?? '', v)
+})
 </script>
 
 <template>
   <div :class="$style.container">
     <VideoComponent v-if="trackInfo.trackPublication" :track-info="trackInfo" />
     <AudioTrack
-      v-if="notMute && trackInfo.isRemote && audioTrackInfo?.trackPublication"
-      :track-info="audioTrackInfo"
+      v-if="playedAudio"
+      :key="audioSid"
+      :track-info="playedAudio"
       :volume="volume"
     />
     <input
-      v-model="volume"
+      v-if="playedAudio"
+      v-model.number="volume"
       type="range"
+      aria-label="共有の音量"
       min="0"
       max="2"
       step="0.01"
       :class="$style.volume"
+      @click.stop
     />
   </div>
 </template>

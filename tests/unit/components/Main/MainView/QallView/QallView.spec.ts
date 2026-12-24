@@ -30,7 +30,9 @@ describe('QallView', () => {
     setActivePinia(createPinia())
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: { enumerateDevices: async () => [] }
+      value: Object.assign(new EventTarget(), {
+        enumerateDevices: async () => []
+      })
     })
     qall.value = {
       tracksMap: ref(new Map()),

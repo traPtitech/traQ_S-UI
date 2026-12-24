@@ -1,4 +1,8 @@
-import { masterVolumeToGain, setAudioContextSinkId } from '/@/lib/qall/audio'
+import {
+  masterVolumeToGain,
+  resumeOnGesture,
+  setAudioContextSinkId
+} from '/@/lib/qall/audio'
 
 describe('masterVolumeToGain', () => {
   it('maps the displayed percentage to the gain', () => {
@@ -26,6 +30,14 @@ describe('setAudioContextSinkId', () => {
     expect(setSinkId).toHaveBeenCalledWith('speaker')
   })
 
+  it('does not touch a context that already plays on the device', async () => {
+    const setSinkId = vi.fn(() => Promise.resolve())
+    expect(await setAudioContextSinkId(contextWith(setSinkId), '')).toBe(
+      'applied'
+    )
+    expect(setSinkId).not.toHaveBeenCalled()
+  })
+
   it('reports browsers without setSinkId as unsupported', async () => {
     expect(await setAudioContextSinkId(contextWith(), 'speaker')).toBe(
       'unsupported'
@@ -39,5 +51,26 @@ describe('setAudioContextSinkId', () => {
     expect(await setAudioContextSinkId(contextWith(setSinkId), 'gone')).toBe(
       'failed'
     )
+  })
+})
+
+describe('resumeOnGesture', () => {
+  it('tries again at every gesture until the context runs', () => {
+    const context = { state: 'suspended', resume: vi.fn(async () => undefined) }
+    const stop = resumeOnGesture(context as unknown as AudioContext)
+    expect(context.resume).toHaveBeenCalledTimes(1)
+
+    document.dispatchEvent(new Event('pointerup'))
+    document.dispatchEvent(new Event('touchend'))
+    expect(context.resume).toHaveBeenCalledTimes(3)
+
+    context.state = 'running'
+    document.dispatchEvent(new Event('pointerup'))
+    expect(context.resume).toHaveBeenCalledTimes(3)
+
+    context.state = 'suspended'
+    stop()
+    document.dispatchEvent(new Event('pointerup'))
+    expect(context.resume).toHaveBeenCalledTimes(3)
   })
 })

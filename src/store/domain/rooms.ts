@@ -11,6 +11,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
+import { isSoundboardIdentity } from '/@/lib/qall/identity'
 import { wsListener } from '/@/lib/websocket'
 
 import { useChannelsStore } from '../entities/channels'
@@ -46,7 +47,10 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
 
   const rooms = computed<Rooms>(() =>
     roomStates.value
-      .filter(room => room.participants && room.participants.length > 0)
+      // 効果音だけが残っている通話は、もう誰もいない
+      .filter(room =>
+        room.participants?.some(p => !isSoundboardIdentity(p.identity ?? ''))
+      )
       .map(room => ({
         channel: channelsMap.value.get(room.roomId),
         participants:

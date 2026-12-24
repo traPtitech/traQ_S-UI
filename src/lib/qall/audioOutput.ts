@@ -1,10 +1,9 @@
-import { setAudioContextSinkId } from './audio'
+import { isSpeakerMissing, setAudioContextSinkId } from './audio'
 
 export type SpeakerProblem = 'fallback' | 'failed'
 
 type Playback = {
-  /** まだ鳴らし始めていなければ、鳴らし始める関数 */
-  play?: () => void
+  play: () => void
   attempt: number
   operation: Promise<void>
 }
@@ -22,9 +21,14 @@ export class AudioOutput {
     private readonly getDeviceId: () => string,
     /** 同じ問題は一度だけ知らせる */
     private readonly onProblem: (problem: SpeakerProblem) => void
-  ) {}
+  ) {
+    navigator.mediaDevices?.addEventListener('devicechange', this.update)
+  }
 
-  /** 出力先が決まったらplayを呼ぶ。決まる前に鳴らすと、既定のスピーカーから出る */
+  /**
+   * 出力先が決まるたびにplayを呼ぶ。決まる前に鳴らすと、既定のスピーカーから出る。
+   * スピーカーが外れるとcontextが止まるので、決め直した後にも鳴らす
+   */
   start(context: AudioContext, play: () => void) {
     this.playbacks.set(context, {
       play,
@@ -38,8 +42,8 @@ export class AudioOutput {
     this.playbacks.delete(context)
   }
 
-  /** 出力先の設定が変わったら、決め直す */
-  update() {
+  /** 出力先の設定や、つながっているスピーカーが変わったら、決め直す */
+  readonly update = () => {
     for (const context of this.playbacks.keys()) this.apply(context)
   }
 
@@ -50,6 +54,7 @@ export class AudioOutput {
   }
 
   close() {
+    navigator.mediaDevices?.removeEventListener('devicechange', this.update)
     this.playbacks.clear()
   }
 
@@ -62,7 +67,10 @@ export class AudioOutput {
     playback.operation = playback.operation.then(async () => {
       if (!isLatest()) return
       const deviceId = this.getDeviceId()
-      const result = await setAudioContextSinkId(context, deviceId)
+      // 使っているスピーカーが外れても、同じIDの設定は成功するので、先に確かめる
+      const result = (await isSpeakerMissing(deviceId))
+        ? 'failed'
+        : await setAudioContextSinkId(context, deviceId)
       if (!isLatest()) return
       if (result === 'failed' && deviceId !== '') {
         if (!this.isMicrophoneSettled) return
@@ -70,9 +78,7 @@ export class AudioOutput {
         if (!isLatest()) return
         this.report(fallback === 'applied' ? 'fallback' : 'failed')
       }
-      const { play } = playback
-      playback.play = undefined
-      play?.()
+      playback.play()
     })
   }
 

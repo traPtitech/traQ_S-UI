@@ -14,6 +14,7 @@ import UserCard from './UserCard.vue'
 
 const {
   tracksMap,
+  cardTracksMap,
   callingChannel,
   isSubView,
   selectedTrack,
@@ -28,7 +29,7 @@ const track = computed(() =>
         selectedTrack.value.trackPublication?.trackSid ?? '',
         selectedTrack.value
       ]
-    : tracksMap.value && Array.from(tracksMap.value.entries())?.[0]
+    : Array.from(cardTracksMap.value.entries())[0]
 )
 
 const restoreMainView = () => {
@@ -43,6 +44,7 @@ const restoreMainView = () => {
       v-if="
         track && typeof track[0] === 'string' && typeof track[1] === 'object'
       "
+      :key="track[0]"
       :class="$style.subContainer"
     >
       <UserCard

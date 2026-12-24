@@ -39,8 +39,8 @@ describe('UserList', () => {
     const selectedSid = ref<string>()
     qall.value = {
       tracksMap,
+      cardTracksMap: ref(new Map([['TR_v', video]])),
       screenShareTrackSidMap: ref(new Map([['TR_v', 'TR_a']])),
-      screenShareTracks: ref([['TR_v', 'TR_a']]),
       selectedSid,
       selectedTrack: computed(() =>
         tracksMap.value.get(selectedSid.value ?? '')
@@ -59,5 +59,10 @@ describe('UserList', () => {
     const [large] = back.findAllComponents({ name: 'ScreenShareComponent' })
     expect(large?.props('notMute')).toBe(true)
     expect(large?.props('audioTrackInfo')).toEqual(audio)
+
+    // 大きいカードを押すと一覧に戻る
+    await back.find('[class*="_largeCard_"]').trigger('click')
+    expect(selectedSid.value).toBeUndefined()
+    expect(back.findAll('[class*="smallCard"]')).toHaveLength(1)
   })
 })

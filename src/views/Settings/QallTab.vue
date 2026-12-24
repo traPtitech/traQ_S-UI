@@ -67,7 +67,7 @@
             入力デバイスの欄からマイクの使用を許可すると表示されます。
           </p>
           <FormSelector
-            v-else-if="!fetchFailed && audioOutputDevices.length"
+            v-else-if="!fetchFailed"
             v-model="state.audioOutputDeviceId"
             :options="audioOutputDeviceOptions"
           />
@@ -120,9 +120,19 @@
 <script lang="ts">
 import { computed, onUnmounted, reactive, ref } from 'vue'
 
+import { useEventListener } from '@vueuse/core'
+
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
+
+type Option = { key: string; value: string }
+
+/** 選んだものが今は使えなくても、選び直さずに見せる */
+const withSelected = (options: Option[], selected: string, label: string) =>
+  selected === '' || options.some(o => o.value === selected)
+    ? options
+    : [...options, { key: label, value: selected }]
 
 const useDevicesInfo = () => {
   const { ensureDeviceIds, selectAvailableAudioInput } = useRtcSettings()
@@ -161,6 +171,7 @@ const useDevicesInfo = () => {
     }
   }
 
+  useEventListener(navigator.mediaDevices, 'devicechange', fetchDeviceList)
   fetchDeviceList().then(() => {
     if (!fetchFailed.value && !needsPermission.value) {
       selectAvailableAudioInput(devices.value)
@@ -170,8 +181,9 @@ const useDevicesInfo = () => {
   const audioInputDevices = computed(() =>
     devices.value.filter(d => d.kind === 'audioinput')
   )
+  // 許可する前はIDも名前も分からない
   const audioOutputDevices = computed(() =>
-    devices.value.filter(d => d.kind === 'audiooutput')
+    devices.value.filter(d => d.kind === 'audiooutput' && d.deviceId !== '')
   )
   const videoInputDevices = computed(() =>
     devices.value.filter(d => d.kind === 'videoinput')
@@ -193,9 +205,8 @@ const useVoices = () => {
   const getVoicesAndSetDefault = () => {
     const voices = speechSynthesis.getVoices().filter(v => v.lang === 'ja-JP')
 
-    const isAlreadySet = voices.some(v => v.name === voiceName.value)
-    if (!isAlreadySet) {
-      // デフォルトをセットする
+    // 選んだ声がまだ読み込まれていないこともあるので、選んでいないときだけセットする
+    if (voiceName.value === '') {
       const defaultVoice = voices.find(v => v.default) || voices[0]
       if (defaultVoice) {
         voiceName.value = defaultVoice.name
@@ -207,10 +218,14 @@ const useVoices = () => {
 
   const voices = ref(getVoicesAndSetDefault())
   const voiceOptions = computed(() =>
-    voices.value.map(v => ({
-      key: `${v.name} (${v.lang})`,
-      value: v.name
-    }))
+    withSelected(
+      voices.value.map(v => ({
+        key: `${v.name} (${v.lang})`,
+        value: v.name
+      })),
+      voiceName.value,
+      '選択中の声（利用できません）'
+    )
   )
 
   // 設定画面を開くたびに増えないよう、閉じたら外す
@@ -251,26 +266,29 @@ const {
 
 const isAudioWorkletSupported = checkAudioWorkletSupport()
 
-const audioInputDeviceOptions = computed(() => {
-  const options = audioInputDevices.value.map(d => ({
-    key: d.label,
-    value: d.deviceId
-  }))
-  const selected = state.audioInputDeviceId
-  if (selected !== '' && options.every(o => o.value !== selected)) {
-    options.push({
-      key: '選択中のマイク（接続されていません）',
-      value: selected
-    })
-  }
-  return options
-})
+const audioInputDeviceOptions = computed(() =>
+  withSelected(
+    audioInputDevices.value.map(d => ({ key: d.label, value: d.deviceId })),
+    state.audioInputDeviceId,
+    '選択中のマイク（接続されていません）'
+  )
+)
 
 const audioOutputDeviceOptions = computed(() =>
-  audioOutputDevices.value.map(d => ({
-    key: d.label,
-    value: d.deviceId
-  }))
+  withSelected(
+    [
+      { key: '既定のスピーカー', value: '' },
+      ...audioOutputDevices.value
+        // 「既定のスピーカー」と同じものなので、前に選んでいたときだけ見せる
+        .filter(
+          d =>
+            d.deviceId !== 'default' || state.audioOutputDeviceId === 'default'
+        )
+        .map(d => ({ key: d.label, value: d.deviceId }))
+    ],
+    state.audioOutputDeviceId,
+    '選択中のスピーカー（接続されていません）'
+  )
 )
 
 const voiceOptions = useVoices()

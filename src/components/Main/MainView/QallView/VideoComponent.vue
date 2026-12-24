@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useUsersStore } from '/@/store/entities/users'
 
@@ -10,7 +12,7 @@ const { trackInfo } = defineProps<{
 
 const { usersMap } = useUsersStore()
 
-const user = usersMap.value.get(trackInfo.userId)
+const user = computed(() => usersMap.value.get(trackInfo.userId))
 </script>
 
 <template>

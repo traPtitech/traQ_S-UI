@@ -42,13 +42,8 @@ const props = withDefaults(
 )
 
 const { pathToShow, pathTooltip } = usePath(props)
-const { rooms } = useQall()
-const qallUserIds = computed(
-  () =>
-    rooms.value
-      .find(room => room.channel.id === props.channel.id)
-      ?.participants.map(participant => participant.user.id) ?? []
-)
+const { getParticipantUserIds } = useQall()
+const qallUserIds = computed(() => getParticipantUserIds(props.channel.id))
 </script>
 
 <style lang="scss" module>

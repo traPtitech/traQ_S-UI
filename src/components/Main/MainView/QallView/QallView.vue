@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { User } from '@traptitech/traq'
 
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 
+import { useEventListener } from '@vueuse/core'
 import { Track } from 'livekit-client'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
@@ -17,6 +18,7 @@ import {
 } from '/@/lib/qall/identity'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
+import { useToastStore } from '/@/store/ui/toast'
 
 import CallControlButton from './CallControlButton.vue'
 import CallControlButtonSmall from './CallControlButtonSmall.vue'
@@ -51,9 +53,11 @@ const {
 } = useQall()
 
 const { usersMap } = useUsersStore()
+const { addErrorToast } = useToastStore()
 
 const { updateVideoInputs, startCamera } = useCameraSettings()
 onMounted(updateVideoInputs)
+useEventListener(navigator.mediaDevices, 'devicechange', updateVideoInputs)
 
 // 開始中もボタンで取り消せるので、オンとして見せる
 const isMicActive = computed(() => isMicOn.value || isMicStarting.value)
@@ -92,22 +96,32 @@ const toggleScreen = async () => {
 }
 
 const handleSound = () => {
-  showSoundBoard.value = true
+  showSoundBoard.value = !showSoundBoard.value
 }
 
 const reactionButton = useTemplateRef<HTMLDivElement>('reactionButton')
-const { openStampPicker } = useStampPickerInvoker(
+const {
+  isThisOpen: isReactionPickerOpen,
+  openStampPicker,
+  closeStampPicker
+} = useStampPickerInvoker(
   async stampData => {
     try {
       await publishData({ type: 'stamp', message: stampData.id })
       qallMitt.emit('pushStamp', stampData.id)
-      openStampPicker()
-    } catch (_) {}
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[Qall] failed to send a reaction', e)
+      addErrorToast('リアクションの送信に失敗しました')
+    }
   },
   reactionButton,
   false,
   'bottom-left'
 )
+onBeforeUnmount(() => {
+  if (isReactionPickerOpen.value) closeStampPicker()
+})
 const handleReaction = () => {
   openStampPicker()
 }
@@ -181,15 +195,15 @@ const toggleDanmaku = () => {
         <div :class="$style.controlBarContainer">
           <div :class="$style.controlBar">
             <div :class="$style.smallButtonGroup">
-              <div :class="$style.soundBoardButton">
-                <CallControlButtonSmall
-                  icon="sound_detection_loud_sound"
-                  :on-click="handleSound"
-                />
-                <ClickOutside @click-outside="showSoundBoard = false">
+              <ClickOutside @click-outside="showSoundBoard = false">
+                <div>
+                  <CallControlButtonSmall
+                    icon="sound_detection_loud_sound"
+                    :on-click="handleSound"
+                  />
                   <SoundBoard v-if="showSoundBoard" />
-                </ClickOutside>
-              </div>
+                </div>
+              </ClickOutside>
               <div ref="reactionButton">
                 <CallControlButtonSmall
                   icon="add_reaction"
@@ -208,11 +222,11 @@ const toggleDanmaku = () => {
                 :inverted="isScreenShareActive"
               />
               <DetailButton @click="showShareScreenSettingDetail = true" />
-              <ScreenShareDetailSetting
-                :open="showShareScreenSettingDetail"
-                @close="showShareScreenSettingDetail = false"
-              />
             </div>
+            <ScreenShareDetailSetting
+              :open="showShareScreenSettingDetail"
+              @close="showShareScreenSettingDetail = false"
+            />
             <div :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="cameraIcon"
@@ -222,11 +236,11 @@ const toggleDanmaku = () => {
                 :inverted="isCameraActive"
               />
               <DetailButton @click="showCameraDetailSetting = true" />
-              <CameraDetailSetting
-                :open="showCameraDetailSetting"
-                @close="showCameraDetailSetting = false"
-              />
             </div>
+            <CameraDetailSetting
+              :open="showCameraDetailSetting"
+              @close="showCameraDetailSetting = false"
+            />
             <CallControlButton
               :icon="micIcon"
               :is-on="isMicActive"
@@ -242,8 +256,8 @@ const toggleDanmaku = () => {
             />
             <div :class="$style.verticalBar" />
             <div :class="$style.smallButtonGroup">
-              <div :class="$style.participantsContainer">
-                <ClickOutside @click-outside="showParticipants = false">
+              <ClickOutside @click-outside="showParticipants = false">
+                <div>
                   <div v-if="showParticipants" :class="$style.participantsList">
                     <div :class="$style.participantsContent">
                       <ParticipantList
@@ -255,13 +269,13 @@ const toggleDanmaku = () => {
                       />
                     </div>
                   </div>
-                </ClickOutside>
-                <CallControlButtonSmall
-                  icon="account-multiple"
-                  :on-click="handleGroup"
-                  mdi
-                />
-              </div>
+                  <CallControlButtonSmall
+                    icon="account-multiple"
+                    :on-click="handleGroup"
+                    mdi
+                  />
+                </div>
+              </ClickOutside>
             </div>
           </div>
         </div>
@@ -301,7 +315,9 @@ const toggleDanmaku = () => {
 }
 
 .controlBar {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
   gap: 16px;
@@ -316,28 +332,20 @@ const toggleDanmaku = () => {
 
 .buttonWithDetail {
   position: relative;
-  display: inline-block;
-}
-
-.soundBoardButton {
-  position: relative;
-}
-
-.participantsContainer {
-  position: relative;
+  flex-shrink: 0;
 }
 
 .participantsList {
   position: absolute;
   bottom: 100%;
-  right: 50%;
-  width: 450px;
+  // 幅が足りればボタンの上に、足りなければ画面の端に寄せる
+  right: max(0px, 50% - 300px);
+  width: min(450px, 100%);
   height: 300px;
   @include background-primary;
   border-radius: 8px;
   margin-bottom: 8px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-  transform: translateX(50%);
   @include color-ui-primary;
 }
 
@@ -361,6 +369,8 @@ const toggleDanmaku = () => {
 }
 
 .iconContainer {
+  // カードより手前に出す
+  z-index: 1;
   display: flex;
   gap: 4px;
   position: absolute;

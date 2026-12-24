@@ -1,3 +1,5 @@
+import { KeepAlive, defineComponent, h, nextTick, ref } from 'vue'
+
 import { mount } from '@vue/test-utils'
 
 import VideoTrack from '/@/components/Main/MainView/QallView/VideoTrack.vue'
@@ -27,5 +29,31 @@ describe('VideoTrack', () => {
     }
 
     expect(attachedElements.size).toBe(0)
+  })
+
+  it('goes on playing after coming back from another screen', async () => {
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockResolvedValue(undefined)
+    const trackInfo = {
+      trackPublication: { track: { attach: vi.fn(), detach: vi.fn() } }
+    } as unknown as TrackInfo
+    const isShown = ref(true)
+    mount(
+      defineComponent(
+        () => () =>
+          h(KeepAlive, () =>
+            isShown.value ? h(VideoTrack, { trackInfo }) : null
+          )
+      )
+    )
+    isShown.value = false
+    await nextTick()
+    play.mockClear()
+
+    // 画面から外れている間に、ブラウザが映像を止めている
+    isShown.value = true
+    await nextTick()
+    expect(play).toHaveBeenCalled()
   })
 })

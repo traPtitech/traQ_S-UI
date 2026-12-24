@@ -3,6 +3,8 @@ import { isRef } from 'vue'
 import type * as LiveKit from 'livekit-client'
 import { RoomEvent, Track, TrackEvent } from 'livekit-client'
 
+import type * as QallAudio from '/@/lib/qall/audio'
+
 type Deferred<T> = {
   promise: Promise<T>
   resolve: (value: T) => void
@@ -267,6 +269,8 @@ const fake = vi.hoisted(() => {
   class FakeAudioContext {
     static instances: FakeAudioContext[] = []
     closed = false
+    state = 'running'
+    resume = vi.fn(async () => undefined)
     constructor() {
       FakeAudioContext.instances.push(this)
     }
@@ -363,7 +367,8 @@ vi.mock('/@/lib/dom/browser', () => ({
   checkAudioWorkletSupport: () => worklet.supported
 }))
 vi.mock('/@/lib/webrtc/noiseSuppressorNodes', () => worklet)
-vi.mock('/@/lib/qall/audio', () => ({
+vi.mock('/@/lib/qall/audio', async importOriginal => ({
+  ...(await importOriginal<typeof QallAudio>()),
   setAudioContextSinkId: vi.fn(async () => 'applied')
 }))
 vi.mock('/@/lib/qall/livekitLogger', () => ({
@@ -490,7 +495,11 @@ describe('useLiveKitSDK sessions', () => {
     vi.stubGlobal('AudioContext', fake.FakeAudioContext)
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: { getUserMedia, getDisplayMedia }
+      value: Object.assign(new EventTarget(), {
+        getUserMedia,
+        getDisplayMedia,
+        enumerateDevices: async () => []
+      })
     })
   })
 
@@ -822,6 +831,25 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).toHaveBeenCalledWith(
       'カメラが使えなくなったため、カメラを止めました'
     )
+  })
+
+  it('stays in the call while the page is only asked to leave', async () => {
+    await join('a')
+
+    // ファイルのダウンロードや、離れる確認のキャンセルでは、ページに残る
+    window.dispatchEvent(new Event('beforeunload'))
+    await settle()
+    expect(room(0).isConnected).toBe(true)
+    expect(sdk.isMicOn.value).toBe(true)
+
+    const disconnected = vi.fn()
+    sdk.qallMitt.on('disconnected', disconnected)
+    window.dispatchEvent(new Event('pagehide'))
+    await settle()
+    expect(room(0).isConnected).toBe(false)
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(disconnected).toHaveBeenCalledOnce()
+    sdk.qallMitt.off('disconnected', disconnected)
   })
 
   it('leaves the call when the server disconnects it', async () => {
@@ -1910,6 +1938,95 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
+  describe('when LiveKit could not republish the screen share', () => {
+    const video = () => new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = () =>
+      new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+
+    /** 共有を始め、再接続で公開し直せずに外れたところまで進める */
+    const loseShare = async () => {
+      await join('a')
+      const tracks = [video(), audio()] as const
+      vi.mocked(createLocalScreenTracks).mockResolvedValue(tracks as never)
+      await sdk.addScreenShareTrack()
+      const { localParticipant } = room(0)
+      for (const track of tracks) {
+        await localParticipant.unpublishTrack(track, false)
+      }
+      localParticipant.attributes = {}
+      return { localParticipant, tracks }
+    }
+
+    it('publishes it again and pairs its sound', async () => {
+      const { localParticipant, tracks } = await loseShare()
+
+      room(0).emit(RoomEvent.Reconnected)
+      await settle()
+
+      const [picture, sound] = tracks
+      const published = Array.from(
+        localParticipant.trackPublications.values(),
+        p => (p as { track: unknown }).track
+      )
+      expect(published).toEqual(expect.arrayContaining([...tracks]))
+      expect(localParticipant.attributes).toEqual({
+        [picture.sid ?? '']: sound.sid
+      })
+      expect(sdk.isScreenSharing.value).toBe(true)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('stops it and tells the user when it fails again', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const { localParticipant, tracks } = await loseShare()
+      localParticipant.publishTrack.mockRejectedValueOnce(new Error('timeout'))
+
+      room(0).emit(RoomEvent.Reconnected)
+      await settle()
+
+      expect(tracks.map(t => t.stopped)).toEqual([true, true])
+      expect(sdk.isScreenSharing.value).toBe(false)
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        '再接続で映像を共有できなかったため、共有を止めました'
+      )
+    })
+  })
+
+  it('plays the sounds of joining and leaving only for others, not for my own reconnect', async () => {
+    const other = { identity: 'other_device', attributes: {} }
+    await join('a')
+    const { played } = at(fake.FakeMixer.instances, 0)
+    const connect = () => {
+      room(0).remoteParticipants.set(other.identity, other)
+      room(0).emit(RoomEvent.ParticipantConnected, other)
+    }
+    const disconnect = () => {
+      room(0).remoteParticipants.delete(other.identity)
+      room(0).emit(RoomEvent.ParticipantDisconnected, other)
+    }
+    played.length = 0
+
+    connect()
+    await settle()
+    expect(played).toEqual(['qall_joined'])
+
+    // 完全な再接続では、全員の退出が届いてから再接続中になる
+    disconnect()
+    room(0).state = 'reconnecting'
+    await settle()
+    // つながり直すと、一覧を取り直した後に全員の参加が届く
+    room(0).state = 'connected'
+    room(0).remoteParticipants.set(other.identity, other)
+    room(0).emit(RoomEvent.Reconnected)
+    connect()
+    await settle()
+    expect(played).toEqual(['qall_joined'])
+
+    disconnect()
+    await settle()
+    expect(played).toEqual(['qall_joined', 'qall_left'])
+  })
+
   it('stops a screen share LiveKit could not republish when leaving', async () => {
     await join('a')
     const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
@@ -2297,7 +2414,11 @@ describe('useLiveKitSDK with injected failures', () => {
     vi.stubGlobal('AudioContext', fake.FakeAudioContext)
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: { getUserMedia, getDisplayMedia }
+      value: Object.assign(new EventTarget(), {
+        getUserMedia,
+        getDisplayMedia,
+        enumerateDevices: async () => []
+      })
     })
   })
 
