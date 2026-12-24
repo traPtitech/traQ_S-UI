@@ -1499,25 +1499,45 @@ describe('useLiveKitSDK sessions', () => {
     expect(micContexts.filter(c => !c.closed)).toHaveLength(1)
   })
 
-  it('prepares one microphone when the permission is granted before the join finishes', async () => {
-    const responding = defer()
-    const joining = sdk.joinRoom('a')
-    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
-    const target = room(0)
-    target.localParticipant.permissions = { canPublish: false }
-    target.localParticipant.setAttributes = vi.fn(() => responding.promise)
-    await vi.waitFor(() =>
-      expect(target.localParticipant.setAttributes).toHaveBeenCalled()
-    )
+  describe('permission granted before the join finishes', () => {
+    const joinGranted = async () => {
+      const responding = defer()
+      const joining = sdk.joinRoom('a')
+      await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
+      const target = room(0)
+      target.localParticipant.permissions = { canPublish: false }
+      target.localParticipant.setAttributes = vi.fn(() => responding.promise)
+      await vi.waitFor(() =>
+        expect(target.localParticipant.setAttributes).toHaveBeenCalled()
+      )
+      setCanPublish(0, true)
+      await settle()
+      responding.resolve()
+      await expect(joining).resolves.toBe(true)
+      await settle()
+      return target.localParticipant.trackPublications
+    }
 
-    setCanPublish(0, true)
-    responding.resolve()
-    await expect(joining).resolves.toBe(true)
-    await settle()
+    it('prepares one microphone', async () => {
+      const publications = await joinGranted()
 
-    expect(getUserMedia).toHaveBeenCalledOnce()
-    expect(target.localParticipant.trackPublications.size).toBe(1)
-    expect(sdk.isMicOn.value).toBe(false)
+      expect(getUserMedia).toHaveBeenCalledOnce()
+      expect(publications.size).toBe(1)
+      expect(sdk.isMicOn.value).toBe(false)
+    })
+
+    it('does not speak on its own after the microphone could not be prepared', async () => {
+      getUserMedia.mockRejectedValueOnce(
+        new DOMException('busy', 'NotReadableError')
+      )
+      const publications = await joinGranted()
+      expect(publications.size).toBe(0)
+      expect(sdk.isMicOn.value).toBe(false)
+
+      await sdk.toggleMicTrack()
+      expect(publications.size).toBe(1)
+      expect(sdk.isMicOn.value).toBe(true)
+    })
   })
 
   it('plays no sound before the output device is decided', async () => {

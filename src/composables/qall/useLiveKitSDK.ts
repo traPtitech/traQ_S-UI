@@ -182,6 +182,7 @@ async function handleParticipantPermissionsChanged(
   const newCanPublish = participant.permissions?.canPublish ?? false
   if (newCanPublish === canPublish.value) return
   canPublish.value = newCanPublish
+  target.permissionChanged = true
   target.cancelStarts('microphone')
 
   if (!newCanPublish) {
@@ -290,8 +291,8 @@ const whileCurrent =
  */
 const startCallAudio = async (target: CallSession) => {
   try {
-    // 参加の途中で発言権限が付いたなら、権限の変更の処理がマイクを用意している
-    if (canPublish.value && !target.starting.microphone && !target.micTrack) {
+    // 参加の途中で発言権限が変わったなら、マイクは権限の変更の処理に任せる
+    if (canPublish.value && !target.permissionChanged) {
       await addMicTrack()
       if (target.isClosed) return
     }

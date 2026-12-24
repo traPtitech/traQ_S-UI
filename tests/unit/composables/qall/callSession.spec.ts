@@ -340,6 +340,7 @@ describe('CallSession', () => {
         'videoQueue',
         // 参加し終えたかの印と、マイクのつなぎ替えの設定。資源ではない
         'joined',
+        'permissionChanged',
         'micBrowserSuppression',
         // micContextの中のノード。contextを閉じれば止まる
         'micInput'
