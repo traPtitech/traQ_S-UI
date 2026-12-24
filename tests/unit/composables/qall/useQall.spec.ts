@@ -11,7 +11,8 @@ vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
 vi.mock('/@/composables/qall/useQallVolume', () => ({
   clearParticipantVolumes: vi.fn()
 }))
-vi.mock('/@/store/app/rtcSettings', () => ({ useRtcSettings: () => ({}) }))
+const settings = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
+vi.mock('/@/store/app/rtcSettings', () => ({ useRtcSettings: () => settings }))
 vi.mock('/@/store/app/tts', () => ({
   useTts: () => ({ addQueue: vi.fn() })
 }))
@@ -23,9 +24,13 @@ vi.mock('/@/store/entities/messages', () => ({
   messageMitt: { on: vi.fn() }
 }))
 vi.mock('/@/store/entities/users', () => ({ useUsersStore: () => ({}) }))
-const addErrorToast = vi.hoisted(() => vi.fn())
+const { addErrorToast, addInfoToast, addToast } = vi.hoisted(() => ({
+  addErrorToast: vi.fn(),
+  addInfoToast: vi.fn(),
+  addToast: vi.fn()
+}))
 vi.mock('/@/store/ui/toast', () => ({
-  useToastStore: () => ({ addErrorToast })
+  useToastStore: () => ({ addErrorToast, addInfoToast, addToast })
 }))
 
 describe('useQall', () => {
@@ -33,6 +38,7 @@ describe('useQall', () => {
     vi.resetModules()
     vi.clearAllMocks()
     myId.value = 'me'
+    settings.restoringPromise = Promise.resolve()
   })
 
   it('follows the enlarged track instead of holding an old one', async () => {
@@ -84,11 +90,14 @@ describe('useQall', () => {
       qallMitt: mitt()
     }
     const { useQall } = await import('/@/composables/qall/useQall')
+    const { cardTracksMap, isScreenShareAudio } = useQall()
 
-    expect([...useQall().cardTracksMap.value.keys()]).toEqual([
-      'TR_mic',
-      'TR_share'
-    ])
+    expect([...cardTracksMap.value.keys()]).toEqual(['TR_mic', 'TR_share'])
+    expect(
+      [...tracksMap.value]
+        .filter(([sid, track]) => isScreenShareAudio(sid, track as TrackInfo))
+        .map(([sid]) => sid)
+    ).toEqual(['TR_shareAudio', 'TR_oldShareAudio'])
   })
 
   it('can join again while the last call is still ending', async () => {
@@ -124,5 +133,60 @@ describe('useQall', () => {
     myId.value = 'me'
     await joinQall('a')
     expect(joinRoom).toHaveBeenCalledTimes(1)
+  })
+
+  describe('while the settings are not restored', () => {
+    const setUp = async () => {
+      const joinRoom = vi.fn(async () => true)
+      sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
+      const { useQall } = await import('/@/composables/qall/useQall')
+      return { joinRoom, ...useQall() }
+    }
+
+    it('joins only after they are restored', async () => {
+      let restore: () => void = () => undefined
+      settings.restoringPromise = new Promise(resolve => {
+        restore = resolve
+      })
+      const { joinQall, joinRoom, callingChannel } = await setUp()
+      const joining = joinQall('a')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(joinRoom).not.toHaveBeenCalled()
+
+      restore()
+      await joining
+      expect(callingChannel.value).toBe('a')
+      expect(addToast).not.toHaveBeenCalled()
+    })
+
+    it('tells the user when another tab keeps them from being restored', async () => {
+      vi.useFakeTimers()
+      onTestFinished(() => void vi.useRealTimers())
+      settings.restoringPromise = new Promise(() => undefined)
+      const { joinQall, joinRoom, callingChannel } = await setUp()
+      const joining = joinQall('a')
+      await vi.runAllTimersAsync()
+      await joining
+
+      expect(joinRoom).not.toHaveBeenCalled()
+      expect(callingChannel.value).toBe('')
+      expect(addToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ type: 'error' })
+      )
+
+      settings.restoringPromise = Promise.resolve()
+      await joinQall('a')
+      expect(callingChannel.value).toBe('a')
+    })
+
+    it('joins with the initial settings when they cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+      settings.restoringPromise = Promise.reject(new Error('broken'))
+      const { joinQall, callingChannel } = await setUp()
+      await joinQall('a')
+
+      expect(callingChannel.value).toBe('a')
+      expect(addInfoToast).toHaveBeenCalledOnce()
+    })
   })
 })

@@ -40,7 +40,7 @@ const {
   qallMitt
 } = useLiveKitSDK()
 const { myId } = useMeStore()
-const { addErrorToast } = useToastStore()
+const { addErrorToast, addInfoToast, addToast } = useToastStore()
 const { usersMap } = useUsersStore()
 const { addQueue } = useTts()
 
@@ -108,6 +108,40 @@ qallMitt.on('disconnected', () => {
   addErrorToast('通話から切断されました')
 })
 
+/** 前の版のtraQをほかのタブで開いていると、閉じるまで設定を読めない */
+const SETTINGS_WAIT_MS = 3000
+
+/** 読む前に参加すると、選んだ機器や音量を使わずに音が出る。参加してよいか */
+const waitForSettings = async () => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const result = await Promise.race([
+    rtcSettings.restoringPromise
+      .then(() => 'restored' as const)
+      .catch(e => {
+        // eslint-disable-next-line no-console
+        console.error('[Qall] failed to restore the settings', e)
+        return 'failed' as const
+      }),
+    new Promise<'timeout'>(resolve => {
+      timer = setTimeout(() => resolve('timeout'), SETTINGS_WAIT_MS)
+    })
+  ])
+  clearTimeout(timer)
+  if (result === 'timeout') {
+    addToast({
+      type: 'error',
+      text: 'Qallの設定を読み込めないため、参加できませんでした。traQを開いているほかのタブを閉じて、もう一度お試しください',
+      timeout: 10000
+    })
+    return false
+  }
+  // 壊れて読めない設定を待っても読めないので、初期設定で参加する
+  if (result === 'failed') {
+    addInfoToast('Qallの設定を読み込めなかったため、初期設定で参加します')
+  }
+  return true
+}
+
 export const useQall = () => {
   const { rooms } = useRoomsStore()
 
@@ -131,6 +165,7 @@ export const useQall = () => {
 
     isJoining = true
     try {
+      if (!(await waitForSettings())) return
       if (await joinRoom(channelName, isWebinar)) {
         callingChannel.value = channelName
       }
