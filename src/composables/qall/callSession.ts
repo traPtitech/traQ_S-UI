@@ -1,19 +1,13 @@
 import { reactive, shallowReactive } from 'vue'
 
-import type { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
-import type { LocalAudioTrack, LocalTrack, Room } from 'livekit-client'
-import { TrackEvent } from 'livekit-client'
+import type { LocalTrack, Room } from 'livekit-client'
 
 import type { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 
-export type CameraProcessor = {
-  processor: VirtualBackgroundProcessor
-  track: MediaStreamVideoTrack
-  backgroundImageSrc?: MediaStream
-  disposeBackground?: () => void
-}
+import type { Camera } from './camera'
+import type { Microphone } from './microphone'
 
 export type VideoKind = 'camera' | 'screenShare'
 export type StartKind = VideoKind | 'microphone'
@@ -34,17 +28,8 @@ export class CallSession {
   readonly audioOutput: AudioOutput
   mixer?: AudioStreamMixer
   mixerContext?: ExtendedAudioContext
-  micContext?: AudioContext
-  micStream?: MediaStream
-  /** マイクを差し替えるときに、新しいマイクをつなぐ先 */
-  micSource?: MediaStreamAudioSourceNode
-  micInput?: AudioNode
-  micBrowserSuppression = false
   /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
-  private readonly mic = shallowReactive<{
-    track?: LocalAudioTrack
-    isMuted: boolean
-  }>({ isMuted: false })
+  private readonly mic = shallowReactive<{ current?: Microphone }>({})
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
   joined = false
   /** 通話中に発言権限が変わったか。変わった後のマイクは、ミュートで始めるか本人がボタンで始める */
@@ -53,9 +38,7 @@ export class CallSession {
    * 公開できたカメラと画面共有。再接続でSIDが変わっても引けるよう、トラックそのものをキーにする。
    * 公開し直せなかったものも止めるまで持ち、表示と停止はここも見る
    */
-  readonly cameraProcessors = shallowReactive(
-    new Map<LocalTrack, CameraProcessor>()
-  )
+  readonly cameras = shallowReactive(new Map<LocalTrack, Camera>())
   /** 画面共有の映像トラックから、同じ共有の音声トラックを引く */
   readonly screenShares = shallowReactive(
     new Map<LocalTrack, LocalTrack | undefined>()
@@ -89,24 +72,13 @@ export class CallSession {
     return this.closed
   }
 
-  get micTrack() {
-    return this.mic.track
+  get microphone() {
+    return this.mic.current
   }
 
   /** マイクの音を送っているか */
   get isMicOn() {
-    return !!this.mic.track && !this.mic.isMuted
-  }
-
-  private setMicTrack(track: LocalAudioTrack | undefined) {
-    this.mic.track = track
-    if (!track) return
-    // LiveKitがミュートすることもあるので、操作の結果ではなくトラックに合わせる
-    const update = () => {
-      if (this.mic.track === track) this.mic.isMuted = track.isMuted
-    }
-    track.on(TrackEvent.Muted, update).on(TrackEvent.Unmuted, update)
-    update()
+    return !!this.microphone && !this.microphone.isMuted
   }
 
   /**
@@ -172,14 +144,10 @@ export class CallSession {
     pending.forEach(stop => stop())
   }
 
-  stopCameraProcessor(track: LocalTrack) {
-    const cameraProcessor = this.cameraProcessors.get(track)
-    if (!cameraProcessor) return
-    this.cameraProcessors.delete(track)
-    cameraProcessor.processor.stopProcessing()
-    cameraProcessor.track.stop()
-    cameraProcessor.backgroundImageSrc?.getTracks().forEach(t => t.stop())
-    cameraProcessor.disposeBackground?.()
+  private stopCamera(track: LocalTrack) {
+    const camera = this.cameras.get(track)
+    this.cameras.delete(track)
+    camera?.stop()
   }
 
   /**
@@ -190,7 +158,7 @@ export class CallSession {
     this.screenShares.delete(track)
     track.stop()
     audio?.stop()
-    this.stopCameraProcessor(track)
+    this.stopCamera(track)
     return audio ? [track, audio] : [track]
   }
 
@@ -199,51 +167,16 @@ export class CallSession {
    */
   forgetTrack(track: LocalTrack) {
     this.screenShares.delete(track)
-    this.stopCameraProcessor(track)
-    if (this.micTrack === track) {
-      this.setMicTrack(undefined)
-      this.stopMicrophone()
-    }
+    this.stopCamera(track)
+    if (this.microphone?.track === track) this.stopMicrophone()
   }
 
   /**
-   * 公開できたマイクの資源を引き取る。前のものがあれば止める
+   * 公開できたマイクを引き取る。前のものがあれば止める
    */
-  adoptMicrophone(microphone: {
-    context: AudioContext
-    stream: MediaStream
-    track: LocalAudioTrack
-    source: MediaStreamAudioSourceNode
-    input: AudioNode
-    browserSuppression: boolean
-  }) {
-    const previousContext = this.micContext
-    const previousTrack = this.micTrack
+  adoptMicrophone(microphone: Microphone) {
     this.stopMicrophone()
-    if (previousTrack && previousTrack !== microphone.track) {
-      previousTrack.stop()
-    }
-    if (previousContext && previousContext !== microphone.context) {
-      previousContext.close().catch(noop)
-    }
-    this.micContext = microphone.context
-    this.micStream = microphone.stream
-    this.setMicTrack(microphone.track)
-    this.micSource = microphone.source
-    this.micInput = microphone.input
-    this.micBrowserSuppression = microphone.browserSuppression
-  }
-
-  /**
-   * 外れたマイクの代わりにつないだマイクを引き取り、前のマイクを止める
-   */
-  replaceMicrophoneSource(
-    stream: MediaStream,
-    source: MediaStreamAudioSourceNode
-  ) {
-    this.stopMicrophone()
-    this.micStream = stream
-    this.micSource = source
+    this.mic.current = microphone
   }
 
   /**
@@ -251,46 +184,21 @@ export class CallSession {
    */
   stopUnpublishedVideo(kind: VideoKind): LocalTrack[] {
     const tracks =
-      kind === 'camera'
-        ? this.cameraProcessors.keys()
-        : this.screenShares.keys()
+      kind === 'camera' ? this.cameras.keys() : this.screenShares.keys()
     return Array.from(tracks).flatMap(track => this.stopVideoTrack(track))
   }
 
+  /** マイクを手元で止めて手放す。公開の取り下げは呼び出し側で行う */
   stopMicrophone() {
-    this.micStream?.getTracks().forEach(track => track.stop())
-    this.micStream = undefined
-    this.micSource?.disconnect()
-    this.micSource = undefined
-  }
-
-  /**
-   * 発言権限がなくなったとき、通話を続けたままマイクを手放す
-   */
-  async releaseMicrophone() {
-    const track = this.micTrack
-    const context = this.micContext
-    this.setMicTrack(undefined)
-    this.micContext = undefined
-    this.micInput = undefined
-    this.stopMicrophone()
-    // contextを閉じて終わったトラックをLiveKitが取り直さないよう、先にトラックを止める
-    track?.stop()
-    // 取り下げが返ってこなくても、contextは閉じる
-    const closing = context?.close().catch(noop)
-    if (track) {
-      await this.room.localParticipant.unpublishTrack(track, true).catch(noop)
-    }
-    await closing
+    const { microphone } = this
+    this.mic.current = undefined
+    microphone?.stop()
   }
 
   releaseLocalMedia() {
     this.stopMicrophone()
     this.stopUnpublishedVideo('camera')
     this.stopUnpublishedVideo('screenShare')
-    // 再接続で公開し直せなかったマイクは、切断では止まらない
-    this.micTrack?.stop()
-    this.setMicTrack(undefined)
   }
 
   async close({ silent = false }: { silent?: boolean } = {}) {
@@ -316,7 +224,6 @@ export class CallSession {
       ])
       clearTimeout(timer)
     }
-    await this.micContext?.close().catch(noop)
     const mixerContext = this.mixerContext
     if (mixerContext) {
       setTimeout(() => {

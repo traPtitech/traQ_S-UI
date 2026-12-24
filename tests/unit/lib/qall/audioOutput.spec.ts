@@ -125,6 +125,51 @@ describe('AudioOutput', () => {
     expect(onProblem).toHaveBeenCalledExactlyOnceWith('fallback')
   })
 
+  it('goes on from the current speaker and tells the user when the default one cannot be used', async () => {
+    usable.add('headset')
+    const { output, start } = setUp('headset')
+    output.settleMicrophone()
+    const { playedOn, sink } = start()
+    await settle()
+
+    usable.delete('')
+    chosen = ''
+    output.update()
+    await settle()
+
+    expect(onProblem).toHaveBeenCalledExactlyOnceWith('failed')
+    expect(sink()).toBe('headset')
+    expect(playedOn).toEqual(['headset'])
+  })
+
+  it('does not start a sound while no speaker can be used, and starts it when one can', async () => {
+    usable.clear()
+    const { output, start } = setUp('headset')
+    output.settleMicrophone()
+    const { playedOn } = start()
+    await settle()
+    expect(playedOn).toEqual([])
+    expect(onProblem).toHaveBeenCalledExactlyOnceWith('failed')
+
+    connect('headset')
+    await settle()
+    expect(playedOn).toEqual(['headset'])
+  })
+
+  it('tells the same problem again after another speaker is chosen', async () => {
+    const { output, start } = setUp('')
+    output.settleMicrophone()
+    start()
+    for (const deviceId of ['headset', 'monitor']) {
+      chosen = deviceId
+      output.update()
+      output.update()
+      await settle()
+    }
+
+    expect(onProblem.mock.calls).toEqual([['fallback'], ['fallback']])
+  })
+
   it('returns to the chosen speaker when the microphone is allowed later', async () => {
     const { output, start } = setUp('headset')
     output.settleMicrophone()

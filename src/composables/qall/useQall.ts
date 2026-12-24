@@ -3,7 +3,10 @@ import { computed, ref } from 'vue'
 import { isAxiosError } from 'axios'
 import { type LocalAudioTrack, Track } from 'livekit-client'
 
-import { useLiveKitSDK } from '/@/composables/qall/useLiveKitSDK'
+import {
+  type TrackInfo,
+  useLiveKitSDK
+} from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import apis from '/@/lib/apis'
 import { isSoundboardIdentity } from '/@/lib/qall/identity'
@@ -36,7 +39,6 @@ const {
   toggleMicTrack,
   tracksMap,
   screenShareTrackSidMap,
-  screenShareTracks,
   speakerIdentities,
   isMicOn,
   canPublish,
@@ -44,7 +46,7 @@ const {
   qallMitt
 } = useLiveKitSDK()
 const { myId } = useMeStore()
-const { addErrorToast } = useToastStore()
+const { addErrorToast, addInfoToast, addToast } = useToastStore()
 const { usersMap } = useUsersStore()
 const { addQueue } = useTts()
 
@@ -76,18 +78,22 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
+/** 画面共有の音声か。古いクライアントの共有は、対応が届くまでほかの音声と区別できない */
+const isScreenShareAudio = (sid: string, track: TrackInfo) =>
+  track.trackPublication?.source === Track.Source.ScreenShareAudio ||
+  [...screenShareTrackSidMap.value.values()].includes(sid)
+
 /** 人のカードとして並べるトラック。効果音と、共有の映像と一緒に出す共有の音声は並べない */
-const cardTracksMap = computed(() => {
-  const shareAudioSids = new Set(screenShareTrackSidMap.value.values())
-  return new Map(
-    [...tracksMap.value].filter(
-      ([sid, track]) =>
-        !isSoundboardIdentity(track.identity) &&
-        track.trackPublication?.source !== Track.Source.ScreenShareAudio &&
-        !shareAudioSids.has(sid)
+const cardTracksMap = computed(
+  () =>
+    new Map(
+      [...tracksMap.value].filter(
+        ([sid, track]) =>
+          !isSoundboardIdentity(track.identity) &&
+          !isScreenShareAudio(sid, track)
+      )
     )
-  )
-})
+)
 
 /** 大きく表示しているトラック。映像や音声はtracksMapから引き、なくなったら一覧に戻る */
 const selectedSid = ref<string>()
@@ -146,6 +152,40 @@ qallMitt.on('disconnected', () => {
   addErrorToast('通話から切断されました')
 })
 
+/** 前の版のtraQをほかのタブで開いていると、閉じるまで設定を読めない */
+const SETTINGS_WAIT_MS = 3000
+
+/** 読む前に参加すると、選んだ機器や音量を使わずに音が出る。参加してよいか */
+const waitForSettings = async () => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const result = await Promise.race([
+    rtcSettings.restoringPromise
+      .then(() => 'restored' as const)
+      .catch(e => {
+        // eslint-disable-next-line no-console
+        console.error('[Qall] failed to restore the settings', e)
+        return 'failed' as const
+      }),
+    new Promise<'timeout'>(resolve => {
+      timer = setTimeout(() => resolve('timeout'), SETTINGS_WAIT_MS)
+    })
+  ])
+  clearTimeout(timer)
+  if (result === 'timeout') {
+    addToast({
+      type: 'error',
+      text: 'Qallの設定を読み込めないため、参加できませんでした。traQを開いているほかのタブを閉じて、もう一度お試しください',
+      timeout: 10000
+    })
+    return false
+  }
+  // 壊れて読めない設定を待っても読めないので、初期設定で参加する
+  if (result === 'failed') {
+    addInfoToast('Qallの設定を読み込めなかったため、初期設定で参加します')
+  }
+  return true
+}
+
 export const useQall = () => {
   const { rooms } = useRoomsStore()
 
@@ -169,6 +209,7 @@ export const useQall = () => {
 
     isJoining = true
     try {
+      if (!(await waitForSettings())) return
       if (await joinRoom(channelName, asWebinar)) {
         callingChannel.value = channelName
       }
@@ -202,8 +243,8 @@ export const useQall = () => {
     toggleMicMute: toggleMicTrack,
     tracksMap,
     cardTracksMap,
+    isScreenShareAudio,
     screenShareTrackSidMap,
-    screenShareTracks,
     qallMitt,
     getQallingState,
     isMicOn,

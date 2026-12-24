@@ -83,13 +83,16 @@ onMounted(() => {
 <style lang="scss" module>
 .soundBoard {
   position: absolute;
-  margin: 0.5rem;
+  // 操作ボタンより上に収め、右上のボタンより手前に出す
+  grid-row: 1 / 2;
+  z-index: 1;
+  bottom: -0.5rem;
+  margin: 0 0.5rem;
   padding: 0.5rem;
-  bottom: 100%;
   // 幅が足りればボタンの上に、足りなければ画面の端に寄せる
   left: max(0px, 50% - 300px);
   max-width: calc(100% - 1rem);
-  height: min(32rem, 50vh);
+  height: min(32rem, 50vh, 100%);
   overflow: auto;
   border-radius: 0.5rem;
   @include background-primary;

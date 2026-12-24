@@ -7,9 +7,16 @@
             <h3 :class="$style.heading">メッセージの読み上げ</h3>
             <p>Qallしているチャンネルに投稿されたメッセージを読み上げます。</p>
           </section>
-          <AToggle v-model="state.isTtsEnabled" :class="$style.toggle" />
+          <AToggle
+            v-if="isTtsSupported"
+            v-model="state.isTtsEnabled"
+            :class="$style.toggle"
+          />
         </div>
-        <div v-if="state.isTtsEnabled" :class="$style.contents">
+        <p v-if="!isTtsSupported">
+          利用している端末は読み上げに対応していません。
+        </p>
+        <div v-else-if="state.isTtsEnabled" :class="$style.contents">
           <FormSelector
             v-if="voiceOptions.length > 0"
             v-model="state.voiceName"
@@ -123,6 +130,7 @@ import { computed, onUnmounted, reactive, ref } from 'vue'
 import { useEventListener } from '@vueuse/core'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
+import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
@@ -202,8 +210,10 @@ const useDevicesInfo = () => {
 
 const useVoices = () => {
   const { voiceName } = useRtcSettings()
+  const speechSynthesis = getSpeechSynthesis()
   const getVoicesAndSetDefault = () => {
-    const voices = speechSynthesis.getVoices().filter(v => v.lang === 'ja-JP')
+    const voices =
+      speechSynthesis?.getVoices().filter(v => v.lang === 'ja-JP') ?? []
 
     // 選んだ声がまだ読み込まれていないこともあるので、選んでいないときだけセットする
     if (voiceName.value === '') {
@@ -232,12 +242,12 @@ const useVoices = () => {
   const updateVoices = () => {
     voices.value = getVoicesAndSetDefault()
   }
-  speechSynthesis.addEventListener?.('voiceschanged', updateVoices)
+  speechSynthesis?.addEventListener?.('voiceschanged', updateVoices)
   onUnmounted(() => {
-    speechSynthesis.removeEventListener?.('voiceschanged', updateVoices)
+    speechSynthesis?.removeEventListener?.('voiceschanged', updateVoices)
   })
 
-  return voiceOptions
+  return { isTtsSupported: speechSynthesis !== undefined, voiceOptions }
 }
 </script>
 
@@ -291,7 +301,7 @@ const audioOutputDeviceOptions = computed(() =>
   )
 )
 
-const voiceOptions = useVoices()
+const { isTtsSupported, voiceOptions } = useVoices()
 
 const isOutputDeviceSelectable =
   typeof AudioContext !== 'undefined' &&

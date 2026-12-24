@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { Track } from 'livekit-client'
-
 import { useQall } from '/@/composables/qall/useQall'
 
 import VoiceComponent from './VoiceComponent.vue'
 
-const { tracksMap, screenShareTracks } = useQall()
+const { tracksMap, isScreenShareAudio } = useQall()
 </script>
 <template>
   <template v-for="[sid, track] in Array.from(tracksMap.entries())" :key="sid">
@@ -13,9 +11,8 @@ const { tracksMap, screenShareTracks } = useQall()
     <VoiceComponent
       v-if="
         track.trackPublication?.kind === 'audio' &&
-        track.trackPublication.source !== Track.Source.ScreenShareAudio &&
         track.isRemote &&
-        !screenShareTracks?.some?.(([_, valueSid]) => valueSid === sid)
+        !isScreenShareAudio(sid, track)
       "
       :track-info="track"
     />
