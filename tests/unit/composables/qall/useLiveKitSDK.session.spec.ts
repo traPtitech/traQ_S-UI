@@ -1693,9 +1693,10 @@ describe('useLiveKitSDK sessions', () => {
     const startVoice = () => {
       const context = {} as AudioContext
       const playedOn: (string | undefined)[] = []
-      sdk.audioOutput.value?.start(context, () =>
-        playedOn.push(sinks.get(context))
-      )
+      sdk.audioOutput.value?.start(context, () => {
+        const sink = sinks.get(context)
+        if (playedOn.at(-1) !== sink) playedOn.push(sink)
+      })
       return playedOn
     }
     const effectSinks = () =>

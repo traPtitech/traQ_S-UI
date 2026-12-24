@@ -689,7 +689,10 @@ const republishVideo = async (target: CallSession, video: LocalTrack) => {
       })
       return
     }
-    if (!isStillUsed()) await withdrawTrack(localParticipant, track)
+    if (!isStillUsed()) {
+      track.stop()
+      await withdrawTrack(localParticipant, track)
+    }
   }
 }
 
