@@ -16,7 +16,8 @@ const userIconFileId = computed(() => user.value?.iconFileId ?? '')
 const iconImage = computed(() => buildUserIconPath(userIconFileId.value))
 const isSpeaking = computed(() => {
   return (
-    user.value && speakerIdentities.value.some(s => s.name === trackInfo.userId)
+    user.value &&
+    speakerIdentities.value.some(s => s.identity === trackInfo.identity)
   )
 })
 </script>

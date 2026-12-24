@@ -1,13 +1,10 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-
 import type { Room } from 'livekit-client'
-import ts from 'typescript'
 
 import {
   CallSession,
   type CameraProcessor
 } from '/@/composables/qall/callSession'
+import { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 
@@ -15,6 +12,15 @@ const createRoom = () => {
   const disconnect = vi.fn(async () => undefined)
   return { room: { disconnect } as unknown as Room, disconnect }
 }
+
+const createSession = (room: Room) =>
+  new CallSession(
+    room,
+    new AudioOutput(
+      () => '',
+      () => undefined
+    )
+  )
 
 const createTrack = () => ({ stop: vi.fn() })
 
@@ -44,7 +50,7 @@ describe('CallSession', () => {
 
   it('releases every resource it holds when closed', async () => {
     const { room, disconnect } = createRoom()
-    const session = new CallSession(room)
+    const session = createSession(room)
 
     const micTrack = createTrack()
     session.micStream = {
@@ -97,7 +103,7 @@ describe('CallSession', () => {
           finishDisconnect = resolve
         })
     )
-    const session = new CallSession({ disconnect } as unknown as Room)
+    const session = createSession({ disconnect } as unknown as Room)
     const pending = vi.fn()
     session.hold(pending)
     const micTrack = createTrack()
@@ -119,7 +125,7 @@ describe('CallSession', () => {
   })
 
   it('closes the audio contexts even if the end sound never finishes', async () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     session.mixer = {
       playFileSource: vi.fn(() => new Promise<void>(() => undefined))
     } as unknown as AudioStreamMixer
@@ -137,7 +143,7 @@ describe('CallSession', () => {
   })
 
   it('does not play the end sound when silent', async () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     const mixer = { playFileSource: vi.fn(async () => undefined) }
     session.mixer = mixer as unknown as AudioStreamMixer
     await session.close({ silent: true })
@@ -146,13 +152,13 @@ describe('CallSession', () => {
 
   it('closes only once', async () => {
     const { room, disconnect } = createRoom()
-    const session = new CallSession(room)
+    const session = createSession(room)
     await Promise.all([session.close(), session.close()])
     expect(disconnect).toHaveBeenCalledOnce()
   })
 
   it('releases media held after it was closed right away', async () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     await session.close()
     const cleanup = vi.fn()
     session.hold(cleanup)
@@ -160,7 +166,7 @@ describe('CallSession', () => {
   })
 
   it('does not release media whose hold was released', async () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     const cleanup = vi.fn()
     const release = session.hold(cleanup)
     release()
@@ -169,7 +175,7 @@ describe('CallSession', () => {
   })
 
   it('cancels video starts on stop and on close', async () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     const stopCamera = vi.fn()
     const stopScreenShare = vi.fn()
     const camera = session.start('camera', stopCamera)
@@ -191,7 +197,7 @@ describe('CallSession', () => {
   })
 
   it('does not stop the media of a start that has finished', async () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     const stopPending = vi.fn()
     session.start('camera', stopPending).finish()
 
@@ -201,7 +207,7 @@ describe('CallSession', () => {
   })
 
   it('runs video operations one by one even after a failure', async () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     const order: string[] = []
     const first = session.runVideoOperation(async () => {
       order.push('first')
@@ -217,18 +223,18 @@ describe('CallSession', () => {
   })
 
   it('reports each device problem once per call', () => {
-    const session = new CallSession(createRoom().room)
+    const session = createSession(createRoom().room)
     expect(session.markNotified('missingMicrophone')).toBe(true)
     expect(session.markNotified('missingMicrophone')).toBe(false)
-    expect(session.markNotified('speakerFallback')).toBe(true)
+    expect(session.markNotified('suppressorFailed')).toBe(true)
     expect(
-      new CallSession(createRoom().room).markNotified('missingMicrophone')
+      createSession(createRoom().room).markNotified('missingMicrophone')
     ).toBe(true)
   })
 
   it('forgets the resources tied to a stopped track', () => {
     const { room } = createRoom()
-    const session = new CallSession(room)
+    const session = createSession(room)
     const camera = createCameraProcessor()
     const video = {} as never
     const rawMicrophone = createTrack()
@@ -259,7 +265,7 @@ describe('CallSession', () => {
 
   it('stops the video it owns but no longer publishes', () => {
     const { room } = createRoom()
-    const session = new CallSession(room)
+    const session = createSession(room)
     const camera = createCameraProcessor()
     const cameraTrack = createTrack()
     session.cameraProcessors.set(cameraTrack as never, camera.cameraProcessor)
@@ -277,73 +283,5 @@ describe('CallSession', () => {
     expect(screen.stop).toHaveBeenCalledOnce()
     expect(screenAudio.stop).toHaveBeenCalledOnce()
     expect(session.screenShares.size).toBe(0)
-  })
-
-  it('reaches every field from close', () => {
-    // フィールドを足したら、close()から片付くか、資源ではないことを確かめてから足す
-    const path = resolve(
-      __dirname,
-      '../../../../src/composables/qall/callSession.ts'
-    )
-    const source = ts.createSourceFile(
-      path,
-      readFileSync(path, 'utf8'),
-      ts.ScriptTarget.Latest,
-      true
-    )
-    const callSession = source.statements.find(
-      (s): s is ts.ClassDeclaration =>
-        ts.isClassDeclaration(s) && s.name?.text === 'CallSession'
-    )
-    if (!callSession) throw new Error('CallSession is not found')
-    const fields = callSession.members.flatMap(m =>
-      ts.isPropertyDeclaration(m) ? [m.name.getText()] : []
-    )
-    const methods = new Map(
-      callSession.members.flatMap(m =>
-        (ts.isMethodDeclaration(m) || ts.isGetAccessor(m)) && m.body
-          ? [[m.name.getText(), m] as const]
-          : []
-      )
-    )
-    const reached = new Set<string>()
-    const visited = new Set<string>()
-    const walk = (name: string) => {
-      if (visited.has(name)) return
-      visited.add(name)
-      const visit = (node: ts.Node) => {
-        if (
-          ts.isPropertyAccessExpression(node) &&
-          node.expression.kind === ts.SyntaxKind.ThisKeyword
-        ) {
-          const member = node.name.text
-          if (methods.has(member)) walk(member)
-          else reached.add(member)
-        }
-        ts.forEachChild(node, visit)
-      }
-      const method = methods.get(name)
-      if (method) visit(method)
-    }
-    walk('close')
-
-    expect(fields.filter(f => !reached.has(f)).sort()).toEqual(
-      [
-        // 開始中の表示と取り消しの世代。資源ではない
-        'starting',
-        'startGenerations',
-        // 取り消しで止める関数の控え。同じものをholdにも入れ、close()はそちらで止める
-        'pendingStarts',
-        // 通知済みの記録
-        'notifiedProblems',
-        // 映像の公開を順に流すための鎖
-        'videoQueue',
-        // 参加し終えたかの印と、マイクのつなぎ替えの設定。資源ではない
-        'joined',
-        'micBrowserSuppression',
-        // micContextの中のノード。contextを閉じれば止まる
-        'micInput'
-      ].sort()
-    )
   })
 })

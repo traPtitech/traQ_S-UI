@@ -15,16 +15,19 @@ watchEffect(() => {
   }
 })
 
+// 外れるころにはトラックも要素も参照できないので、つないだときのものを外す
+let detach = (): void => undefined
+
 onMounted(() => {
-  if (videoElement.value) {
-    trackInfo.trackPublication?.track?.attach(videoElement.value)
-  }
+  const track = trackInfo.trackPublication?.track
+  const element = videoElement.value
+  if (!track || !element) return
+  track.attach(element)
+  detach = () => track.detach(element)
 })
 
 onUnmounted(() => {
-  if (videoElement.value) {
-    trackInfo.trackPublication?.track?.detach(videoElement.value)
-  }
+  detach()
 })
 </script>
 

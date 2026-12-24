@@ -16,7 +16,7 @@ export const useLiveKitSDK = () => ({
   removeVideoTrack: unexpectedAudio,
   stopCamera: unexpectedAudio,
   stopScreenShare: unexpectedAudio,
-  applyAudioOutputDevice: unexpectedAudio,
+  audioOutput: ref(undefined),
   setLocalTrackMute: unexpectedAudio,
   publishData: unexpectedAudio,
   toggleMicTrack: unexpectedAudio,

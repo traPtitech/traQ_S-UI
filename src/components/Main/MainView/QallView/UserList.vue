@@ -65,8 +65,7 @@ watchEffect(() => {
 })
 
 onUnmounted(() => {
-  if (!largeCardParent.value) return
-  resizeObserver.unobserve(largeCardParent.value)
+  resizeObserver.disconnect()
 })
 </script>
 

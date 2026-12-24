@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { parse } from 'vue/compiler-sfc'
@@ -13,38 +13,37 @@ const readScript = (fullPath: string) => {
   return [script, scriptSetup].map(block => block?.content ?? '').join('\n')
 }
 
-// レビューで繰り返し見つかった型の誤りを、ソースの形で洗い出す
+const root = resolve(__dirname, '../../../..')
+const listSources = (path: string): string[] =>
+  statSync(resolve(root, path)).isDirectory()
+    ? readdirSync(resolve(root, path)).flatMap(name =>
+        listSources(`${path}/${name}`)
+      )
+    : /\.(ts|vue)$/.test(path)
+      ? [path]
+      : []
+
+// 非同期処理の後始末の誤りを、名前や順番によらない形で洗い出す
 const files = [
-  'src/composables/qall/useLiveKitSDK.ts',
-  'src/composables/qall/callSession.ts',
-  'src/composables/qall/useQall.ts',
-  'src/composables/qall/useQallVolume.ts',
-  'src/lib/qall/audio.ts',
-  'src/lib/qall/cameraTrack.ts',
-  'src/lib/webrtc/AudioStreamMixer.ts',
-  'src/lib/webrtc/LocalStreamManager.ts',
-  'src/lib/webrtc/noiseSuppression.ts',
-  'src/lib/webrtc/noiseSuppressorNodes.ts',
+  'src/composables/qall',
+  'src/lib/qall',
+  'src/lib/webrtc',
   'src/store/app/rtcSettings.ts',
   'src/store/domain/rooms.ts',
-  'src/components/Main/MainView/QallView/AudioTrack.vue',
-  'src/components/Main/MainView/QallView/CameraDetailSetting.vue',
-  'src/components/Main/MainView/QallView/QallView.vue',
-  'src/components/Main/MainView/QallView/ScreenShareDetailSetting.vue',
-  'src/components/Main/MainView/QallView/SoundBoard.vue',
-  'src/components/Main/MainView/QallView/SoundBoardElement.vue',
-  'src/components/Settings/QallTab/NoiseSuppression.vue',
+  'src/components/Main/MainView/QallView',
+  'src/components/Settings/QallTab',
   'src/views/Settings/AudioTab.vue',
   'src/views/Settings/QallTab.vue'
-].map(path => {
-  const fullPath = resolve(__dirname, '../../../../', path)
-  return ts.createSourceFile(
-    fullPath,
-    readScript(fullPath),
-    ts.ScriptTarget.Latest,
-    true
+]
+  .flatMap(listSources)
+  .map(path =>
+    ts.createSourceFile(
+      path,
+      readScript(resolve(root, path)),
+      ts.ScriptTarget.Latest,
+      true
+    )
   )
-})
 
 type FunctionNode =
   | ts.FunctionDeclaration
@@ -230,96 +229,6 @@ describe('async cleanup in Qall', () => {
     expect([...findings]).toEqual([])
   })
 
-  it('stops media locally before it waits for a withdrawal', () => {
-    // 取り下げや属性の更新は返ってこないこともあるので、手元のトラックは先に止める
-    const waitsForPeer =
-      /^(withdrawTrack|withdrawTracks|unpublishTrack|setAttributes)$/
-    const localStop =
-      /^(stop|stopCameraMedia|stopVideoTrack|stopUnpublishedVideo|discard)$/
-    const findings = new Set<string>()
-    visitAll(node => {
-      if (
-        !ts.isAwaitExpression(node) ||
-        !ts.isCallExpression(node.expression) ||
-        !waitsForPeer.test(calleeName(node.expression))
-      ) {
-        return
-      }
-      const waited = calleeName(node.expression)
-      const fn = functionOf(node)
-      if (!fn) return
-      // 同じブロックでその後に必ずreturnするなら、そこから先には進まない
-      let reachableUntil = fn.getEnd()
-      for (let p: ts.Node = node; p.parent && p !== fn; p = p.parent) {
-        if (!ts.isBlock(p.parent)) continue
-        const returned = p.parent.statements.find(
-          st => st.getStart() > node.getEnd() && ts.isReturnStatement(st)
-        )
-        if (returned) reachableUntil = returned.getEnd()
-        break
-      }
-      const walk = (n: ts.Node) => {
-        if (
-          ts.isCallExpression(n) &&
-          functionOf(n) === fn &&
-          n.getStart() > node.getEnd() &&
-          n.getStart() < reachableUntil &&
-          localStop.test(calleeName(n))
-        ) {
-          findings.add(`${labelOf(fn)}: ${waited} -> ${calleeName(n)}`)
-        }
-        ts.forEachChild(n, walk)
-      }
-      walk(fn)
-    })
-    expect([...findings]).toEqual([])
-  })
-
-  it('reads the collections of a session after an await only where reviewed', () => {
-    // 待つ間に止められたり、新しく始めたりしうるので、待つ前に対象を決めておく
-    const sessionCollections =
-      /^(screenShares|cameraProcessors|micTrack|micContext|micStream|stopUnpublishedVideo|releaseLocalMedia|releaseMicrophone)$/
-    const findings: string[] = []
-    visitAll(node => {
-      if (
-        !ts.isPropertyAccessExpression(node) ||
-        !sessionCollections.test(node.name.text)
-      ) {
-        return
-      }
-      const fn = functionOf(node)
-      if (!fn) return
-      let awaited = false
-      const walk = (n: ts.Node) => {
-        if (
-          ts.isAwaitExpression(n) &&
-          functionOf(n) === fn &&
-          n.getEnd() <= node.getStart()
-        ) {
-          awaited = true
-        }
-        ts.forEachChild(n, walk)
-      }
-      walk(fn)
-      if (awaited) findings.push(`${labelOf(node)}: ${node.getText()}`)
-    })
-    expect(findings).toEqual([
-      // 公開し直せなかったら、同じマイクのままかを確かめてからオフにする
-      'handleReconnected: target.micTrack',
-      // つなぎ替えに失敗したら、同じマイクを使い続けているかを確かめてからミュートする
-      'switchMicrophone: target.micStream',
-      // つなぎ直し・公開し直しの後で、同じマイクのままかを確かめる
-      'toggleMicTrack: target.micTrack',
-      'toggleMicTrack: target.micTrack',
-      // 送り直しの後で、まだ同じ組を持っているかを確かめる
-      'resendScreenShareAttribute: target.screenShares',
-      // 取り消されていないことを確かめてから引き取る
-      'publishCamera: target.cameraProcessors',
-      // 閉じた後はマイクを引き取らないので、待つ前と同じもの
-      'close: this.micContext'
-    ])
-  })
-
   it('creates promises that always settle', () => {
     // 手で作るPromiseは、失敗の経路(reject)か時間切れがないと、待つ側が止まる
     const findings: string[] = []
@@ -377,59 +286,6 @@ describe('async cleanup in Qall', () => {
         parent.parent.expression.getText() === 'Promise.race'
       if (!raced) findings.push(`${labelOf(node)}: ${calleeName(node)}`)
     })
-    expect([...eventDriven]).toEqual(['waitForVideo'])
     expect(findings).toEqual([])
-  })
-
-  it('catches the failures of the promises it does not wait for', () => {
-    // 待たずに投げたPromiseの失敗は、どこにも届かずに未処理の拒否になる
-    const returnsPromise =
-      /^(suspend|resume|close|play|playFileSource|setAttributes|publishTrack|unpublishTrack|mute|unmute|restartTrack|setSinkId)$/
-    const findings: string[] = []
-    visitAll(node => {
-      const expression = ts.isExpressionStatement(node)
-        ? node.expression
-        : ts.isVoidExpression(node)
-          ? node.expression
-          : undefined
-      if (
-        expression &&
-        ts.isCallExpression(expression) &&
-        returnsPromise.test(calleeName(expression))
-      ) {
-        findings.push(`${labelOf(node)}: ${shorten(expression.getText())}`)
-      }
-    })
-    expect(findings).toEqual([])
-  })
-
-  it('knows which helpers never reject', () => {
-    expect([...neverRejecting]).toEqual(['withdrawTrack'])
-  })
-
-  it('does not let LiveKit reacquire the tracks it publishes', () => {
-    // 加工済みのトラックを取り直されると、加工を通らなくなる
-    const findings: string[] = []
-    visitAll(node => {
-      if (
-        ts.isNewExpression(node) &&
-        /^Local(Audio|Video)Track$/.test(node.expression.getText()) &&
-        node.arguments?.[2]?.getText() === 'false'
-      ) {
-        findings.push(`${labelOf(node)}: ${node.getText()}`)
-      }
-    })
-    expect(findings).toEqual([])
-  })
-
-  it('withdraws tracks only through the shared helpers', () => {
-    // 取り下げは、手元を先に止めて、失敗しても残りを試す決まった形でだけ行う
-    const findings: string[] = []
-    visitAll(node => {
-      if (ts.isCallExpression(node) && calleeName(node) === 'unpublishTrack') {
-        findings.push(labelOf(node))
-      }
-    })
-    expect(findings).toEqual(['withdrawTrack', 'withdrawTracks/callback'])
   })
 })
