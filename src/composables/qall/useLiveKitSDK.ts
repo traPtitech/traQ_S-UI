@@ -408,9 +408,6 @@ watch(
   },
   { flush: 'sync' }
 )
-const screenShareTracks = computed(() =>
-  Array.from(screenShareTrackSidMap.value.entries())
-)
 
 /**
  * 通話の表示状態を空に戻す。通話中だけ意味を持つ全体の状態は、ここで必ず戻す
@@ -1496,7 +1493,6 @@ export const useLiveKitSDK = () => {
     toggleMicTrack,
     tracksMap,
     screenShareTrackSidMap,
-    screenShareTracks,
     speakerIdentities,
     isMicOn,
     qallMitt

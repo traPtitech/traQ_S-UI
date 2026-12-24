@@ -2,7 +2,10 @@ import { computed, ref } from 'vue'
 
 import { type LocalAudioTrack, Track } from 'livekit-client'
 
-import { useLiveKitSDK } from '/@/composables/qall/useLiveKitSDK'
+import {
+  type TrackInfo,
+  useLiveKitSDK
+} from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import { isSoundboardIdentity } from '/@/lib/qall/identity'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -32,7 +35,6 @@ const {
   toggleMicTrack,
   tracksMap,
   screenShareTrackSidMap,
-  screenShareTracks,
   speakerIdentities,
   isMicOn,
   qallMitt
@@ -70,18 +72,22 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
+/** 画面共有の音声か。古いクライアントの共有は、対応が届くまでほかの音声と区別できない */
+const isScreenShareAudio = (sid: string, track: TrackInfo) =>
+  track.trackPublication?.source === Track.Source.ScreenShareAudio ||
+  [...screenShareTrackSidMap.value.values()].includes(sid)
+
 /** 人のカードとして並べるトラック。効果音と、共有の映像と一緒に出す共有の音声は並べない */
-const cardTracksMap = computed(() => {
-  const shareAudioSids = new Set(screenShareTrackSidMap.value.values())
-  return new Map(
-    [...tracksMap.value].filter(
-      ([sid, track]) =>
-        !isSoundboardIdentity(track.identity) &&
-        track.trackPublication?.source !== Track.Source.ScreenShareAudio &&
-        !shareAudioSids.has(sid)
+const cardTracksMap = computed(
+  () =>
+    new Map(
+      [...tracksMap.value].filter(
+        ([sid, track]) =>
+          !isSoundboardIdentity(track.identity) &&
+          !isScreenShareAudio(sid, track)
+      )
     )
-  )
-})
+)
 
 /** 大きく表示しているトラック。映像や音声はtracksMapから引き、なくなったら一覧に戻る */
 const selectedSid = ref<string>()
@@ -158,8 +164,8 @@ export const useQall = () => {
     toggleMicMute: toggleMicTrack,
     tracksMap,
     cardTracksMap,
+    isScreenShareAudio,
     screenShareTrackSidMap,
-    screenShareTracks,
     qallMitt,
     getQallingState,
     isMicOn,

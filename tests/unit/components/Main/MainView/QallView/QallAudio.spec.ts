@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 
 import { mount } from '@vue/test-utils'
 import { Track } from 'livekit-client'
@@ -7,7 +7,7 @@ import QallAudio from '/@/components/Main/MainView/QallView/QallAudio.vue'
 
 const qall = vi.hoisted(() => ({
   tracksMap: undefined as unknown,
-  screenShareTracks: undefined as unknown
+  isScreenShareAudio: (sid: string) => sid === 'TR_share'
 }))
 vi.mock('/@/composables/qall/useQall', () => ({ useQall: () => qall }))
 vi.mock('/@/components/Main/MainView/QallView/VoiceComponent.vue', () => ({
@@ -22,14 +22,13 @@ const remoteAudio = (source: Track.Source) => ({
 })
 
 describe('QallAudio', () => {
-  it('does not play a screen share audio before its video is known', () => {
+  it('leaves the sound of a screen share to its card', () => {
     qall.tracksMap = ref(
       new Map([
         ['TR_mic', remoteAudio(Track.Source.Microphone)],
         ['TR_share', remoteAudio(Track.Source.ScreenShareAudio)]
       ])
     )
-    qall.screenShareTracks = computed(() => [])
 
     const wrapper = mount(QallAudio)
 

@@ -22,7 +22,6 @@ export const useLiveKitSDK = () => ({
   toggleMicTrack: unexpectedAudio,
   tracksMap: ref(new Map<string, unknown>()),
   screenShareTrackSidMap: ref(new Map<string, string>()),
-  screenShareTracks: ref<unknown[]>([]),
   speakerIdentities: ref(new Set<string>()),
   isMicOn: ref(true),
   isCameraOn: ref(false),

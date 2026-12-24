@@ -35,8 +35,7 @@ describe('QallView', () => {
       })
     })
     qall.value = {
-      tracksMap: ref(new Map()),
-      screenShareTracks: ref([]),
+      cardTracksMap: ref(new Map()),
       callingChannel: ref('channel'),
       leaveQall: vi.fn(),
       addScreenShareTrack: vi.fn(),

@@ -4,18 +4,13 @@ import type { User } from '@traptitech/traq'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 
 import { useEventListener } from '@vueuse/core'
-import { Track } from 'livekit-client'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import {
-  deviceLabelOf,
-  groupByDevice,
-  isSoundboardIdentity
-} from '/@/lib/qall/identity'
+import { deviceLabelOf, groupByDevice } from '/@/lib/qall/identity'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 import { useToastStore } from '/@/store/ui/toast'
@@ -32,8 +27,7 @@ import SoundBoard from './SoundBoard.vue'
 import UserList from './UserList.vue'
 
 const {
-  tracksMap,
-  screenShareTracks,
+  cardTracksMap,
   callingChannel,
   leaveQall,
   addScreenShareTrack,
@@ -135,17 +129,9 @@ const handleGroup = () => {
 const showSoundBoard = ref(false)
 
 const filteredParticipants = computed(() => {
-  const screenShareAudioSids = new Set(
-    screenShareTracks.value.map(([, audioSid]) => audioSid)
-  )
   const entries: { user: User; trackInfo: TrackInfo }[] = []
-  for (const [sid, trackInfo] of tracksMap.value.entries()) {
+  for (const trackInfo of cardTracksMap.value.values()) {
     if (trackInfo.trackPublication?.kind !== 'audio') continue
-    if (trackInfo.trackPublication.source === Track.Source.ScreenShareAudio) {
-      continue
-    }
-    if (screenShareAudioSids.has(sid)) continue
-    if (isSoundboardIdentity(trackInfo.identity)) continue
     const user = usersMap.value.get(trackInfo.userId)
     if (!user) continue
     entries.push({ user, trackInfo })
