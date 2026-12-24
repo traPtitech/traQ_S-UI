@@ -151,12 +151,17 @@ const handleClose = () => {
 .popoverContainer {
   position: absolute;
   z-index: 50;
-  bottom: 0;
+  grid-row: 1 / -1;
+  bottom: 24px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
   // ボタンの上に出すが、画面からはみ出さない
   left: clamp(0px, 50% - 44px, 100% - 20rem);
 }
 
 .popoverContent {
+  overflow-y: auto;
   @include background-primary;
   @include color-ui-primary;
   padding: 24px;

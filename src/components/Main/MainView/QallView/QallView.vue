@@ -177,7 +177,7 @@ const toggleDanmaku = () => {
         />
       </div>
       <div :class="$style.stackContainer">
-        <UserList :class="$style.userList" />
+        <UserList />
         <div :class="$style.controlBarContainer">
           <div :class="$style.controlBar">
             <div :class="$style.smallButtonGroup">
@@ -281,27 +281,22 @@ const toggleDanmaku = () => {
 }
 
 .stackContainer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  // パネルの置き場所。上の行がカード、下の行が操作ボタン
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   gap: 16px;
   height: 100%;
-}
-
-.userList {
-  flex-grow: 1;
 }
 
 .controlBarContainer {
   width: 100%;
   display: flex;
   justify-content: end;
-  flex-grow: 0;
   margin-bottom: 24px;
 }
 
 .controlBar {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -323,14 +318,16 @@ const toggleDanmaku = () => {
 
 .participantsList {
   position: absolute;
-  bottom: 100%;
+  // 操作ボタンより上に収め、右上のボタンより手前に出す
+  grid-row: 1 / 2;
+  z-index: 1;
+  bottom: -8px;
   // 幅が足りればボタンの上に、足りなければ画面の端に寄せる
   right: max(0px, 50% - 300px);
   width: min(450px, 100%);
-  height: 300px;
+  height: min(300px, 100%);
   @include background-primary;
   border-radius: 8px;
-  margin-bottom: 8px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
   @include color-ui-primary;
 }
