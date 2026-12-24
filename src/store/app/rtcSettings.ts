@@ -40,7 +40,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
     isMute: false
   }
 
-  const [state, , restoringPromise] = useIndexedDbValue(
+  const [state, restoring, restoringPromise] = useIndexedDbValue(
     'store/app/rtcSettings',
     5,
     {
@@ -157,6 +157,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
     ...toRefs(state),
     ensureDeviceIds,
     selectAvailableAudioInput,
+    restoring,
     restoringPromise
   }
 })

@@ -1,5 +1,8 @@
 <template>
   <section>
+    <p v-if="isRestoringSlow && state.restoring" :class="$style.warning">
+      保存した設定を読み込めていません。ここで変えた内容は保存されないので、traQを開いているほかのタブを閉じてから変えてください。
+    </p>
     <section :class="$style.element">
       <div :class="$style.contents">
         <div :class="$style.enable">
@@ -127,7 +130,7 @@
 <script lang="ts">
 import { computed, onUnmounted, reactive, ref } from 'vue'
 
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useTimeout } from '@vueuse/core'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
@@ -260,6 +263,8 @@ import FormRangeWithValue from '/@/components/UI/FormRangeWithValue.vue'
 import FormSelector from '/@/components/UI/FormSelector.vue'
 
 const state = reactive(useRtcSettings())
+// ふつうはすぐに読み終わるので、開いた直後には出さない
+const isRestoringSlow = useTimeout(1000)
 
 const formatMasterVolume = (v: number) =>
   `${Math.round(state.masterVolume * 200)}%`
@@ -331,6 +336,9 @@ const isOutputDeviceSelectable =
 }
 .noiseGate {
   margin-top: 4px;
+}
+.warning {
+  color: $theme-accent-error-default;
 }
 .note {
   @include color-ui-secondary;

@@ -10,6 +10,7 @@ import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import { isSoundboardIdentity } from '/@/lib/qall/identity'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
+import { useUserVolume } from '/@/store/app/userVolume'
 import { useMeStore } from '/@/store/domain/me'
 import { useRoomsStore } from '/@/store/domain/rooms'
 import { messageMitt } from '/@/store/entities/messages'
@@ -115,7 +116,10 @@ const SETTINGS_WAIT_MS = 3000
 const waitForSettings = async () => {
   let timer: ReturnType<typeof setTimeout> | undefined
   const result = await Promise.race([
-    rtcSettings.restoringPromise
+    Promise.all([
+      rtcSettings.restoringPromise,
+      useUserVolume().restoringPromise
+    ])
       .then(() => 'restored' as const)
       .catch(e => {
         // eslint-disable-next-line no-console

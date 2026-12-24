@@ -13,6 +13,8 @@ vi.mock('/@/composables/qall/useQallVolume', () => ({
 }))
 const settings = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
 vi.mock('/@/store/app/rtcSettings', () => ({ useRtcSettings: () => settings }))
+const volumes = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
+vi.mock('/@/store/app/userVolume', () => ({ useUserVolume: () => volumes }))
 vi.mock('/@/store/app/tts', () => ({
   useTts: () => ({ addQueue: vi.fn() })
 }))
@@ -39,6 +41,7 @@ describe('useQall', () => {
     vi.clearAllMocks()
     myId.value = 'me'
     settings.restoringPromise = Promise.resolve()
+    volumes.restoringPromise = Promise.resolve()
   })
 
   it('follows the enlarged track instead of holding an old one', async () => {
@@ -143,9 +146,12 @@ describe('useQall', () => {
       return { joinRoom, ...useQall() }
     }
 
-    it('joins only after they are restored', async () => {
+    it.each([
+      ['settings', settings],
+      ['volumes of the participants', volumes]
+    ])('joins only after the %s are restored', async (_, store) => {
       let restore: () => void = () => undefined
-      settings.restoringPromise = new Promise(resolve => {
+      store.restoringPromise = new Promise(resolve => {
         restore = resolve
       })
       const { joinQall, joinRoom, callingChannel } = await setUp()
