@@ -1,6 +1,9 @@
 import { type Ref, computed, ref, shallowRef, toRaw, watch } from 'vue'
 
-import { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
+import {
+  VirtualBackgroundProcessor,
+  type VirtualBackgroundProcessorOptions
+} from '@shiguredo/virtual-background'
 import type {
   LocalParticipant,
   LocalTrack,
@@ -24,7 +27,7 @@ import mitt from 'mitt'
 
 import apis from '/@/lib/apis'
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
-import { setAudioContextSinkId } from '/@/lib/qall/audio'
+import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
 import { CameraTrack } from '/@/lib/qall/cameraTrack'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
@@ -82,6 +85,7 @@ const screenShareTrackSidMap = computed(
     )
 )
 const isMicOn = computed(() => session.value?.isMicOn ?? false)
+const audioOutput = computed(() => session.value?.audioOutput)
 
 /**
  * 参加者の一覧と画面共有の対応を読み直す。
@@ -192,8 +196,12 @@ async function handleParticipantPermissionsChanged(
     return
   }
   const published = await addMicTrack({ startMuted: true })
-  if (published && !target.isClosed) {
+  if (target.isClosed) return
+  if (published) {
     addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
+  } else {
+    // 参加の途中で付いた権限なら、マイクを取れなかったことをここで伝える
+    target.audioOutput.settleMicrophone()
   }
 }
 
@@ -296,11 +304,24 @@ const startCallAudio = async (target: CallSession) => {
       await addMicTrack()
       if (target.isClosed) return
     }
+    // マイクを使わないときも出力先を決める。権限の変更で用意している途中なら、そちらの許可を待つ
+    if (!target.starting.microphone) target.audioOutput.settleMicrophone()
     const context = new ExtendedAudioContext()
     target.mixerContext = context
-    // 出力先が決まる前に鳴らすと、既定のスピーカーから出る
-    await applyAudioOutputDevice(context, target)
-    if (target.isClosed) return
+    target.audioOutput.start(
+      context,
+      () => void startSoundEffects(target, context)
+    )
+  } catch (e) {
+    warnSound(e)
+  }
+}
+
+const startSoundEffects = async (
+  target: CallSession,
+  context: ExtendedAudioContext
+) => {
+  try {
     const mixer = new AudioStreamMixer(context, rtcSettings.masterVolume.value)
     target.mixer = mixer
     await mixer.initializePromise
@@ -321,7 +342,11 @@ const joinRoom = async (
   asWebinar: boolean = false
 ): Promise<boolean> => {
   const newSession = new CallSession(
-    new Room({ dynacast: true, adaptiveStream: true })
+    new Room({ dynacast: true, adaptiveStream: true }),
+    new AudioOutput(
+      () => rtcSettings.audioOutputDeviceId.value,
+      notifySpeakerProblem
+    )
   )
   const newRoom = newSession.room
   void replaceSession(newSession, { silent: true })
@@ -421,12 +446,14 @@ const handleBeforeUnload = () => {
 watch(rtcSettings.masterVolume, v => {
   session.value?.mixer?.setMasterVolume(v)
 })
-watch(rtcSettings.audioOutputDeviceId, () => {
-  const current = session.value
-  if (current?.mixerContext) {
-    void applyAudioOutputDevice(current.mixerContext, current)
-  }
-})
+// 変わる前の出力先で鳴らし始めないよう、すぐに伝える
+watch(
+  rtcSettings.audioOutputDeviceId,
+  () => {
+    session.value?.audioOutput.update()
+  },
+  { flush: 'sync' }
+)
 const screenShareTracks = computed(() =>
   Array.from(screenShareTrackSidMap.value.entries())
 )
@@ -462,45 +489,12 @@ async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
   await replaceSession(undefined, { silent })
 }
 
-const notifySpeakerProblem = (
-  owner: CallSession,
-  problem: 'fallback' | 'failed'
-) => {
-  const isFirst = owner.markNotified(
-    problem === 'fallback' ? 'speakerFallback' : 'speakerFailed'
-  )
-  if (!isFirst) return
+const notifySpeakerProblem = (problem: SpeakerProblem) => {
   addInfoToast(
     problem === 'fallback'
       ? '設定されたスピーカーが使えないため、既定のスピーカーから再生します'
       : '設定されたスピーカーに切り替えられませんでした'
   )
-}
-
-const sinkOperations = new WeakMap<AudioContext, Promise<void>>()
-
-/**
- * @param owner 通知を出す通話。呼び出し時点の通話に固定し、終わった通話の結果は知らせない
- */
-const applyAudioOutputDevice = (
-  context: AudioContext,
-  owner: CallSession | undefined = session.value
-) => {
-  const apply = async () => {
-    const deviceId = rtcSettings.audioOutputDeviceId.value
-    const result = await setAudioContextSinkId(context, deviceId)
-    if (result !== 'failed' || deviceId === '') return
-    if (rtcSettings.audioOutputDeviceId.value !== deviceId) return
-    const fallback = await setAudioContextSinkId(context, '')
-    if (rtcSettings.audioOutputDeviceId.value !== deviceId) return
-    if (!owner || owner.isClosed) return
-    notifySpeakerProblem(owner, fallback === 'applied' ? 'fallback' : 'failed')
-  }
-  const operation = (sinkOperations.get(context) ?? Promise.resolve()).then(
-    apply
-  )
-  sinkOperations.set(context, operation)
-  return operation
 }
 
 /** 選んだマイクがなければ既定のマイクを取る。要らなくなっていたら取り直さない */
@@ -682,8 +676,12 @@ const addMicTrack = async ({
     stream?.getTracks().forEach(track => track.stop())
     context?.close().catch(() => undefined)
   }
+  const cancel = () => {
+    discard()
+    target?.audioOutput.settleMicrophone()
+  }
   // 発言権限がなくなったら、公開を待たずにここで止める
-  const { isCancelled, finish } = target?.start('microphone', discard) ?? {
+  const { isCancelled, finish } = target?.start('microphone', cancel) ?? {
     isCancelled: () => true,
     finish: (): void => undefined
   }
@@ -725,6 +723,7 @@ const addMicTrack = async ({
       canStillPublish
     )
     stream = acquired
+    target.audioOutput.settleMicrophone()
     if (!canStillPublish()) {
       discard()
       return false
@@ -992,6 +991,8 @@ const sessionForVideo = () => {
   return current
 }
 
+type BackgroundType = 'original' | 'blur' | 'file' | 'screen'
+
 type CameraMedia = {
   track: MediaStreamVideoTrack
   processor: VirtualBackgroundProcessor
@@ -1055,15 +1056,62 @@ const createVideoBackground = async (
     abandon()
   }
   await Promise.race([waitForVideo(video), disposed])
+  if (!video.videoWidth || !video.videoHeight) {
+    throw new Error('The background video has no picture')
+  }
   background.drawing = drawVideoToCanvas(video)
-  return background.drawing?.canvas
+  return background.drawing.canvas
+}
+
+const createFileBackground = async (
+  media: Partial<CameraMedia>,
+  file: File
+) => {
+  if (file.type.startsWith('image/')) {
+    const imageBitmap = await createImageBitmap(file)
+    media.disposeBackground = () => imageBitmap.close()
+    return imageBitmap
+  }
+  if (file.type.startsWith('video/')) {
+    const url = URL.createObjectURL(file)
+    const video = document.createElement('video')
+    video.src = url
+    video.muted = true
+    video.loop = true
+    return await createVideoBackground(media, video, () =>
+      URL.revokeObjectURL(url)
+    )
+  }
+  throw new Error(`Unsupported background file type: ${file.type}`)
+}
+
+/** 背景を選んでいるのに実際の背景を映さないよう、用意できなければ投げる */
+const prepareBackground = async (
+  media: Partial<CameraMedia>,
+  type: BackgroundType,
+  file: File | undefined
+): Promise<VirtualBackgroundProcessorOptions> => {
+  if (type === 'original') return {}
+  if (type === 'blur') return { blurRadius: 10 }
+  if (type === 'file') {
+    if (!file) throw new Error('The background file is not selected')
+    return { backgroundImage: await createFileBackground(media, file) }
+  }
+  if (!media.backgroundImageSrc) {
+    throw new Error('The background screen is not selected')
+  }
+  const video = document.createElement('video')
+  video.srcObject = media.backgroundImageSrc
+  video.autoplay = true
+  video.muted = true
+  return { backgroundImage: await createVideoBackground(media, video) }
 }
 
 const acquireCamera = async (
   media: Partial<CameraMedia>,
   isCancelled: () => boolean,
   videoInputDevice: MediaDeviceInfo | undefined,
-  backgroundType: 'original' | 'blur' | 'file' | 'screen' | undefined,
+  backgroundType: BackgroundType,
   backgroundFile: File | undefined
 ): Promise<CameraMedia | undefined> => {
   try {
@@ -1106,44 +1154,11 @@ const acquireCamera = async (
       virtualBackgroundAssetsPath
     )
     media.processor = processor
-    let options = {}
-
-    if (backgroundType === 'blur') {
-      options = {
-        blurRadius: 10
-      }
-    } else if (backgroundType === 'file' && backgroundFile) {
-      const blob = new Blob([backgroundFile], { type: backgroundFile.type })
-
-      if (backgroundFile.type.startsWith('image/')) {
-        //画像のとき
-        const imageBitmap = await createImageBitmap(blob)
-        media.disposeBackground = () => imageBitmap.close()
-        options = {
-          backgroundImage: imageBitmap
-        }
-      } else if (backgroundFile.type.startsWith('video/')) {
-        //動画のとき
-        const url = URL.createObjectURL(blob)
-        const video = document.createElement('video')
-        video.src = url
-        video.muted = true
-        video.loop = true
-        options = {
-          backgroundImage: await createVideoBackground(media, video, () =>
-            URL.revokeObjectURL(url)
-          )
-        }
-      }
-    } else if (backgroundType === 'screen' && media.backgroundImageSrc) {
-      const video = document.createElement('video')
-      video.srcObject = media.backgroundImageSrc
-      video.autoplay = true
-      video.muted = true
-      options = {
-        backgroundImage: await createVideoBackground(media, video)
-      }
-    }
+    const options = await prepareBackground(
+      media,
+      backgroundType,
+      backgroundFile
+    )
     if (isCancelled()) {
       stopCameraMedia(media)
       return undefined
@@ -1236,7 +1251,7 @@ const stopEndedCamera = async (target: CallSession, localTrack: LocalTrack) => {
 
 const addCameraTrack = async (
   videoInputDevice?: MediaDeviceInfo,
-  backgroundType?: 'original' | 'blur' | 'file' | 'screen',
+  backgroundType: BackgroundType = 'original',
   backgroundFile?: File
 ): Promise<boolean> => {
   if (isCameraStarting.value) return false
@@ -1268,7 +1283,7 @@ const drawVideoToCanvas = (video: HTMLVideoElement) => {
   const canvasCtx = canvas.getContext('2d', {
     desynchronized: true
   })
-  if (!canvasCtx) return
+  if (!canvasCtx) throw new Error('Failed to create a canvas context')
   let frame = 0
   let disposed = false
   const updateCanvas = () => {
@@ -1535,7 +1550,7 @@ export const useLiveKitSDK = () => {
     isScreenShareStarting,
     participantIdentities,
     localIdentity,
-    applyAudioOutputDevice,
+    audioOutput,
     publishData,
     setTrackEnabled,
     setLocalTrackMute,

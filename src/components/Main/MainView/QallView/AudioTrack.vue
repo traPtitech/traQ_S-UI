@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, useTemplateRef, watch, watchEffect } from 'vue'
+import { onMounted, onUnmounted, useTemplateRef, watchEffect } from 'vue'
 
 import {
   type TrackInfo,
@@ -26,8 +26,9 @@ if (audioContext.state === 'suspended') {
     document.addEventListener(type, resumeAudio, { once: true })
   )
 }
-const { masterVolume, audioOutputDeviceId } = useRtcSettings()
-const { applyAudioOutputDevice } = useLiveKitSDK()
+const { masterVolume } = useRtcSettings()
+const { audioOutput } = useLiveKitSDK()
+const output = audioOutput.value
 const targetGain = () => Number(volume) * masterVolumeToGain(masterVolume.value)
 gainNode.gain.value = targetGain()
 
@@ -38,32 +39,30 @@ watchEffect(() => {
   )
 })
 
-const outputDecided = applyAudioOutputDevice(audioContext)
-watch(audioOutputDeviceId, () => {
-  void applyAudioOutputDevice(audioContext)
-})
+// 外れるころにはトラックも要素も参照できないので、つないだときのものを外す
+let detach = (): void => undefined
 
 onMounted(() => {
-  if (audioElement.value) {
-    // chromeだと一回要素に入れないと上手く再生してくれない
-    trackInfo.trackPublication?.track?.attach(audioElement.value)
-    if (trackInfo.trackPublication?.track?.mediaStream) {
-      audioContext
-        .createMediaStreamSource(trackInfo.trackPublication?.track?.mediaStream)
-        .connect(gainNode)
-      audioElement.value.muted = true
-      // 出力先が決まる前につなぐと、既定のスピーカーから通話の音声が出る
-      void outputDecided.then(() => gainNode.connect(audioContext.destination))
-    }
+  const track = trackInfo.trackPublication?.track
+  const element = audioElement.value
+  if (!track || !element) return
+  // chromeだと一回要素に入れないと上手く再生してくれない
+  track.attach(element)
+  detach = () => track.detach(element)
+  if (track.mediaStream) {
+    audioContext.createMediaStreamSource(track.mediaStream).connect(gainNode)
+    element.muted = true
+    output?.start(audioContext, () =>
+      gainNode.connect(audioContext.destination)
+    )
   }
 })
 
 onUnmounted(() => {
   resumeOn.forEach(type => document.removeEventListener(type, resumeAudio))
+  detach()
+  output?.remove(audioContext)
   audioContext.close().catch(() => undefined)
-  if (audioElement.value) {
-    trackInfo.trackPublication?.track?.detach(audioElement.value)
-  }
 })
 </script>
 

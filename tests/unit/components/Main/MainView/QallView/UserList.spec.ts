@@ -27,6 +27,7 @@ describe('UserList', () => {
       class {
         observe = vi.fn()
         unobserve = vi.fn()
+        disconnect = vi.fn()
       }
     )
     const tracksMap = ref(

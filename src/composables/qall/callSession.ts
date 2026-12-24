@@ -4,6 +4,7 @@ import type { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
 import type { LocalAudioTrack, LocalTrack, Room } from 'livekit-client'
 import { TrackEvent } from 'livekit-client'
 
+import type { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 
@@ -17,8 +18,7 @@ export type CameraProcessor = {
 export type VideoKind = 'camera' | 'screenShare'
 export type StartKind = VideoKind | 'microphone'
 
-export type DeviceProblem =
-  'missingMicrophone' | 'speakerFallback' | 'speakerFailed' | 'suppressorFailed'
+export type DeviceProblem = 'missingMicrophone' | 'suppressorFailed'
 
 const noop = () => undefined
 
@@ -31,6 +31,7 @@ const END_SOUND_TIMEOUT_MS = 5000
  */
 export class CallSession {
   readonly room: Room
+  readonly audioOutput: AudioOutput
   mixer?: AudioStreamMixer
   mixerContext?: ExtendedAudioContext
   micContext?: AudioContext
@@ -79,8 +80,9 @@ export class CallSession {
   private videoQueue: Promise<unknown> = Promise.resolve()
   private closed = false
 
-  constructor(room: Room) {
+  constructor(room: Room, audioOutput: AudioOutput) {
     this.room = room
+    this.audioOutput = audioOutput
   }
 
   get isClosed() {
@@ -294,6 +296,7 @@ export class CallSession {
   async close({ silent = false }: { silent?: boolean } = {}) {
     if (this.closed) return
     this.closed = true
+    this.audioOutput.close()
     const cleanups = Array.from(this.pendingCleanups)
     this.pendingCleanups.clear()
     cleanups.forEach(cleanup => cleanup())
