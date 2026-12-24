@@ -8,14 +8,20 @@ vi.mock('/@/lib/qall/audio', async importOriginal => ({
 }))
 
 const settle = () => new Promise(r => setTimeout(r, 0))
-const createContext = () => ({}) as AudioContext
-
 describe('AudioOutput', () => {
   let chosen = ''
   /** マイクを許可するまで使えないスピーカーは、ここに入れるまで失敗する */
   const usable = new Set<string>()
   /** 実際の出力先 */
   const sinks = new Map<AudioContext, string>()
+  const createContext = (): AudioContext => {
+    const context = {
+      get sinkId() {
+        return sinks.get(context) ?? ''
+      }
+    } as unknown as AudioContext
+    return context
+  }
   const onProblem = vi.fn()
   /** つながっているスピーカー。空なら、まだ一覧を見られない */
   let connected: string[] = []
@@ -24,6 +30,7 @@ describe('AudioOutput', () => {
       connected.map(deviceId => ({ kind: 'audiooutput', deviceId }))
   })
   const connect = (...deviceIds: string[]) => {
+    connected.forEach(id => usable.delete(id))
     connected = deviceIds
     deviceIds.forEach(id => usable.add(id))
     mediaDevices.dispatchEvent(new Event('devicechange'))
@@ -156,6 +163,32 @@ describe('AudioOutput', () => {
     connect('desk')
     await settle()
     expect(sink()).toBe('headset')
+  })
+
+  it('does not wait for the list of devices to play a new voice', async () => {
+    // 前面にないあいだ、一覧を返さないブラウザがある
+    const list = vi
+      .spyOn(mediaDevices, 'enumerateDevices')
+      .mockReturnValue(new Promise(() => undefined))
+    onTestFinished(() => list.mockRestore())
+    usable.add('headset')
+    const { output, start } = setUp('headset')
+    output.settleMicrophone()
+    const { playedOn } = start()
+    await settle()
+
+    expect(playedOn).toEqual(['headset'])
+  })
+
+  it('plays a voice that starts while the chosen speaker is unplugged', async () => {
+    const { output, start } = setUp('headset')
+    connect('desk', 'headset')
+    output.settleMicrophone()
+    connect('desk')
+    const { playedOn } = start()
+    await settle()
+
+    expect(playedOn).toEqual([''])
   })
 
   it('does not report the speaker of an attempt made before the microphone was allowed', async () => {

@@ -2,7 +2,7 @@ import type { Channel, User } from '@traptitech/traq'
 
 import { ref } from 'vue'
 
-import { createPinia, setActivePinia } from 'pinia'
+import { type Pinia, createPinia } from 'pinia'
 
 import { useRoomsStore } from '/@/store/domain/rooms'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -45,8 +45,11 @@ const roomState = {
 describe('useRoomsStore', () => {
   const usersMap = ref(new Map<string, User>())
 
+  // 前のテストのストアを使い回さないよう、毎回渡す
+  let pinia: Pinia
+
   beforeEach(() => {
-    setActivePinia(createPinia())
+    pinia = createPinia()
     usersMap.value = new Map()
     vi.mocked(useChannelsStore, { partial: true }).mockReturnValue({
       channelsMap: ref(
@@ -59,7 +62,7 @@ describe('useRoomsStore', () => {
 
   it('shows rooms before the users are loaded and fills participants in later', async () => {
     mockGetRooms.mockResolvedValue({ data: [roomState] })
-    const { rooms, fetchRooms } = useRoomsStore()
+    const { rooms, fetchRooms } = useRoomsStore(pinia)
 
     await fetchRooms()
     expect(rooms.value).toHaveLength(1)
@@ -70,7 +73,7 @@ describe('useRoomsStore', () => {
   })
 
   it('does not show a call where only a sound effect is left', () => {
-    const { rooms } = useRoomsStore()
+    const { rooms } = useRoomsStore(pinia)
     const update = (identities: string[]) =>
       listeners.get('QALL_ROOM_STATE_CHANGED')?.({
         roomStates: [
@@ -97,9 +100,10 @@ describe('useRoomsStore', () => {
         resolveFetch = resolve
       })
     )
-    const { rooms, fetchRooms } = useRoomsStore()
+    const { rooms, fetchRooms } = useRoomsStore(pinia)
 
     const fetching = fetchRooms()
+    expect(mockGetRooms).toHaveBeenCalledOnce()
     listeners.get('QALL_ROOM_STATE_CHANGED')?.({ roomStates: [] })
     resolveFetch({ data: [roomState] })
     await fetching
