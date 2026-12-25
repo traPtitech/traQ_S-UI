@@ -9,11 +9,6 @@ const _AudioContext =
 // TODO: Safari 14.1未満とiOS Safari 14.5未満はnodeのconstructorなどに対応していない
 
 export default class ExtendedAudioContext extends _AudioContext {
-  private readonly analyserFftSize = 128
-  private readonly frequencyUint8Array = new Uint8Array(
-    this.analyserFftSize / 2
-  )
-
   /* node methods */
 
   createBufferSourceNode(buffer: AudioBuffer) {
@@ -30,20 +25,6 @@ export default class ExtendedAudioContext extends _AudioContext {
 
   setGainNodeVolume(node: GainNode, volume: number, maxGain: number) {
     node.gain.value = this.calcVolumeValue(volume, maxGain)
-  }
-
-  createAnalyserNode() {
-    const node = this.createAnalyser()
-    node.fftSize = this.analyserFftSize
-    return node
-  }
-
-  /* analyze methods */
-
-  getLevelFromNode(node: AnalyserNode) {
-    const arr = this.frequencyUint8Array
-    node.getByteFrequencyData(arr)
-    return arr.reduce((acc, cur) => acc + cur, 0)
   }
 
   /* util methods */
