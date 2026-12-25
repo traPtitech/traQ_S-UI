@@ -1,5 +1,4 @@
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
-import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 
 const node = () => ({ connect: vi.fn(), disconnect: vi.fn() })
 
@@ -15,11 +14,10 @@ const createContext = () => {
       context.state = 'suspended'
     }),
     createGain: () => ({ ...node(), gain: { value: 1 } }),
-    createGainNode: () => node(),
     createMediaStreamDestination: () => ({ ...node(), stream: {} }),
     createMediaStreamSource: () => node(),
-    decodeAudio: vi.fn(async () => ({})),
-    createBufferSourceNode: () => {
+    decodeAudioData: vi.fn(async () => ({})),
+    createBufferSource: () => {
       const source = Object.assign(new EventTarget(), node(), {
         start: vi.fn()
       })
@@ -43,10 +41,7 @@ describe('AudioStreamMixer', () => {
 
   it('keeps the context running while another sound plays', async () => {
     const { context, sources } = createContext()
-    const mixer = new AudioStreamMixer(
-      context as unknown as ExtendedAudioContext,
-      1
-    )
+    const mixer = new AudioStreamMixer(context as unknown as AudioContext, 1)
     await mixer.initializePromise
 
     const joined = mixer.playFileSource('qall_joined')
@@ -66,10 +61,7 @@ describe('AudioStreamMixer', () => {
 
   it('suspends the context again after the sound it resumed for', async () => {
     const { context, sources } = createContext()
-    const mixer = new AudioStreamMixer(
-      context as unknown as ExtendedAudioContext,
-      1
-    )
+    const mixer = new AudioStreamMixer(context as unknown as AudioContext, 1)
     await mixer.initializePromise
 
     const joined = mixer.playFileSource('qall_joined')
@@ -82,10 +74,7 @@ describe('AudioStreamMixer', () => {
 
   it('suspends the context it resumed even if the last sound began while running', async () => {
     const { context, sources } = createContext()
-    const mixer = new AudioStreamMixer(
-      context as unknown as ExtendedAudioContext,
-      1
-    )
+    const mixer = new AudioStreamMixer(context as unknown as AudioContext, 1)
     await mixer.initializePromise
 
     const joined = mixer.playFileSource('qall_joined')
@@ -104,10 +93,7 @@ describe('AudioStreamMixer', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const { context, sources } = createContext()
-      const mixer = new AudioStreamMixer(
-        context as unknown as ExtendedAudioContext,
-        1
-      )
+      const mixer = new AudioStreamMixer(context as unknown as AudioContext, 1)
       await mixer.initializePromise
       // 閉じたcontextは再開も停止もできない
       context.resume.mockImplementation(() => new Promise(() => undefined))

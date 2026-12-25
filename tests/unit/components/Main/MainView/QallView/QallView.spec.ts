@@ -7,10 +7,6 @@ import { createPinia, setActivePinia } from 'pinia'
 import QallView from '/@/components/Main/MainView/QallView/QallView.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 
-// 子の部品が読み込む音声まわりは、読み込めればよい
-vi.hoisted(() => {
-  globalThis.AudioContext ??= class {} as unknown as typeof AudioContext
-})
 const qall = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('/@/composables/qall/useQall', () => ({
   useQall: () => qall.value

@@ -4,7 +4,6 @@ import type { LocalTrack, Room } from 'livekit-client'
 
 import type { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
-import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 
 import type { Camera } from './camera'
 import type { Microphone } from './microphone'
@@ -27,7 +26,7 @@ export class CallSession {
   readonly room: Room
   readonly audioOutput: AudioOutput
   mixer?: AudioStreamMixer
-  mixerContext?: ExtendedAudioContext
+  mixerContext?: AudioContext
   /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
   private readonly mic = shallowReactive<{ current?: Microphone }>({})
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */

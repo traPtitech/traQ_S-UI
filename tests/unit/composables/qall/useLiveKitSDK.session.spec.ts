@@ -382,9 +382,6 @@ vi.mock('/@/lib/qall/livekitLogger', () => ({
   configureLiveKitLogger: () => undefined
 }))
 vi.mock('/@/lib/webrtc/AudioStreamMixer', () => ({ default: fake.FakeMixer }))
-vi.mock('/@/lib/webrtc/ExtendedAudioContext', () => ({
-  default: fake.FakeAudioContext
-}))
 vi.mock('/@/store/app/rtcSettings', async () => {
   const { ref } = await import('vue')
   const settings = {

@@ -18,7 +18,6 @@ import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
-import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
@@ -263,7 +262,7 @@ const prepareSoundEffects = (
   microphonePrepared: Promise<void>
 ) => {
   try {
-    const context = new ExtendedAudioContext()
+    const context = new AudioContext()
     target.mixerContext = context
     target.hold(resumeOnGesture(context))
     target.audioOutput.start(
@@ -277,7 +276,7 @@ const prepareSoundEffects = (
 
 const startSoundEffects = async (
   target: CallSession,
-  context: ExtendedAudioContext,
+  context: AudioContext,
   microphonePrepared: Promise<void>
 ) => {
   if (target.mixer) return

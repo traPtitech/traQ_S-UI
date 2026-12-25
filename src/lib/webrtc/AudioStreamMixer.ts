@@ -4,8 +4,10 @@ import qallLeftMp3 from '/@/assets/se/qall_left.mp3'
 import qallStartMp3 from '/@/assets/se/qall_start.mp3'
 import { masterVolumeToGain } from '/@/lib/qall/audio'
 
-import type ExtendedAudioContext from './ExtendedAudioContext'
 import NodeMerger from './NodeMerger'
+
+/** 効果音の大きさ。主音量はこの後に掛ける */
+const FILE_GAIN = 0.0625
 
 /**
  * 通話の効果音を鳴らす
@@ -18,26 +20,21 @@ export default class AudioStreamMixer {
     return this._initializePromise
   }
 
-  readonly context: ExtendedAudioContext
+  readonly context: AudioContext
   private readonly audioBufferMap = new Map<string, AudioBuffer>()
   private playingFileCount = 0
   private resumedForFiles = false
   private readonly nodeMerger: NodeMerger
   readonly masterVolumeGain: GainNode
 
-  private masterVolume: number
-  private readonly fileVolume = 0.25
-  private readonly maxFileGain = 1
-
-  constructor(context: ExtendedAudioContext, masterVolume: number) {
+  constructor(context: AudioContext, masterVolume: number) {
     this._initializePromise = this.initialize()
 
     this.context = context
-    this.masterVolume = masterVolume
 
     this.nodeMerger = new NodeMerger(context)
     this.masterVolumeGain = this.context.createGain()
-    this.setMasterVolume(this.masterVolume)
+    this.setMasterVolume(masterVolume)
 
     this.nodeMerger.addOutput(this.masterVolumeGain)
     this.masterVolumeGain.connect(context.destination)
@@ -56,7 +53,7 @@ export default class AudioStreamMixer {
     const response = await fetch(url)
     const buffer = await response.arrayBuffer()
 
-    const decodedData = await this.context.decodeAudio(buffer)
+    const decodedData = await this.context.decodeAudioData(buffer)
     this.audioBufferMap.set(key, decodedData)
   }
 
@@ -68,11 +65,10 @@ export default class AudioStreamMixer {
       throw new Error(`Unloaded buffer: key name of ${key}}`)
     }
 
-    const source = this.context.createBufferSourceNode(buffer)
-    const fileVolumeGain = this.context.createGainNode(
-      this.fileVolume,
-      this.maxFileGain
-    )
+    const source = this.context.createBufferSource()
+    source.buffer = buffer
+    const fileVolumeGain = this.context.createGain()
+    fileVolumeGain.gain.value = FILE_GAIN
     source.connect(fileVolumeGain)
     this.nodeMerger.addInput(fileVolumeGain)
     this.playingFileCount++
