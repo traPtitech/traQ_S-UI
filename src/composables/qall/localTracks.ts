@@ -116,7 +116,7 @@ export const republishVideo = async (
 export const isScreenShareSource = (source: Track.Source) =>
   source === Track.Source.ScreenShare
 
-export const unpublishVideo = async (
+const unpublishVideo = async (
   target: CallSession,
   publication: LocalTrackPublication
 ) => {

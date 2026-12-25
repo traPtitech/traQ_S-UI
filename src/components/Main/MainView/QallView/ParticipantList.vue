@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { User } from '@traptitech/traq'
 
-import { computed, ref, useCssModule, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
@@ -18,9 +18,6 @@ const { getVolume, setVolume } = useQallVolume()
 // 自分の音は鳴らさないので、音量は変えられない
 const isLocal = computed(() => !trackInfo.isRemote)
 
-const isMuted = ref(false)
-
-const style = useCssModule()
 const minValue = 0
 const maxValue = 2
 const volume = ref<number | string>(getVolume(trackInfo))
@@ -28,13 +25,12 @@ const volume = ref<number | string>(getVolume(trackInfo))
 const sliderStyle = computed(() => {
   const val = Number(volume.value)
   const percent = ((val - minValue) / (maxValue - minValue)) * 100
-  const startColor = isMuted.value ? '#6b7d8a' : '#005BAC'
   // TODO ここもSCSS変数でかける？
   return {
     background: `
       linear-gradient(to right,
-        ${startColor} 0%,
-        ${startColor} ${percent}%,
+        #005BAC 0%,
+        #005BAC ${percent}%,
         #ced6db ${percent}%,
         #ced6db 100%)
     `
@@ -55,10 +51,6 @@ const onInput = (e: Event) => {
     perDevice: deviceLabel !== undefined
   })
 }
-const volumeSliderClass = computed(() => ({
-  [style.volumeSlider]: true,
-  [style.muted]: isMuted.value
-}))
 </script>
 
 <template>
@@ -70,15 +62,8 @@ const volumeSliderClass = computed(() => ({
         {{ isLocal ? 'この端末' : deviceLabel }}
       </span>
       <!-- TODO: Qall: ミュートを実装する -->
-      <!-- <button :class="$style.micIconButton">
-        <a-icon v-if="isMuted" name="microphone-off" mdi />
-      </button> -->
     </div>
     <div :class="$style.rightSide">
-      <!-- <button :class="$style.iconButton" @click="toggleMute(trackInfo)">
-        <a-icon v-if="isMuted" name="volume-off" :size="24" mdi />
-        <a-icon v-else name="volume-high" mdi :size="24" />
-      </button> -->
       <input
         v-if="!isLocal"
         :value="volume"
@@ -87,7 +72,7 @@ const volumeSliderClass = computed(() => ({
         :max="maxValue"
         step="0.01"
         :style="sliderStyle"
-        :class="volumeSliderClass"
+        :class="$style.volumeSlider"
         :title="deviceLabel ? 'この端末の音量 (通話中のみ)' : undefined"
         @input="onInput"
       />
@@ -124,25 +109,11 @@ const volumeSliderClass = computed(() => ({
   @include size-caption;
 }
 
-.micIconButton {
-  margin-left: 4px;
-  color: black;
-  cursor: pointer;
-}
-
 .rightSide {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.iconButton {
-  width: 40px;
-  height: 40px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
 }
 
 .volumeSlider {
@@ -202,20 +173,5 @@ const volumeSliderClass = computed(() => ({
     border-radius: 8px;
     cursor: pointer;
   }
-}
-
-.muted::-webkit-slider-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-.muted::-moz-range-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-.muted::-ms-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-
-.accountMinusButton {
-  cursor: pointer;
-  color: $theme-accent-error-default;
 }
 </style>

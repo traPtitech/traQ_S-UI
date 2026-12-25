@@ -2,7 +2,6 @@ import { type Ref, computed, ref, shallowRef, toRaw, watch } from 'vue'
 
 import type {
   LocalParticipant,
-  LocalTrack,
   LocalTrackPublication,
   Participant,
   RemoteParticipant,
@@ -27,7 +26,6 @@ import {
   isScreenShareSource,
   republishVideo,
   stopVideos,
-  unpublishVideo,
   withdrawTrack,
   withdrawTracks
 } from './localTracks'
@@ -531,9 +529,6 @@ const runVideoStop = async (stop: (target: CallSession) => Promise<void>) => {
   }
 }
 
-const removeVideoTrack = (localpublication: LocalTrackPublication) =>
-  runVideoStop(target => unpublishVideo(target, localpublication))
-
 const stopCamera = () => {
   session.value?.cancelStarts('camera')
   return runVideoStop(target => stopVideos(target, 'camera'))
@@ -541,21 +536,6 @@ const stopCamera = () => {
 const stopScreenShare = () => {
   session.value?.cancelStarts('screenShare')
   return runVideoStop(target => stopVideos(target, 'screenShare'))
-}
-
-const setLocalTrackMute = async (track: LocalTrack, muted: boolean) => {
-  if (muted) {
-    await track.mute()
-  } else {
-    await track.unmute()
-  }
-}
-
-const setTrackEnabled = (
-  publication: RemoteTrackPublication,
-  muted: boolean
-) => {
-  publication.setEnabled(!muted)
 }
 
 const publishData = async (data: { type: 'stamp'; message: string }) => {
@@ -576,7 +556,6 @@ export const useLiveKitSDK = () => {
     addScreenShareTrack,
     addCameraTrack,
     backgroundFile,
-    removeVideoTrack,
     stopCamera,
     stopScreenShare,
     isCameraOn,
@@ -587,8 +566,6 @@ export const useLiveKitSDK = () => {
     participantIdentities,
     audioOutput,
     publishData,
-    setTrackEnabled,
-    setLocalTrackMute,
     toggleMicTrack,
     tracksMap,
     screenShareTrackSidMap,

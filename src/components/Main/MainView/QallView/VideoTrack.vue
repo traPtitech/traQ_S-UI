@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  onActivated,
-  onMounted,
-  onUnmounted,
-  ref,
-  useTemplateRef,
-  watchEffect
-} from 'vue'
+import { onActivated, onMounted, onUnmounted, useTemplateRef } from 'vue'
 
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 
@@ -15,12 +8,6 @@ const { trackInfo } = defineProps<{
 }>()
 
 const videoElement = useTemplateRef<HTMLVideoElement>('videoElement')
-const volume = ref(1)
-watchEffect(() => {
-  if (videoElement.value) {
-    videoElement.value.volume = volume.value
-  }
-})
 
 // 外れるころにはトラックも要素も参照できないので、つないだときのものを外す
 let detach = (): void => undefined

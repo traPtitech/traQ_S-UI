@@ -196,18 +196,13 @@ const useDevicesInfo = () => {
   const audioOutputDevices = computed(() =>
     devices.value.filter(d => d.kind === 'audiooutput' && d.deviceId !== '')
   )
-  const videoInputDevices = computed(() =>
-    devices.value.filter(d => d.kind === 'videoinput')
-  )
 
   return {
-    devices,
     fetchFailed,
     needsPermission,
     requestPermission,
     audioInputDevices,
-    audioOutputDevices,
-    videoInputDevices
+    audioOutputDevices
   }
 }
 

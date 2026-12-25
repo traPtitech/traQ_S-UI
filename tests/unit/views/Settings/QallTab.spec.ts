@@ -25,7 +25,6 @@ vi.mock('/@/store/app/rtcSettings', async () => {
     voicePitch: ref(1),
     voiceRate: ref(1.2),
     voiceVolume: ref(1),
-    isMute: ref(false),
     restoring: ref(false),
     ensureDeviceIds,
     selectAvailableAudioInput: () => false

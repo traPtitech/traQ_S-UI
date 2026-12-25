@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 
-import { type LocalAudioTrack, Track } from 'livekit-client'
+import { Track } from 'livekit-client'
 
 import {
   type TrackInfo,
@@ -21,7 +21,6 @@ const {
   joinRoom,
   leaveRoom,
   addScreenShareTrack,
-  removeVideoTrack,
   stopCamera,
   stopScreenShare,
   isCameraOn,
@@ -32,7 +31,6 @@ const {
   participantIdentities,
   addCameraTrack,
   backgroundFile,
-  setLocalTrackMute,
   publishData,
   toggleMicTrack,
   tracksMap,
@@ -48,9 +46,6 @@ const { addQueue, stop: stopReading } = useTts()
 
 const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
-
-const setSpeakerMute = (track: LocalAudioTrack, muted: boolean) =>
-  setLocalTrackMute(track, muted)
 
 messageMitt.on('addMessage', ({ message }) => {
   if (!rtcSettings.isTtsEnabled.value) return
@@ -199,11 +194,9 @@ export const useQall = () => {
     addScreenShareTrack,
     addCameraTrack,
     backgroundFile,
-    removeVideoTrack,
     stopCamera,
     stopScreenShare,
     publishData,
-    setSpeakerMute,
     toggleMicMute: toggleMicTrack,
     tracksMap,
     cardTracksMap,
