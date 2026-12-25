@@ -2,7 +2,6 @@ import { type Ref, toRef, unref } from 'vue'
 
 import { promisifyRequest } from 'idb-keyval'
 import { acceptHMRUpdate, defineStore } from 'pinia'
-import { debounce } from 'throttle-debounce'
 
 import useIndexedDbValue, {
   key
@@ -36,13 +35,9 @@ const useUserVolumePinia = defineStore('store/app/userVolume', () => {
     // toRawしちゃうとreactiveで包めなくなるので、そうはしない
     state.value.set(unref(cId), window.structuredClone(v))
   }
-  const setUserVolume = debounce(100, (userId: string, volume: number) => {
-    setStore(userId, volume)
-  })
   return {
     getStore,
     setStore,
-    setUserVolume,
     restoringPromise
   }
 })

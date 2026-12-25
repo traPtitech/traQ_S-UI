@@ -1,10 +1,9 @@
-import { reactive, shallowReactive } from 'vue'
+import { reactive, shallowReactive, shallowRef } from 'vue'
 
 import type { LocalTrack, Room } from 'livekit-client'
 
 import type { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
-import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 
 import type { Camera } from './camera'
 import type { Microphone } from './microphone'
@@ -27,9 +26,11 @@ export class CallSession {
   readonly room: Room
   readonly audioOutput: AudioOutput
   mixer?: AudioStreamMixer
-  mixerContext?: ExtendedAudioContext
+  mixerContext?: AudioContext
   /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
   private readonly mic = shallowReactive<{ current?: Microphone }>({})
+  /** カメラの背景に選んだファイル。次の通話で映さないよう、通話ごとに選ぶ */
+  readonly backgroundFile = shallowRef<File>()
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
   joined = false
   /** 通話中に発言権限が変わったか。変わった後のマイクは、ミュートで始めるか本人がボタンで始める */

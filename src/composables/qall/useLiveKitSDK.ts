@@ -2,7 +2,6 @@ import { type Ref, computed, ref, shallowRef, toRaw, watch } from 'vue'
 
 import type {
   LocalParticipant,
-  LocalTrack,
   LocalTrackPublication,
   Participant,
   RemoteParticipant,
@@ -18,7 +17,6 @@ import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
-import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
@@ -29,7 +27,6 @@ import {
   releaseVideo,
   republishVideo,
   stopVideos,
-  unpublishVideo,
   withdrawTrack,
   withdrawTracks
 } from './localTracks'
@@ -113,6 +110,8 @@ function handleTrackSubscribed(
   publication: RemoteTrackPublication,
   participant: RemoteParticipant
 ) {
+  // 再接続の間に外れたトラックも、つながってから遅れて届く
+  if (publication.track !== track) return
   if (track.kind === Track.Kind.Video || track.kind === Track.Kind.Audio) {
     // attach it to a new HTMLVideoElement or HTMLAudioElement
     tracksMap.value.set(publication.trackSid, {
@@ -316,7 +315,7 @@ const prepareSoundEffects = (
   microphonePrepared: Promise<void>
 ) => {
   try {
-    const context = new ExtendedAudioContext()
+    const context = new AudioContext()
     target.mixerContext = context
     target.hold(resumeOnGesture(context))
     target.audioOutput.start(
@@ -330,7 +329,7 @@ const prepareSoundEffects = (
 
 const startSoundEffects = async (
   target: CallSession,
-  context: ExtendedAudioContext,
+  context: AudioContext,
   microphonePrepared: Promise<void>
 ) => {
   if (target.mixer) return
@@ -375,10 +374,6 @@ const joinRoom = async (
     const endpoint = (await apis.getQallEndpoints()).data.endpoint
     const token = (await apis.getLiveKitToken(roomName, asWebinar)).data.token
     if (!isCurrent()) return false
-
-    // pre-warm connection, this can be called as early as your page is loaded
-    //room.prepareConnection("https://livekit-test.trap.show:39357", token);
-    await newRoom.prepareConnection(endpoint, token)
 
     // set up event listeners
     newRoom
@@ -438,7 +433,6 @@ const joinRoom = async (
       newRoom.localParticipant?.permissions?.canPublish ?? false
     isWebinar.value = parseIsWebinar(newRoom.metadata)
     updateParticipants()
-    await newRoom.localParticipant.setAttributes({})
   } catch (e) {
     if (!isCurrent()) {
       await newSession.close({ silent: true })
@@ -559,6 +553,14 @@ const sessionForVideo = () => {
   return current
 }
 
+/** カメラの背景に選んだファイル。通話が終わると手放す */
+const backgroundFile = computed({
+  get: () => session.value?.backgroundFile.value,
+  set: file => {
+    if (session.value) session.value.backgroundFile.value = file
+  }
+})
+
 const addCameraTrack = async (
   device?: MediaDeviceInfo,
   backgroundType: BackgroundType = 'original',
@@ -591,9 +593,6 @@ const runVideoStop = async (stop: (target: CallSession) => Promise<void>) => {
   }
 }
 
-const removeVideoTrack = (localpublication: LocalTrackPublication) =>
-  runVideoStop(target => unpublishVideo(target, localpublication))
-
 const stopCamera = () => {
   session.value?.cancelStarts('camera')
   return runVideoStop(target => stopVideos(target, 'camera'))
@@ -601,21 +600,6 @@ const stopCamera = () => {
 const stopScreenShare = () => {
   session.value?.cancelStarts('screenShare')
   return runVideoStop(target => stopVideos(target, 'screenShare'))
-}
-
-const setLocalTrackMute = async (track: LocalTrack, muted: boolean) => {
-  if (muted) {
-    await track.mute()
-  } else {
-    await track.unmute()
-  }
-}
-
-const setTrackEnabled = (
-  publication: RemoteTrackPublication,
-  muted: boolean
-) => {
-  publication.setEnabled(!muted)
 }
 
 const publishData = async (data: { type: 'stamp'; message: string }) => {
@@ -635,7 +619,7 @@ export const useLiveKitSDK = () => {
     leaveRoom,
     addScreenShareTrack,
     addCameraTrack,
-    removeVideoTrack,
+    backgroundFile,
     stopCamera,
     stopScreenShare,
     isCameraOn,
@@ -647,8 +631,6 @@ export const useLiveKitSDK = () => {
     localIdentity,
     audioOutput,
     publishData,
-    setTrackEnabled,
-    setLocalTrackMute,
     toggleMicTrack,
     tracksMap,
     screenShareTrackSidMap,

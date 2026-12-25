@@ -17,12 +17,6 @@ const user = computed(() => usersMap.value.get(trackInfo.userId))
 
 <template>
   <div :class="$style.UserCard">
-    <!-- <button
-      v-if="!trackInfo.isRemote && trackInfo.trackPublication"
-      @click="removeVideoTrack(trackInfo.trackPublication)"
-    >
-      Remove Video
-    </button> -->
     <VideoTrack :track-info="trackInfo" :class="$style.video" />
     <div :class="$style.NameLabel">
       {{ user?.name }}

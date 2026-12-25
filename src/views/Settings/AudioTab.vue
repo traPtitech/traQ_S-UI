@@ -75,7 +75,7 @@
 // Qall関連のcomposableを利用
 import type { SoundboardItem } from '@traptitech/traq'
 
-import { onMounted, ref, useTemplateRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 
 import { isAxiosError } from 'axios'
 
@@ -98,7 +98,11 @@ const isUploading = ref(false)
 // StampPicker関連
 const stampId = ref('')
 const stampPickerButton = useTemplateRef<HTMLButtonElement>('stampPickerButton')
-const { toggleStampPicker } = useStampPickerInvoker(
+const {
+  isThisOpen: isStampPickerOpen,
+  toggleStampPicker,
+  closeStampPicker
+} = useStampPickerInvoker(
   async stampData => {
     stampId.value = stampData.id
   },
@@ -106,6 +110,10 @@ const { toggleStampPicker } = useStampPickerInvoker(
   false,
   'bottom-left'
 )
+onBeforeUnmount(() => {
+  if (isStampPickerOpen.value) closeStampPicker()
+})
+
 const soundboardList = ref<SoundboardItem[]>([])
 
 // エラーメッセージなどUI表示

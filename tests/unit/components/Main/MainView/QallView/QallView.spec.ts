@@ -2,15 +2,12 @@ import { nextTick, ref } from 'vue'
 
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
-import { createPinia, setActivePinia } from 'pinia'
+import { type Pinia, createPinia, setActivePinia } from 'pinia'
 
 import QallView from '/@/components/Main/MainView/QallView/QallView.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
+import { useStampPicker } from '/@/store/ui/stampPicker'
 
-// 子の部品が読み込む音声まわりは、読み込めればよい
-vi.hoisted(() => {
-  globalThis.AudioContext ??= class {} as unknown as typeof AudioContext
-})
 const qall = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('/@/composables/qall/useQall', () => ({
   useQall: () => qall.value
@@ -22,19 +19,13 @@ vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
 vi.mock('/@/store/entities/users', () => ({
   useUsersStore: () => ({ usersMap: ref(new Map()) })
 }))
-vi.mock('/@/store/ui/stampPicker', () => ({
-  useStampPickerInvoker: () => ({ openStampPicker: vi.fn() })
-}))
 
 describe('QallView', () => {
+  let pinia: Pinia
+
   beforeEach(() => {
-    setActivePinia(createPinia())
-    // 設定は画面を作り直しても残る
-    const { selectedCameraId, backgroundType, backgroundImage } =
-      useCameraSettings()
-    selectedCameraId.value = ''
-    backgroundType.value = 'original'
-    backgroundImage.value = undefined
+    pinia = createPinia()
+    setActivePinia(pinia)
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: Object.assign(new EventTarget(), {
@@ -47,6 +38,7 @@ describe('QallView', () => {
       leaveQall: vi.fn(),
       addScreenShareTrack: vi.fn(),
       addCameraTrack: vi.fn(),
+      backgroundFile: ref<File>(),
       stopCamera: vi.fn(),
       stopScreenShare: vi.fn(),
       publishData: vi.fn(),
@@ -67,12 +59,16 @@ describe('QallView', () => {
       localIdentity: ref(''),
       isSubView: ref(false)
     }
+    // 設定は画面を作り直しても残る
+    const { selectedCameraId, backgroundType } = useCameraSettings()
+    selectedCameraId.value = ''
+    backgroundType.value = 'original'
   })
 
   const mountView = () =>
     shallowMount(QallView, {
       global: {
-        plugins: [createPinia()],
+        plugins: [pinia],
         stubs: { QallMessageView: { template: '<div><slot /></div>' } }
       }
     })
@@ -115,10 +111,10 @@ describe('QallView', () => {
       cameras as MediaDeviceInfo[]
     const wrapper = mountView()
     await flushPromises()
-    const { backgroundType, backgroundImage } = useCameraSettings()
+    const { backgroundType, backgroundFile } = useCameraSettings()
     const image = new File([], 'background.png')
     backgroundType.value = 'file'
-    backgroundImage.value = image
+    backgroundFile.value = image
 
     await buttonOf(wrapper, 'video-off')?.props('onClick')()
 
@@ -212,6 +208,36 @@ describe('QallView', () => {
       'blur',
       undefined
     )
+  })
+
+  it('opens where the browser gives no devices', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: undefined
+    })
+    const warn = vi.spyOn(console, 'warn').mockReturnValue()
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(buttonOf(wrapper, 'video-off')).toBeDefined()
+    expect(warn).toHaveBeenCalledWith(
+      '[Qall] failed to list the cameras',
+      expect.any(TypeError)
+    )
+    warn.mockRestore()
+  })
+
+  it('closes its reaction picker when it is left', async () => {
+    const { isStampPickerShown } = useStampPicker()
+    const wrapper = mountView()
+    wrapper
+      .findAllComponents({ name: 'CallControlButtonSmall' })
+      .find(b => b.props('icon') === 'add_reaction')
+      ?.props('onClick')()
+    expect(isStampPickerShown.value).toBe(true)
+
+    wrapper.unmount()
+    expect(isStampPickerShown.value).toBe(false)
   })
 
   it.each([

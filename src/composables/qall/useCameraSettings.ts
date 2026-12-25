@@ -6,7 +6,6 @@ import { useToastStore } from '/@/store/ui/toast'
 const videoInputs = ref<MediaDeviceInfo[]>([])
 const chosenCameraId = ref('')
 const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
-const backgroundImage = ref<File>()
 
 /** 使うカメラ。まだ選んでいないか、選んだものがなければ先頭のカメラ */
 const selectedVideoInput = computed(
@@ -22,20 +21,26 @@ const selectedCameraId = computed({
 })
 
 const updateVideoInputs = async () => {
-  const devices = await navigator.mediaDevices.enumerateDevices()
-  videoInputs.value = devices.filter(d => d.kind === 'videoinput')
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    videoInputs.value = devices.filter(d => d.kind === 'videoinput')
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to list the cameras', e)
+  }
 }
 
 /**
- * カメラと背景の設定。通話画面のボタンと詳細設定で同じものを使う
+ * カメラと背景の設定。通話画面のボタンと詳細設定で同じものを使う。
+ * 背景のファイルは通話ごと、ほかは次の通話でも使う
  */
 export const useCameraSettings = () => {
-  const { addCameraTrack } = useQall()
+  const { addCameraTrack, backgroundFile } = useQall()
   const { addErrorToast, addInfoToast } = useToastStore()
 
   const startCamera = async () => {
     // 選んだつもりの背景なしで、実際の背景を映さない
-    if (backgroundType.value === 'file' && !backgroundImage.value) {
+    if (backgroundType.value === 'file' && !backgroundFile.value) {
       addErrorToast('背景画像を選択してください')
       return
     }
@@ -48,7 +53,7 @@ export const useCameraSettings = () => {
     const isAdded = await addCameraTrack(
       selectedVideoInput.value,
       backgroundType.value,
-      backgroundImage.value
+      backgroundFile.value
     )
     // 許可するまでカメラの名前とIDは分からないので、使えたら一覧を取り直す
     if (isAdded) await updateVideoInputs()
@@ -58,7 +63,7 @@ export const useCameraSettings = () => {
     videoInputs,
     selectedCameraId,
     backgroundType,
-    backgroundImage,
+    backgroundFile,
     updateVideoInputs,
     startCamera
   }

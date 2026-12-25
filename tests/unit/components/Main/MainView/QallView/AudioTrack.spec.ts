@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import AudioTrack from '/@/components/Main/MainView/QallView/AudioTrack.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import { useRtcSettings } from '/@/store/app/rtcSettings'
 
 const output = vi.hoisted(() => ({ start: vi.fn(), remove: vi.fn() }))
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
@@ -87,6 +88,23 @@ describe('AudioTrack', () => {
 
     wrapper.unmount()
     expect(output.remove).toHaveBeenCalledExactlyOnceWith(context)
+  })
+
+  it('follows the volume of the person and the master volume', async () => {
+    const { masterVolume } = useRtcSettings()
+    onTestFinished(() => {
+      masterVolume.value = 0.5
+    })
+    const { wrapper } = mountTrack()
+    expect(gain.gain.value).toBe(1)
+    const ramp = gain.gain.exponentialRampToValueAtTime
+
+    await wrapper.setProps({ volume: 0.5 })
+    expect(ramp.mock.lastCall?.[0]).toBe(0.5)
+
+    masterVolume.value = 0.25
+    await flushPromises()
+    expect(ramp.mock.lastCall?.[0]).toBe(0.25)
   })
 
   it('detaches the element it attached even after the track is gone from the publication', () => {

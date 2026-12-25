@@ -12,24 +12,36 @@ import rnnoiseSimdWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.w
 import speexWasmPath from '@sapphi-red/web-noise-suppressor/speex.wasm?url'
 import speexWorkletPath from '@sapphi-red/web-noise-suppressor/speexWorklet.js?url'
 
+/** 取得に失敗してエラーページが返っても投げられず、そのまま使うと無音になる */
+const checkWasm = (binary: ArrayBuffer) => {
+  if (!WebAssembly.validate(binary)) {
+    throw new Error('The noise suppressor could not be downloaded')
+  }
+  return binary
+}
+
 let rnnoiseWasmBinary: Promise<ArrayBuffer> | undefined
 const loadRnnoiseWasmBinary = () => {
   rnnoiseWasmBinary ??= loadRnnoise({
     url: rnnoiseWasmPath,
     simdUrl: rnnoiseSimdWasmPath
-  }).catch(e => {
-    rnnoiseWasmBinary = undefined
-    throw e
   })
+    .then(checkWasm)
+    .catch(e => {
+      rnnoiseWasmBinary = undefined
+      throw e
+    })
   return rnnoiseWasmBinary
 }
 
 let speexWasmBinary: Promise<ArrayBuffer> | undefined
 const loadSpeexWasmBinary = () => {
-  speexWasmBinary ??= loadSpeex({ url: speexWasmPath }).catch(e => {
-    speexWasmBinary = undefined
-    throw e
-  })
+  speexWasmBinary ??= loadSpeex({ url: speexWasmPath })
+    .then(checkWasm)
+    .catch(e => {
+      speexWasmBinary = undefined
+      throw e
+    })
   return speexWasmBinary
 }
 
@@ -54,9 +66,14 @@ export const createNoiseGateNode = async (
   openThreshold: number
 ) => {
   await context.audioWorklet.addModule(noiseGateWorkletPath)
-  return new NoiseGateWorkletNode(context, {
+  const node = new NoiseGateWorkletNode(context, {
     openThreshold,
     holdMs: 90,
     maxChannels: 2
   })
+  // 入力が一度でも途切れると二度と動かなくなるので、マイクがない間も無音を入れておく
+  const silence = new ConstantSourceNode(context, { offset: 0 })
+  silence.connect(node)
+  silence.start()
+  return node
 }

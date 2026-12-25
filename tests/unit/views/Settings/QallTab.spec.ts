@@ -25,7 +25,6 @@ vi.mock('/@/store/app/rtcSettings', async () => {
     voicePitch: ref(1),
     voiceRate: ref(1.2),
     voiceVolume: ref(1),
-    isMute: ref(false),
     restoring: ref(false),
     ensureDeviceIds,
     selectAvailableAudioInput: () => false
@@ -57,6 +56,17 @@ describe('QallTab', () => {
         enumerateDevices: vi.fn(async () => [hiddenMicrophone])
       })
     })
+  })
+
+  it('stops listening for voices when it is closed', () => {
+    const add = vi.spyOn(speechSynthesis, 'addEventListener')
+    const remove = vi.spyOn(speechSynthesis, 'removeEventListener')
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    expect(add).toHaveBeenCalledOnce()
+    expect(remove).not.toHaveBeenCalled()
+
+    wrapper.unmount()
+    expect(remove.mock.calls).toEqual(add.mock.calls)
   })
 
   it('opens on a browser that cannot read messages aloud', async () => {

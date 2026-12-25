@@ -1,8 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
+import { createPinia, setActivePinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
 import FormButton from '/@/components/UI/FormButton.vue'
+import { useStampPicker } from '/@/store/ui/stampPicker'
 import AudioTab from '/@/views/Settings/AudioTab.vue'
 
 const toast = vi.hoisted(() => ({
@@ -10,14 +12,17 @@ const toast = vi.hoisted(() => ({
   addSuccessToast: vi.fn()
 }))
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
-vi.mock('/@/store/ui/stampPicker', () => ({
-  useStampPickerInvoker: () => ({ toggleStampPicker: vi.fn() })
-}))
 const apis = vi.hoisted(() => ({
   getSoundboardList: vi.fn(async () => ({ data: [] })),
   postSoundboard: vi.fn()
 }))
 vi.mock('/@/lib/apis', () => ({ default: apis }))
+vi.mock('/@/store/entities/stampPalettes', async () => {
+  const { ref } = await import('vue')
+  return {
+    useStampPalettesStore: () => ({ nonEmptyStampPaletteIds: ref([]) })
+  }
+})
 vi.mock('/@/components/UI/AStamp.vue', () => ({
   default: { render: () => null }
 }))
@@ -45,6 +50,20 @@ const rejection = (status: number) =>
 describe('AudioTab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    setActivePinia(createPinia())
+  })
+
+  it('closes its stamp picker when it is left', async () => {
+    const { isStampPickerShown } = useStampPicker()
+    const wrapper = await selectFile('sound.mp3')
+    wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === 'アイコンスタンプを選択 (任意)')
+      ?.vm.$emit('click')
+    expect(isStampPickerShown.value).toBe(true)
+
+    wrapper.unmount()
+    expect(isStampPickerShown.value).toBe(false)
   })
 
   it('keeps the name from the file within what the server accepts', async () => {

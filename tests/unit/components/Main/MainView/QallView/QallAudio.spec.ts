@@ -14,19 +14,20 @@ vi.mock('/@/components/Main/MainView/QallView/VoiceComponent.vue', () => ({
   default: { name: 'VoiceComponent', props: ['trackInfo'], render: () => null }
 }))
 
-const remoteAudio = (source: Track.Source) => ({
-  isRemote: true,
+const audio = (source: Track.Source, isRemote = true) => ({
+  isRemote,
   trackPublication: { kind: 'audio', source },
   userId: 'user',
   identity: 'user_device'
 })
 
 describe('QallAudio', () => {
-  it('leaves the sound of a screen share to its card', () => {
+  it('plays the others, leaving the sound of a screen share to its card', () => {
     qall.tracksMap = ref(
       new Map([
-        ['TR_mic', remoteAudio(Track.Source.Microphone)],
-        ['TR_share', remoteAudio(Track.Source.ScreenShareAudio)]
+        ['TR_me', audio(Track.Source.Microphone, false)],
+        ['TR_mic', audio(Track.Source.Microphone)],
+        ['TR_share', audio(Track.Source.ScreenShareAudio)]
       ])
     )
 
@@ -34,7 +35,7 @@ describe('QallAudio', () => {
 
     const voices = wrapper.findAllComponents({ name: 'VoiceComponent' })
     expect(voices.map(v => v.props('trackInfo'))).toEqual([
-      remoteAudio(Track.Source.Microphone)
+      audio(Track.Source.Microphone)
     ])
   })
 })

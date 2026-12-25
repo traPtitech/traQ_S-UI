@@ -110,4 +110,31 @@ describe('useRoomsStore', () => {
 
     expect(rooms.value).toHaveLength(0)
   })
+
+  it.each([
+    ['before', [0, 1]],
+    ['after', [1, 0]]
+  ])(
+    'drops people who left while disconnected when the old request finishes %s the new one',
+    async (_, order) => {
+      usersMap.value = new Map([[userId, { id: userId } as User]])
+      const requests: ((value: unknown) => void)[] = []
+      mockGetRooms.mockImplementation(
+        () => new Promise(resolve => requests.push(resolve))
+      )
+      const { rooms, fetchRooms } = useRoomsStore(pinia)
+      const fetching = fetchRooms()
+
+      listeners.get('reconnect')?.(undefined)
+      expect(requests).toHaveLength(2)
+      const responses = [{ data: [roomState] }, { data: [] }]
+      for (const index of order) {
+        requests[index]?.(responses[index])
+        await new Promise(resolve => setTimeout(resolve, 0))
+      }
+      await fetching
+
+      expect(rooms.value).toEqual([])
+    }
+  )
 })

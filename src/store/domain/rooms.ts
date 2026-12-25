@@ -32,9 +32,8 @@ type Room = {
 }
 type Rooms = Room[]
 
-const getRooms = createSingleflight(
-  (...args: Parameters<typeof apis.getRooms>) => apis.getRooms(...args)
-)
+/** 同じrevisionの間に重ねて呼ぶと、1回の取得を使い回す */
+const getRooms = createSingleflight((_revision: number) => apis.getRooms())
 
 const useRoomsStorePinia = defineStore('domain/rooms', () => {
   type RoomStates =
@@ -69,7 +68,8 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
       .filter((room): room is Room => !!room.channel && !room.channel.archived)
   )
 
-  let receivedEvents = 0
+  /** 一覧の更新か再接続のたびに増やす。それより前に始めた取得の結果は古い */
+  let revision = 0
 
   const fetchRooms = async ({
     ignoreCache = false
@@ -78,9 +78,9 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
       return rooms.value
     }
 
-    const receivedEventsBeforeFetch = receivedEvents
-    const [{ data }, shared] = await getRooms()
-    if (!shared && receivedEvents === receivedEventsBeforeFetch) {
+    const revisionBeforeFetch = revision
+    const [{ data }, shared] = await getRooms(revisionBeforeFetch)
+    if (!shared && revision === revisionBeforeFetch) {
       roomStates.value = data ?? []
       roomsFetched.value = true
     }
@@ -88,12 +88,13 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
   }
 
   wsListener.on('QALL_ROOM_STATE_CHANGED', ({ roomStates: states }) => {
-    receivedEvents++
+    revision++
     roomStates.value = states ?? []
     roomsFetched.value = true
   })
 
   wsListener.on('reconnect', () => {
+    revision++
     fetchRooms({ ignoreCache: true })
   })
 

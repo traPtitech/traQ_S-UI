@@ -9,14 +9,20 @@ import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({}))
 
 const track = (trackSid: string, isRemote: boolean) =>
-  ({ isRemote, trackPublication: { trackSid } }) as unknown as TrackInfo
+  ({
+    isRemote,
+    identity: 'user_device',
+    trackPublication: { trackSid }
+  }) as unknown as TrackInfo
 
-const mountShare = (props: { isRemote?: boolean; notMute?: boolean } = {}) => {
-  const { isRemote = true, notMute = true } = props
+const mountShare = (
+  props: { isRemote?: boolean; notMute?: boolean; sid?: string } = {}
+) => {
+  const { isRemote = true, notMute = true, sid = '1' } = props
   return shallowMount(ScreenShareComponent, {
     props: {
-      trackInfo: track('TR_v', isRemote),
-      audioTrackInfo: track('TR_a', isRemote),
+      trackInfo: track(`TR_v${sid}`, isRemote),
+      audioTrackInfo: track(`TR_a${sid}`, isRemote),
       notMute
     },
     global: { plugins: [createPinia()] }
@@ -28,13 +34,16 @@ describe('ScreenShareComponent', () => {
     clearParticipantVolumes()
   })
 
-  it('keeps the volume after the share is shown again', async () => {
+  it('keeps the volume after the share is shown or published again', async () => {
     const first = mountShare()
     await first.find('input').setValue('0.5')
     expect(first.findComponent(AudioTrack).props('volume')).toBe(0.5)
     first.unmount()
 
-    expect(mountShare().findComponent(AudioTrack).props('volume')).toBe(0.5)
+    const shownVolume = (sid: string) =>
+      mountShare({ sid }).findComponent(AudioTrack).props('volume')
+    expect(shownVolume('1')).toBe(0.5)
+    expect(shownVolume('2')).toBe(0.5)
   })
 
   it.each([

@@ -60,6 +60,7 @@ describe('rtcSettings migrations', () => {
     const stored = await readStoredState()
     expect(stored['masterVolume']).toBe(0.4)
     expect(stored).not.toHaveProperty('isEnabled')
+    expect(stored).not.toHaveProperty('isMute')
   })
 
   it('moves the old "none" noise suppression to the browser default', async () => {
@@ -91,6 +92,21 @@ describe('rtcSettings migrations', () => {
 
     await vi.waitFor(() => expect(masterVolume.value).toBe(0.25))
     expect(noiseSuppression.value).toBe('browser')
+  })
+
+  it('keeps the settings saved before the mute flag was added', async () => {
+    await writeStoredState(2, {
+      isEnabled: true,
+      masterVolume: 0.8,
+      noiseSuppression: 'rnnoise'
+    })
+
+    const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+    const { masterVolume, noiseSuppression } = useRtcSettings()
+
+    await vi.waitFor(() => expect(masterVolume.value).toBe(0.4))
+    expect(noiseSuppression.value).toBe('rnnoise')
+    expect((await readStoredState())['noiseSuppression']).toBe('rnnoise')
   })
 
   it('halves the master volume only once', async () => {

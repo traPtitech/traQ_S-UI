@@ -22,7 +22,6 @@ type State = {
   voicePitch: number
   voiceRate: number
   voiceVolume: number
-  isMute: boolean
 }
 
 const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
@@ -36,8 +35,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
     voiceName: '',
     voicePitch: 1,
     voiceRate: 1.2,
-    voiceVolume: 1,
-    isMute: false
+    voiceVolume: 1
   }
 
   const [state, restoring, restoringPromise] = useIndexedDbValue(
@@ -69,16 +67,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         const setReq = store.put(state, key)
         await promisifyRequest(setReq)
       },
-
-      3: async getStore => {
-        const store = getStore()
-        const getReq = store.get(key)
-        const state = await promisifyRequest<
-          Record<string, unknown> | undefined
-        >(getReq)
-        const setReq = store.put({ ...state, isMute: false }, key)
-        await promisifyRequest(setReq)
-      },
+      // 3は、いまは使わないisMuteを足すだけだった
       4: async getStore => {
         const store = getStore()
         const getReq = store.get(key)
@@ -96,6 +85,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
           | {
               masterVolume?: unknown
               isEnabled?: unknown
+              isMute?: unknown
               noiseSuppression?: unknown
             }
           | undefined
@@ -103,6 +93,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         // isEnabledを消すのと同じ書き込みで半分にするので、別のタブや中断で二度走っても半分にしない
         if (!state || !('isEnabled' in state)) return
         delete state.isEnabled
+        delete state.isMute
         if (typeof state.masterVolume === 'number') {
           state.masterVolume = state.masterVolume / 2
         }

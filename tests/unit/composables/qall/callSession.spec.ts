@@ -5,7 +5,6 @@ import type { Camera } from '/@/composables/qall/camera'
 import type { Microphone } from '/@/composables/qall/microphone'
 import { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
-import type ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 
 const createRoom = () => {
   const disconnect = vi.fn(async () => undefined)
@@ -42,7 +41,7 @@ describe('CallSession', () => {
     const microphone = createMicrophone()
     session.adoptMicrophone(microphone)
     const mixerContext = { close: vi.fn(async () => undefined) }
-    session.mixerContext = mixerContext as unknown as ExtendedAudioContext
+    session.mixerContext = mixerContext as unknown as AudioContext
     const mixer = { playFileSource: vi.fn(async () => undefined) }
     session.mixer = mixer as unknown as AudioStreamMixer
     const camera = createCamera()
@@ -106,7 +105,7 @@ describe('CallSession', () => {
       playFileSource: vi.fn(() => new Promise<void>(() => undefined))
     } as unknown as AudioStreamMixer
     const mixerContext = { close: vi.fn(async () => undefined) }
-    session.mixerContext = mixerContext as unknown as ExtendedAudioContext
+    session.mixerContext = mixerContext as unknown as AudioContext
 
     const closing = session.close()
     await vi.runAllTimersAsync()
