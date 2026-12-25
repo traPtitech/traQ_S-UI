@@ -21,6 +21,11 @@
       "groupName": "type definitions"
     },
     {
+      "matchPackageNames": ["pinia", "@pinia/**"],
+      "groupName": "Pinia",
+      "separateMinorPatch": false
+    },
+    {
       "matchPackageNames": ["vitest", "@vitest/**"],
       "groupName": "Vitest"
     },
