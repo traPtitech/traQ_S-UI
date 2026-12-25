@@ -191,7 +191,7 @@ export const deleteToken = () => {
 
   const firebaseApp = getFirebaseApp()
   const messaging = getMessaging(firebaseApp)
-  // getTokenFb と同様、onUnregistered() への移行は別途行う
+  // getTokenFb と同様、unregister()/onUnregistered() への移行は別途行う
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   deleteTokenFb(messaging)
 }

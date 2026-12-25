@@ -120,7 +120,11 @@ export default [
     }
   },
   {
-    files: ['src/**/*.{ts,vue}'],
+    files: [
+      'src/**/*.{ts,vue}',
+      'tests/**/*.{ts,vue}',
+      '.storybook/**/*.{ts,vue}'
+    ],
 
     languageOptions: {
       parserOptions: {
