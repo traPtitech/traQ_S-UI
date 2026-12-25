@@ -1,16 +1,18 @@
 import { computed, reactive, watch } from 'vue'
-import type { LocationQuery } from 'vue-router'
 import { useRoute } from 'vue-router'
-
-import { dequal } from 'dequal'
 
 import { useRenderKey } from '/@/composables/dom/useRenderKey'
 import useNavigationController from '/@/composables/mainView/useNavigationController'
 import useChannelPath from '/@/composables/useChannelPath'
+import { useFileQuery } from '/@/composables/utils/useFileQuery'
 import { useMessageQuery } from '/@/composables/utils/useMessageQuery'
 import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
 import { getFirstParam } from '/@/lib/basic/url'
-import router, { RouteName, constructChannelPath } from '/@/router'
+import router, {
+  RouteName,
+  constructChannelPath,
+  fileQueryKey
+} from '/@/router'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useChannelTree } from '/@/store/domain/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -25,22 +27,15 @@ type Views = 'none' | 'main' | 'not-found'
 const useRouteWatcher = () => {
   const route = useRoute()
   const {
-    primaryView,
     changePrimaryViewToChannel,
     changePrimaryViewToDM,
-    changePrimaryViewToClip,
-    changePrimaryViewToChannelOrDM
+    changePrimaryViewToClip
   } = useMainViewStore()
   const { fetchMessage, fetchFileMetaData } = useMessagesStore()
   const { channelPathStringToId, channelIdToLink } = useChannelPath()
   const { closeNav } = useNavigationController()
-  const {
-    isOnInitialModalRoute,
-    replaceModal,
-    clearModalState,
-    consumeSuppressedFileModal,
-    clearSuppressedFileModal
-  } = useModalStore()
+  const { isOnInitialModalRoute, syncFileModal, clearModalState } =
+    useModalStore()
   const { getStartupChannelId, getStartupChannelPath } = useBrowserSettings()
   const { channelTree } = useChannelTree()
   const {
@@ -54,6 +49,7 @@ const useRouteWatcher = () => {
     useUsersStore()
   const { fetchClipFolder } = useClipFoldersStore()
   const messageQuery = useMessageQuery()
+  const fileQuery = useFileQuery()
 
   const state = reactive({
     currentRouteName: computed(() => route.name ?? ''),
@@ -63,17 +59,18 @@ const useRouteWatcher = () => {
     idParam: computed(() => getFirstParam(route.params['id'])),
     channelParam: computed(() => getFirstParam(route.params['channel'])),
     userParam: computed(() => getFirstParam(route.params['user'])),
-    query: computed(() => route.query),
     view: 'none' as Views,
     isInitialView: true
   })
 
   const onRouteChangedToIndex = async () => {
     await router
-      .replace(constructChannelPath(await getStartupChannelPath()))
+      .replace({
+        path: constructChannelPath(await getStartupChannelPath()),
+        query: route.query
+      })
       // 同じ場所に移動しようとした際のエラーを消す
-      // eslint-disable-next-line @typescript-eslint/no-empty-function
-      .catch(() => {})
+      .catch(() => undefined)
   }
 
   const onRouteChangedToChannel = async () => {
@@ -98,7 +95,10 @@ const useRouteWatcher = () => {
     })()
 
     if (!id) {
-      return router.replace(constructChannelPath(await getStartupChannelPath()))
+      return router.replace({
+        path: constructChannelPath(await getStartupChannelPath()),
+        query: route.query
+      })
     }
 
     changePrimaryViewToChannel({
@@ -150,13 +150,15 @@ const useRouteWatcher = () => {
     state.view = 'main'
   }
 
+  /**
+   * `/files/:id` は対象チャンネル (なければ起動時チャンネル) の
+   * `?file={UUID}` へリダイレクトする。モーダル自体は
+   * `file` クエリの監視側が開く。
+   */
   const onRouteChangedToFile = async () => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = state.idParam!
-    // 履歴遷移（「進む」等）で復元が抑制されたファイルモーダルは
-    // 開き直さない。明示的なクリックや直接表示では抑制されていない。
-    const isFileModalSuppressed = consumeSuppressedFileModal(fileId)
-    const file = await fetchFileMetaData({ fileId })
+    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
 
     if (!file) {
       // ファイルがなかった
@@ -172,31 +174,22 @@ const useRouteWatcher = () => {
       return
     }
 
-    const channelId = await (() => {
-      if (file.channelId) {
-        return file.channelId
-      } else {
-        return getStartupChannelId()
-      }
-    })()
+    const channelId = file.channelId ?? (await getStartupChannelId())
 
-    // チャンネルが表示されていないときはそのファイルのチャンネルを表示する
-    if (
-      primaryView.value.type === 'channel' &&
-      primaryView.value.channelId === ''
-    ) {
-      changePrimaryViewToChannelOrDM({
-        channelId: channelId
-      })
+    if (dmChannelsMap.value.has(channelId)) {
+      // ユーザーIDからユーザー名への変換に必要
+      await usersMapInitialFetchPromise
     }
 
-    if (!isFileModalSuppressed) {
-      replaceModal({
-        type: 'file',
-        id: fileId,
-        relatedRoute: RouteName.File
-      })
-    }
+    const link = setFallbackForNullishOrOnError(null).exec(() =>
+      channelIdToLink(channelId)
+    )
+    const path = link ?? constructChannelPath(await getStartupChannelPath())
+
+    await router.replace({
+      path,
+      query: { ...route.query, [fileQueryKey]: fileId }
+    })
     state.view = 'main'
   }
 
@@ -217,12 +210,13 @@ const useRouteWatcher = () => {
       return
     }
 
+    const query = { ...route.query, message: message.id }
     if (channelsMap.value.has(channelId)) {
       // paramsでchannelPathを指定すると/がエンコードされてバグる
       // https://github.com/traPtitech/traQ_S-UI/issues/1611
       router.replace({
         path: channelIdToLink(message.channelId) as string,
-        query: { message: message.id }
+        query
       })
     } else if (dmChannelsMap.value.has(channelId)) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -233,7 +227,7 @@ const useRouteWatcher = () => {
       router.replace({
         name: RouteName.User,
         params: { user: user?.name ?? '' },
-        query: { message: message.id }
+        query
       })
     } else {
       // チャンネルがなかった
@@ -244,31 +238,32 @@ const useRouteWatcher = () => {
     useRenderKey('messages').refresh()
   }
 
-  type RouteParamWithQuery = readonly [
-    routeParam: string | null,
-    query: LocationQuery
+  type ScreenRoute = readonly [
+    routeName: string | symbol,
+    routeParam: string,
+    messageQuery: string | undefined
   ]
 
-  const onRouteParamChange = async (
-    [routeParam, query]: RouteParamWithQuery,
-    [prevRouteParam, prevQuery]: RouteParamWithQuery
+  /**
+   * 画面遷移の監視。`?file=` の着脱ではチャンネル再読み込み等が
+   * 走らないよう、クエリは `message` のみに絞る。
+   */
+  const onScreenRouteChange = async (
+    [routeName, routeParam, message]: ScreenRoute,
+    [prevRouteName, prevRouteParam, prevMessage]: ScreenRoute
   ) => {
-    isOnInitialModalRoute.value = false
-    const routeName = state.currentRouteName
-
     if (routeName === RouteName.Index) {
-      clearSuppressedFileModal()
       await onRouteChangedToIndex()
       return
     }
 
-    if (routeParam === prevRouteParam && dequal(query, prevQuery)) {
+    if (
+      !state.isInitialView &&
+      routeName === prevRouteName &&
+      routeParam === prevRouteParam &&
+      message === prevMessage
+    ) {
       return
-    }
-
-    if (routeName !== RouteName.File) {
-      // ファイルルート以外へ遷移したら、抑制の持ち越しは不要
-      clearSuppressedFileModal()
     }
 
     switch (routeName) {
@@ -289,30 +284,61 @@ const useRouteWatcher = () => {
         break
     }
 
-    // ファイルURLを踏むなどして、アクセス時点のURLでモーダルを表示する場合
-    const isOnInitialModalRouteValue =
-      state.isInitialView &&
-      history.state?.modalState &&
-      !!history.state?.modalState[0]?.relatedRoute
-    isOnInitialModalRoute.value = isOnInitialModalRouteValue
-
-    if (state.isInitialView && !isOnInitialModalRouteValue) {
-      // 初回表示かつモーダルを表示する必要がない状態なので、stateをクリア
-      clearModalState()
+    if (state.isInitialView) {
+      // ファイルURLや `?file=` 付きURLを直接開いた場合は、
+      // 閉じるときに履歴を戻らずクエリを取り除く
+      const isInitialFileModal =
+        routeName === RouteName.File || !!fileQuery.value
+      isOnInitialModalRoute.value = isInitialFileModal
+      if (!isInitialFileModal) {
+        // 初回表示かつモーダルを表示する必要がない状態なので、stateをクリア
+        clearModalState()
+      }
+      state.isInitialView = false
     }
-
-    state.isInitialView = false
     closeNav()
   }
 
-  watch<RouteParamWithQuery>(
-    () => [state.currentRouteParam, state.query] as const,
-    onRouteParamChange
+  watch<ScreenRoute>(
+    () =>
+      [
+        state.currentRouteName,
+        state.currentRouteParam,
+        messageQuery.value
+      ] as const,
+    onScreenRouteChange
+  )
+
+  /**
+   * `?file={UUID}` クエリの監視。画面遷移とは独立に
+   * ファイルモーダルの表示を同期する。
+   */
+  watch(
+    fileQuery,
+    async fileId => {
+      if (state.isInitialView && fileId) {
+        isOnInitialModalRoute.value = true
+      }
+      syncFileModal(fileId)
+      if (!fileId) {
+        return
+      }
+      const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+      if (!file && fileQuery.value === fileId) {
+        // ファイルがなかった場合はクエリを取り除いてモーダルを閉じる
+        const query = { ...route.query }
+        delete query[fileQueryKey]
+        await router.replace({ path: route.path, query }).catch(() => undefined)
+      }
+    },
+    { immediate: true }
   )
 
   const triggerRouteParamChange = () => {
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    onRouteParamChange([state.channelParam!, {}], [null, {}])
+    onScreenRouteChange(
+      [state.currentRouteName, state.currentRouteParam, messageQuery.value],
+      ['', '', undefined]
+    )
   }
 
   return {

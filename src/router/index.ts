@@ -1,7 +1,8 @@
-import type { RouteRecordRaw } from 'vue-router'
+import type { LocationQuery, RouteRecordRaw, Router } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { getServerRequestUrl } from '/@/lib/apis'
+import { getFirstQuery } from '/@/lib/basic/url'
 import { sessionStorageRedirectKey } from '/@/lib/dom/storage'
 
 import { groupManagerRoute } from './groups'
@@ -31,6 +32,59 @@ export const constructMessagesPath = (id: string) => `/messages/${id}` as const
 export const constructFilesPath = (id: string) => `/files/${id}` as const
 export const constructClipFoldersPath = (id: string) =>
   `/clip-folders/${id}` as const
+
+/** ファイルモーダルを表すクエリパラメータ名 (`?file={UUID}`) */
+export const fileQueryKey = 'file'
+
+export const getFileQueryId = (query: LocationQuery) =>
+  getFirstQuery(query[fileQueryKey]) ?? undefined
+
+/**
+ * ブラウザの「進む」で閉じたファイルモーダルが再び開かないよう、
+ * `?file=`付きエントリへの履歴遷移 (forward) 自体をキャンセルする
+ * guardを登録する。
+ *
+ * 方向は `history.state.position` の増減で判定する。push/replaceでは
+ * guard実行時点で `history.state` はまだ遷移元エントリのものなので
+ * positionは増えず、popstateのforwardでのみ増える。
+ * モーダル用の `pushState` はpositionを引き継ぐため、同じpositionでも
+ * `history.state.current` が遷移先と一致する場合はpopstateとみなす
+ * (push/replaceでは遷移元のURLと一致する)。
+ * キャンセルされたpop遷移はVue Routerが元の履歴位置へ戻すため、
+ * 履歴の書き換えや重複エントリは発生しない。
+ */
+export const installFileModalForwardGuard = (targetRouter: Router) => {
+  let lastHistoryPosition =
+    (window.history.state?.position as number | undefined) ?? 0
+
+  targetRouter.beforeEach((to, from) => {
+    const toFileId = getFileQueryId(to.query)
+    const targetPosition = window.history.state?.position as number | undefined
+    const isPopNavigation =
+      targetPosition !== undefined &&
+      (targetPosition > lastHistoryPosition ||
+        (targetPosition === lastHistoryPosition &&
+          window.history.state?.current === to.fullPath))
+    if (
+      // 初回遷移 (直接表示) は対象外
+      from.matched.length > 0 &&
+      toFileId &&
+      toFileId !== getFileQueryId(from.query) &&
+      isPopNavigation
+    ) {
+      return false
+    }
+    return true
+  })
+
+  targetRouter.afterEach((_to, _from, failure) => {
+    if (!failure) {
+      lastHistoryPosition =
+        (window.history.state?.position as number | undefined) ??
+        lastHistoryPosition
+    }
+  })
+}
 
 export const isMessageScrollerRoute = (
   routeName: string | symbol | null | undefined
@@ -128,10 +182,11 @@ const router = createRouter({
 router.beforeEach((to, _from) => {
   // trailing slashを消す
   if (to.path !== '/' && to.path.endsWith('/')) {
-    return to.path.slice(0, -1)
+    return { path: to.path.slice(0, -1), query: to.query, hash: to.hash }
   }
   return true
 })
+installFileModalForwardGuard(router)
 
 // 外部認証を利用してログインして戻ってきたときに、
 // 見ようとしていたページにリダイレクトする
