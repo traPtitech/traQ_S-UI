@@ -10,10 +10,11 @@ Before starting work, check the issue, its comments, and any linked pull request
 
 - Do not take an issue that is already assigned to someone else. If ownership is unclear, ask in the issue before starting work.
 
-For issues labelled `easy` or `good first issue`, please follow these rules:
+For issues labelled `easy`, `good first issue`, or `good second issue`, please follow these rules:
 
 - Do not delegate an issue entirely to AI agents; contributors should understand and be able to explain the submitted work.
 - Do not claim or complete a large number of these issues. Leave accessible starting points for other new contributors and consider issues of different difficulty levels.
+- Prefer leaving these tasks to beginners. Experienced developers may tackle them when mentoring newcomers or when maintenance requires it.
 
 ## Developing and submitting a change
 
