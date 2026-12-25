@@ -120,6 +120,25 @@ export default [
     }
   },
   {
+    files: [
+      'src/**/*.{ts,vue}',
+      'tests/**/*.{ts,vue}',
+      '.storybook/**/*.{ts,vue}'
+    ],
+
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+        extraFileExtensions: ['.vue']
+      }
+    },
+
+    rules: {
+      '@typescript-eslint/no-deprecated': 'error'
+    }
+  },
+  {
     files: ['**/*.cjs'],
     ignores: ['*/**/*.cjs'],
 

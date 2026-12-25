@@ -1,3 +1,5 @@
+// text-field-edit が内部で使う execCommand のモックのため
+// eslint-disable-next-line @typescript-eslint/no-deprecated
 document.execCommand = (
   command: string,
   _showUI?: boolean,

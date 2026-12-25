@@ -28,7 +28,7 @@ const useQallConfirmer = () => {
   //TODO: 適切な変数にする
   const isCurrentDevice = computed(() => false)
 
-  useBeforeUnload(isCurrentDevice, 'Qall中ですが本当に終了しますか？')
+  useBeforeUnload(isCurrentDevice)
 }
 
 const useThemeObserver = () => {
