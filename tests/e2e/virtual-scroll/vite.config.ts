@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, mergeConfig } from 'vite'
 
 import componentConfig from '../../../.storybook/vite.config.ts'
-import { mockApiPlugin } from './mockApi'
+import { mockApiPlugin } from './mockApi.ts'
 
 const entry = 'tests/e2e/virtual-scroll/index.html'
 const localServer = { host: '127.0.0.1', port: 4175, strictPort: true }
