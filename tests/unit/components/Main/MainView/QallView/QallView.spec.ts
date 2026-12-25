@@ -2,10 +2,11 @@ import { nextTick, ref } from 'vue'
 
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
-import { createPinia, setActivePinia } from 'pinia'
+import { type Pinia, createPinia, setActivePinia } from 'pinia'
 
 import QallView from '/@/components/Main/MainView/QallView/QallView.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
+import { useStampPicker } from '/@/store/ui/stampPicker'
 
 const qall = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('/@/composables/qall/useQall', () => ({
@@ -17,13 +18,13 @@ vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
 vi.mock('/@/store/entities/users', () => ({
   useUsersStore: () => ({ usersMap: ref(new Map()) })
 }))
-vi.mock('/@/store/ui/stampPicker', () => ({
-  useStampPickerInvoker: () => ({ openStampPicker: vi.fn() })
-}))
 
 describe('QallView', () => {
+  let pinia: Pinia
+
   beforeEach(() => {
-    setActivePinia(createPinia())
+    pinia = createPinia()
+    setActivePinia(pinia)
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: Object.assign(new EventTarget(), {
@@ -56,7 +57,7 @@ describe('QallView', () => {
   const mountView = () =>
     shallowMount(QallView, {
       global: {
-        plugins: [createPinia()],
+        plugins: [pinia],
         stubs: { QallMessageView: { template: '<div><slot /></div>' } }
       }
     })
@@ -84,6 +85,36 @@ describe('QallView', () => {
       'file',
       image
     )
+  })
+
+  it('opens where the browser gives no devices', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: undefined
+    })
+    const warn = vi.spyOn(console, 'warn').mockReturnValue()
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(buttonOf(wrapper, 'video-off')).toBeDefined()
+    expect(warn).toHaveBeenCalledWith(
+      '[Qall] failed to list the cameras',
+      expect.any(TypeError)
+    )
+    warn.mockRestore()
+  })
+
+  it('closes its reaction picker when it is left', async () => {
+    const { isStampPickerShown } = useStampPicker()
+    const wrapper = mountView()
+    wrapper
+      .findAllComponents({ name: 'CallControlButtonSmall' })
+      .find(b => b.props('icon') === 'add_reaction')
+      ?.props('onClick')()
+    expect(isStampPickerShown.value).toBe(true)
+
+    wrapper.unmount()
+    expect(isStampPickerShown.value).toBe(false)
   })
 
   it.each([

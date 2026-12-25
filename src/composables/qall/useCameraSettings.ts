@@ -21,8 +21,13 @@ const selectedCameraId = computed({
 })
 
 const updateVideoInputs = async () => {
-  const devices = await navigator.mediaDevices.enumerateDevices()
-  videoInputs.value = devices.filter(d => d.kind === 'videoinput')
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    videoInputs.value = devices.filter(d => d.kind === 'videoinput')
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to list the cameras', e)
+  }
 }
 
 /**
