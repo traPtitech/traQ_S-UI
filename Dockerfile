@@ -8,7 +8,9 @@ COPY build/deepmerge ./build/deepmerge/
 RUN npm ci
 COPY . .
 RUN mkdir -p /app/.retained-release/assets
-RUN NODE_ENV=production npm run build:with-font
+ARG COMMIT_HASH=""
+ARG IS_RELEASE="false"
+RUN NODE_ENV=production COMMIT_HASH=${COMMIT_HASH} IS_RELEASE=${IS_RELEASE} npm run build:with-font
 
 
 FROM docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0

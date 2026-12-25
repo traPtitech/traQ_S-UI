@@ -34,6 +34,8 @@ jobs:
       - run: npm run build:with-font
         env:
           NODE_ENV: production
+          COMMIT_HASH: ${{ github.sha }}
+          IS_RELEASE: 'true'
 
       - name: Archive dist/
         run: tar -zcvf ./dist.tar.gz ./dist
@@ -89,6 +91,9 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
+          build-args: |
+            COMMIT_HASH=${{ github.sha }}
+            IS_RELEASE=true
           tags: |
             ghcr.io/traptitech/${{ env.IMAGE_NAME }}:latest
             ghcr.io/traptitech/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}

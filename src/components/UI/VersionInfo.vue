@@ -2,7 +2,7 @@
   <div :class="$style.container">
     <div @click="onClick">
       <div :class="$style.title">traQ</div>
-      <div>Client: v{{ clientVersion }}</div>
+      <div :title="clientVersionTitle">Client: v{{ clientVersion }}</div>
       <div>Server: {{ serverVersion ?? '-----' }}</div>
     </div>
     <OssLicensesLink />
@@ -13,7 +13,35 @@
 import { computed, ref, watchEffect } from 'vue'
 
 import useVersion from '/@/composables/useVersion'
-import { VERSION } from '/@/lib/define'
+import { getFullDayWithTimeString } from '/@/lib/basic/date'
+import { BUILD_TIME, COMMIT_HASH, VERSION } from '/@/lib/define'
+
+const formatBuildTime = (isoString: string | null) => {
+  if (!isoString) return null
+
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) return null
+
+  return getFullDayWithTimeString(date)
+}
+
+const buildClientVersionTitle = (
+  commitHash: string | null,
+  buildTime: string | null
+) => {
+  const lines: string[] = []
+
+  if (commitHash) {
+    lines.push(`Commit: ${commitHash}`)
+  }
+
+  const formattedBuildTime = formatBuildTime(buildTime)
+  if (formattedBuildTime) {
+    lines.push(`Built: ${formattedBuildTime}`)
+  }
+
+  return lines.length > 0 ? lines.join('\n') : undefined
+}
 
 const useManualUpdateCheck = () => {
   const threshold = 5
@@ -49,6 +77,7 @@ const serverVersion = computed(() => serverVersionData.value?.version)
 const { onClick } = useManualUpdateCheck()
 
 const clientVersion = VERSION
+const clientVersionTitle = buildClientVersionTitle(COMMIT_HASH, BUILD_TIME)
 </script>
 
 <style lang="scss" module>

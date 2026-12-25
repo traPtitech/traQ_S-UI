@@ -13,6 +13,7 @@ import {
   dependencyLicenses,
   licenseDirectory
 } from './build/dependency-licenses.ts'
+import { resolveBuildVersion } from './build/version.ts'
 import { DEV_SERVER_PROXY_HOST } from './dev.config'
 import packageJson from './package.json'
 import { getBackendOrigin } from './tests/e2e/config'
@@ -34,6 +35,11 @@ export const createViteConfig = (proxyTarget: string) =>
   defineConfig(({ command, mode }) => {
     const proxyAgent =
       new URL(proxyTarget).protocol === 'https:' ? keepAliveAgent : undefined
+    const buildVersion = resolveBuildVersion({
+      packageVersion: packageJson.version,
+      mode,
+      command
+    })
 
     return {
       resolve: {
@@ -90,13 +96,15 @@ export const createViteConfig = (proxyTarget: string) =>
               if (id.includes(hljsLangs)) {
                 // hljsは適当に三つに分割する
                 const firstLetter = id[hljsLangIndex + hljsLangs.length]
-                if (firstLetter < 'i') {
-                  return 'hljs'
+                if (firstLetter !== undefined) {
+                  if (firstLetter < 'i') {
+                    return 'hljs'
+                  }
+                  if (firstLetter < 'r') {
+                    return 'hljs2'
+                  }
+                  return 'hljs3'
                 }
-                if (firstLetter < 'r') {
-                  return 'hljs2'
-                }
-                return 'hljs3'
               }
             }
           }
@@ -117,9 +125,9 @@ export const createViteConfig = (proxyTarget: string) =>
       },
       // /@/lib/define.tsを参照
       define: {
-        __VERSION__: JSON.stringify(
-          mode === 'test' ? 'test' : packageJson.version
-        ),
+        __VERSION__: JSON.stringify(buildVersion.version),
+        __COMMIT_HASH__: JSON.stringify(buildVersion.commitHash),
+        __BUILD_TIME__: JSON.stringify(buildVersion.buildTime),
         __LICENSES_URL__: JSON.stringify(
           command === 'build'
             ? `/${licenseDirectory(packageJson.version)}/index.html`
@@ -190,7 +198,7 @@ export const createViteConfig = (proxyTarget: string) =>
         ],
         environment: 'jsdom',
         reporters:
-          process.env.GITHUB_ACTIONS === 'true'
+          process.env['GITHUB_ACTIONS'] === 'true'
             ? ['default', 'github-actions']
             : 'default',
         coverage: {

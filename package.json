@@ -34,7 +34,8 @@
     "test:e2e-headless": "node scripts/run-e2e.mjs --build",
     "test:unit": "vitest run --coverage",
     "test:unit:watch": "vitest -w",
-    "type-check": "node scripts/patch-dependencies.js && npm run type-check:src && npm run type-check:test && npm run type-check:storybook",
+    "type-check": "node scripts/patch-dependencies.js && npm run type-check:src && npm run type-check:node && npm run type-check:test && npm run type-check:storybook",
+    "type-check:node": "tsrs --noEmit -p tsconfig.node.json",
     "type-check:src": "tsrs --noEmit --runExternalCode -p tools/typecheck/src.json",
     "type-check:storybook": "tsrs --noEmit --runExternalCode -p tools/typecheck/storybook.json",
     "type-check:test": "tsrs --noEmit -p tests/unit/tsconfig.json && tsrs --noEmit -p tests/e2e/tsconfig.json && tsrs --noEmit --runExternalCode -p tools/typecheck/virtual-scroll.json"

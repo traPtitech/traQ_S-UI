@@ -25,6 +25,8 @@ export default defineConfig({
   },
   define: {
     __VERSION__: JSON.stringify(packageJson.version),
+    __COMMIT_HASH__: JSON.stringify(null),
+    __BUILD_TIME__: JSON.stringify(null),
     __LICENSES_URL__: JSON.stringify(null),
     __DEV_SERVER__: JSON.stringify('')
   },

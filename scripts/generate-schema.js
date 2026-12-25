@@ -7,7 +7,7 @@ try {
   const config = {
     path: 'config.d.ts',
     type: 'Config',
-    tsconfig: 'tsconfig.json',
+    tsconfig: 'tsconfig.app.json',
     topRef: false
   }
 
