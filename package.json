@@ -85,7 +85,6 @@
     "party-js": "2.2.0",
     "pinia": "4.1.0",
     "sortablejs": "1.15.7",
-    "text-field-edit": "4.1.1",
     "throttle-debounce": "5.0.2",
     "ts-pattern": "5.9.2",
     "turndown": "7.2.5",
@@ -100,7 +99,9 @@
     "workbox-precaching": "7.4.1",
     "workbox-routing": "7.4.1",
     "workbox-strategies": "7.4.1",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@traq-flavored-markdown/editor-vue": "0.5.1",
+    "@traq-flavored-markdown/editor-core": "0.5.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
