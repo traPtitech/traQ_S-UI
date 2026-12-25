@@ -105,7 +105,7 @@
     "@storybook/addon-docs": "10.6.11",
     "@storybook/vue3-vite": "10.6.11",
     "@stylistic/eslint-plugin": "6.1.0",
-    "@trivago/prettier-plugin-sort-imports": "6.1.2",
+    "@trivago/prettier-plugin-sort-imports": "7.0.0",
     "@types/autosize": "4.0.3",
     "@types/dom-screen-wake-lock": "1.0.3",
     "@types/katex": "0.16.8",
