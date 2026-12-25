@@ -58,6 +58,17 @@ describe('QallTab', () => {
     })
   })
 
+  it('stops listening for voices when it is closed', () => {
+    const add = vi.spyOn(speechSynthesis, 'addEventListener')
+    const remove = vi.spyOn(speechSynthesis, 'removeEventListener')
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    expect(add).toHaveBeenCalledOnce()
+    expect(remove).not.toHaveBeenCalled()
+
+    wrapper.unmount()
+    expect(remove.mock.calls).toEqual(add.mock.calls)
+  })
+
   it('opens on a browser that cannot read messages aloud', async () => {
     vi.stubGlobal('speechSynthesis', undefined)
     Reflect.deleteProperty(globalThis, 'speechSynthesis')

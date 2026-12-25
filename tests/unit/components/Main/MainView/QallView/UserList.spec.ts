@@ -22,12 +22,13 @@ const audio = track('TR_a', 'audio')
 
 describe('UserList', () => {
   it('keeps the audio of the enlarged screen share after coming back', async () => {
+    const disconnect = vi.fn()
     vi.stubGlobal(
       'ResizeObserver',
       class {
         observe = vi.fn()
         unobserve = vi.fn()
-        disconnect = vi.fn()
+        disconnect = disconnect
       }
     )
     const tracksMap = ref(
@@ -52,6 +53,7 @@ describe('UserList', () => {
     await list.find('[class*="smallCard"]').trigger('click')
     // 別のチャンネルに移ると、この画面は作り直される
     list.unmount()
+    expect(disconnect).toHaveBeenCalledOnce()
 
     const back = mountList()
     await nextTick()

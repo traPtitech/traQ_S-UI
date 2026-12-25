@@ -118,6 +118,7 @@ const fake = vi.hoisted(() => {
 
   class FakeRoom {
     static instances: FakeRoom[] = []
+    readonly options: unknown
     readonly name = `room${FakeRoom.instances.length + 1}`
     handlers = new Map<string, Handler[]>()
     connecting = Promise.resolve()
@@ -183,7 +184,8 @@ const fake = vi.hoisted(() => {
       }),
       publishData: vi.fn(async () => undefined)
     }
-    constructor() {
+    constructor(options?: unknown) {
+      this.options = options
       FakeRoom.instances.push(this)
     }
     on(event: string, handler: Handler) {
@@ -916,6 +918,7 @@ describe('useLiveKitSDK sessions', () => {
     await join('a')
 
     // ファイルのダウンロードや、離れる確認のキャンセルでは、ページに残る
+    expect(room(0).options).toMatchObject({ disconnectOnPageLeave: false })
     window.dispatchEvent(new Event('beforeunload'))
     await settle()
     expect(room(0).isConnected).toBe(true)
