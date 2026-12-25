@@ -28,6 +28,23 @@ export type CameraOptions = {
   backgroundFile?: File
 }
 
+/** 使えなくなったもの。カメラが外れたか、背景に映す画面の共有が終わったか */
+type CameraLoss = 'camera' | 'background'
+
+const lossMessages: Record<CameraLoss, string> = {
+  camera: 'カメラが使えなくなったため、カメラを止めました',
+  background: '背景に映す画面の共有が終わったため、カメラを止めました'
+}
+
+class CameraLostError extends Error {
+  readonly loss: CameraLoss
+
+  constructor(loss: CameraLoss) {
+    super(`The ${loss} is no longer available`)
+    this.loss = loss
+  }
+}
+
 /** 背景に映す画面を選ぶ。選ばずに閉じたらundefined */
 const pickScreen = async () => {
   try {
@@ -54,38 +71,49 @@ export class Camera {
    * カメラを取り、背景を加工したトラックを用意する。
    * 途中で止められたか、背景の画面選択を閉じたらundefined。失敗したら、取れた分を止めて投げる
    */
-  async open({ device, backgroundType, backgroundFile }: CameraOptions) {
+  async open(options: CameraOptions) {
     try {
       // 画面選択はクリック直後でないと開けないので、カメラの許可より先に始める
-      if (backgroundType === 'screen') {
+      if (options.backgroundType === 'screen') {
         this.screen = await pickScreen()
         if (this.stopIfLate() || !this.screen) return undefined
       }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: device?.deviceId }
+        video: { deviceId: options.device?.deviceId }
       })
       const source = stream.getVideoTracks()[0]
       this.source = source
       if (this.stopIfLate()) return undefined
       if (!source) throw new Error('Failed to get video track')
 
-      const processor = new VirtualBackgroundProcessor(
-        virtualBackgroundAssetsPath
-      )
-      this.processor = processor
-      const options = await this.prepareBackground(
-        backgroundType,
-        backgroundFile
-      )
-      if (this.stopIfLate()) return undefined
-      const track = new CameraTrack(
-        await processor.startProcessing(source, options)
-      )
-      this.track = track
-      return this.stopIfLate() ? undefined : track
+      return await this.waitUnlessLost(this.process(source, options))
     } catch (e) {
       this.stop()
       throw e
+    }
+  }
+
+  /** 背景を加工したトラックを用意する。途中で止められたらundefined */
+  private async process(
+    source: MediaStreamVideoTrack,
+    { backgroundType, backgroundFile }: CameraOptions
+  ) {
+    const processor = new VirtualBackgroundProcessor(
+      virtualBackgroundAssetsPath
+    )
+    this.processor = processor
+    try {
+      const background = await this.prepareBackground(
+        backgroundType,
+        backgroundFile
+      )
+      if (this.isStopped) return undefined
+      this.track = new CameraTrack(
+        await processor.startProcessing(source, background)
+      )
+      return this.isStopped ? undefined : this.track
+    } finally {
+      this.stopIfLate()
     }
   }
 
@@ -107,19 +135,46 @@ export class Camera {
     return { backgroundImage: await createScreenBackground(this.screen, hold) }
   }
 
+  /**
+   * 使えなくなったら、待つのをやめてカメラを止め、CameraLostErrorを投げる。
+   * 終わった映像からは何も届かず、待っても終わらない
+   */
+  async waitUnlessLost<T>(operation: Promise<T>): Promise<T> {
+    const lost = new Promise<never>((_, reject) => {
+      this.onLost(loss => {
+        this.stop()
+        reject(new CameraLostError(loss))
+      })
+    })
+    return await Promise.race([operation, lost])
+  }
+
   /** 止めた後に届いた資源も止める。止められているか */
   private stopIfLate() {
     if (this.isStopped) this.stop()
     return this.isStopped
   }
 
-  /** カメラが外れたら呼ぶ。すでに外れていたら、すぐに呼ぶ。動いているか */
-  onUnplugged(handler: () => void) {
-    if (this.source?.readyState === 'ended') {
-      handler()
+  private get screenTrack() {
+    return this.screen?.getVideoTracks()[0]
+  }
+
+  private get loss(): CameraLoss | undefined {
+    if (this.screenTrack?.readyState === 'ended') return 'background'
+    return this.source?.readyState === 'ended' ? 'camera' : undefined
+  }
+
+  /** 使えなくなったら呼ぶ。すでに使えなければ、すぐに呼ぶ。まだ使えるか */
+  onLost(handler: (loss: CameraLoss) => void) {
+    if (this.loss) {
+      handler(this.loss)
       return false
     }
-    this.source?.addEventListener('ended', handler, { once: true })
+    const notify = (loss: CameraLoss) => () => handler(loss)
+    this.source?.addEventListener('ended', notify('camera'), { once: true })
+    this.screenTrack?.addEventListener('ended', notify('background'), {
+      once: true
+    })
     return true
   }
 
@@ -133,19 +188,20 @@ export class Camera {
   }
 }
 
-/** カメラが外れると加工した映像は止まったままになるので、カメラを止める */
-const stopUnpluggedCamera = async (
+/** 加工した映像は止まったまま送られ続けるので、カメラを止める */
+const stopLostCamera = async (
   target: CallSession,
-  track: LocalVideoTrack
+  track: LocalVideoTrack,
+  loss: CameraLoss
 ) => {
   if (target.isClosed || !target.cameras.has(track)) return
-  addErrorToast('カメラが使えなくなったため、カメラを止めました')
+  addErrorToast(lossMessages[loss])
   await withdrawTracks(
     target.room.localParticipant,
     target.stopVideoTrack(track)
   ).catch(e => {
     // eslint-disable-next-line no-console
-    console.warn('[Qall] failed to withdraw the unplugged camera', e)
+    console.warn('[Qall] failed to withdraw the lost camera', e)
   })
 }
 
@@ -169,7 +225,7 @@ const publishCamera = async (
     return false
   }
   target.cameras.set(track, camera)
-  return camera.onUnplugged(() => void stopUnpluggedCamera(target, track))
+  return camera.onLost(loss => void stopLostCamera(target, track, loss))
 }
 
 /** @returns カメラを始められたか */
@@ -182,15 +238,19 @@ export const startCamera = async (
   try {
     const track = await camera.open(options)
     if (!track) return false
-    return await target.runVideoOperation(() =>
-      publishCamera(target, camera, track)
+    return await camera.waitUnlessLost(
+      target.runVideoOperation(() => publishCamera(target, camera, track))
     )
   } catch (e) {
     // 取り消しで止めたトラックの公開が失敗しても知らせない
     if (isCancelled()) return false
     // eslint-disable-next-line no-console
     console.error(e)
-    addErrorToast('カメラの共有に失敗しました')
+    addErrorToast(
+      e instanceof CameraLostError
+        ? lossMessages[e.loss]
+        : 'カメラの共有に失敗しました'
+    )
     return false
   } finally {
     finish()

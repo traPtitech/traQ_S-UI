@@ -418,6 +418,11 @@ const microphone = () => {
   return { getTracks: () => [track], getAudioTracks: () => [track] }
 }
 
+const screenOf = (track: InstanceType<typeof fake.FakeTrack>) => ({
+  getTracks: () => [track],
+  getVideoTracks: () => [track]
+})
+
 const at = <T>(items: T[], index: number) => {
   const item = items.at(index)
   if (!item) throw new Error(`item ${index} is not created`)
@@ -846,6 +851,46 @@ describe('useLiveKitSDK sessions', () => {
     )
   })
 
+  it('does not wait for the publication of a camera that is unplugged', async () => {
+    await join('a')
+    const cameraTrack = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video
+          ? { getVideoTracks: () => [cameraTrack] }
+          : microphone()
+    )
+    const publishing = defer()
+    const { localParticipant } = room(0)
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      await publishing.promise
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return await publish(track)
+    })
+    const starting = sdk.addCameraTrack(undefined, 'original')
+    await vi.waitFor(() =>
+      expect(localParticipant.publishTrack).toHaveBeenCalledTimes(2)
+    )
+    cameraTrack.end()
+
+    await expect(starting).resolves.toBe(false)
+    expect(sdk.isCameraStarting.value).toBe(false)
+    expect(at(fake.FakeProcessor.instances, 0).stopped).toBe(true)
+
+    publishing.resolve()
+    await settle()
+    expect(sdk.isCameraOn.value).toBe(false)
+    expect(
+      Array.from(localParticipant.trackPublications.values()).some(
+        p => (p as { source: string }).source === 'camera'
+      )
+    ).toBe(false)
+    expect(toast.addErrorToast.mock.calls).toEqual([
+      ['カメラが使えなくなったため、カメラを止めました']
+    ])
+  })
+
   it('stays in the call while the page is only asked to leave', async () => {
     await join('a')
 
@@ -1120,7 +1165,7 @@ describe('useLiveKitSDK sessions', () => {
           ? { getVideoTracks: () => [cameraTrack] }
           : microphone()
     )
-    getDisplayMedia.mockResolvedValue({ getTracks: () => [screenTrack] })
+    getDisplayMedia.mockResolvedValue(screenOf(screenTrack))
     // jsdomの動画は読み込みを終えないので、背景の読み込み待ちのまま退出する
     const starting = sdk.addCameraTrack(undefined, 'screen')
     await vi.waitFor(() => expect(fake.FakeProcessor.instances.length).toBe(1))
@@ -1131,6 +1176,141 @@ describe('useLiveKitSDK sessions', () => {
     expect(cameraTrack.stopped).toBe(true)
     expect(screenTrack.stopped).toBe(true)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  describe('when the screen behind the camera stops being shared', () => {
+    const lostMessage = '背景に映す画面の共有が終わったため、カメラを止めました'
+    const publishedCameras = () =>
+      Array.from(room(0).localParticipant.trackPublications.values()).filter(
+        p => (p as { source: string }).source === 'camera'
+      )
+    const prepare = async () => {
+      await join('a')
+      const camera = new fake.FakeTrack('video', 'camera')
+      const screen = new fake.FakeTrack('video', 'screen')
+      const permission = defer()
+      getUserMedia.mockImplementation(
+        async (constraints: MediaStreamConstraints) => {
+          if (!constraints.video) return microphone()
+          await permission.promise
+          return { getVideoTracks: () => [camera] }
+        }
+      )
+      getDisplayMedia.mockResolvedValue(screenOf(screen))
+      const starting = sdk.addCameraTrack(undefined, 'screen')
+      await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+      return { camera, screen, permission, starting }
+    }
+    const loadBackground = async () => {
+      await vi.waitFor(() => expect(createdVideos()).toHaveLength(1))
+      at(createdVideos(), 0).dispatchEvent(new Event('loadedmetadata'))
+    }
+    let createdVideos: () => HTMLVideoElement[]
+
+    beforeEach(() => {
+      stubBrowserApis()
+      fake.faults.target = { op: 'loadVideo', index: 1, mode: 'hang' }
+      const create = vi.mocked(document.createElement)
+      create.mockClear()
+      createdVideos = () =>
+        create.mock.results
+          .map(r => r.value as HTMLElement)
+          .filter(e => e instanceof HTMLVideoElement)
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+      vi.stubGlobal('AudioContext', fake.FakeAudioContext)
+    })
+
+    it('gives the camera back when it ended before the camera was allowed', async () => {
+      const { camera, screen, permission, starting } = await prepare()
+      screen.end()
+      permission.resolve()
+
+      await expect(starting).resolves.toBe(false)
+      expect(camera.stopped).toBe(true)
+      expect(sdk.isCameraStarting.value).toBe(false)
+      expect(toast.addErrorToast.mock.calls).toEqual([[lostMessage]])
+    })
+
+    it('gives the camera back when it ends before the background is ready', async () => {
+      const { camera, screen, permission, starting } = await prepare()
+      permission.resolve()
+      await vi.waitFor(() => expect(createdVideos()).toHaveLength(1))
+      screen.end()
+
+      await expect(starting).resolves.toBe(false)
+      expect(camera.stopped).toBe(true)
+      expect(sdk.isCameraStarting.value).toBe(false)
+      expect(toast.addErrorToast.mock.calls).toEqual([[lostMessage]])
+    })
+
+    it('does not publish the last picture while another video is being published', async () => {
+      const { camera, screen, permission, starting } = await prepare()
+      const publishing = defer()
+      const { localParticipant } = room(0)
+      const publish = localParticipant.publishTrack.getMockImplementation()
+      localParticipant.publishTrack.mockImplementationOnce(async track => {
+        await publishing.promise
+        if (!publish) throw new Error('publishTrack is not implemented')
+        return await publish(track)
+      })
+      vi.mocked(createLocalScreenTracks).mockResolvedValue([
+        new fake.FakeTrack('video', Track.Source.ScreenShare)
+      ] as never)
+      const sharing = sdk.addScreenShareTrack()
+      permission.resolve()
+      await loadBackground()
+      await settle()
+      screen.end()
+
+      await expect(starting).resolves.toBe(false)
+      expect(camera.stopped).toBe(true)
+      expect(sdk.isCameraStarting.value).toBe(false)
+      publishing.resolve()
+      await expect(sharing).resolves.toBe(true)
+      await settle()
+      expect(
+        localParticipant.publishTrack.mock.calls.filter(
+          ([track]) => track.source === 'camera'
+        )
+      ).toEqual([])
+      expect(toast.addErrorToast.mock.calls).toEqual([[lostMessage]])
+    })
+
+    it('stops the camera that is on', async () => {
+      const { camera, screen, permission, starting } = await prepare()
+      permission.resolve()
+      await loadBackground()
+      await expect(starting).resolves.toBe(true)
+      expect(publishedCameras()).toHaveLength(1)
+
+      screen.end()
+
+      await vi.waitFor(() => expect(sdk.isCameraOn.value).toBe(false))
+      expect(camera.stopped).toBe(true)
+      expect(publishedCameras()).toEqual([])
+      expect(toast.addErrorToast.mock.calls).toEqual([[lostMessage]])
+    })
+  })
+
+  it('ends a camera start when the camera is unplugged before its picture arrives', async () => {
+    await join('a')
+    const camera = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockImplementation(
+      async (constraints: MediaStreamConstraints) =>
+        constraints.video ? { getVideoTracks: () => [camera] } : microphone()
+    )
+    fake.faults.target = { op: 'startProcessing', index: 1, mode: 'hang' }
+    const starting = sdk.addCameraTrack(undefined, 'original')
+    await vi.waitFor(() => expect(fake.faults.fired).toBe(true))
+    camera.end()
+
+    await expect(starting).resolves.toBe(false)
+    expect(at(fake.FakeProcessor.instances, 0).stopped).toBe(true)
+    expect(toast.addErrorToast.mock.calls).toEqual([
+      ['カメラが使えなくなったため、カメラを止めました']
+    ])
   })
 
   it('keeps a pending camera start to the call it began in', async () => {
@@ -1643,7 +1823,7 @@ describe('useLiveKitSDK sessions', () => {
       async type => {
         stubBrowserApis().getContext.mockReturnValue(null)
         const screen = new fake.FakeTrack('video', 'screen')
-        getDisplayMedia.mockResolvedValue({ getTracks: () => [screen] })
+        getDisplayMedia.mockResolvedValue(screenOf(screen))
         const { started, camera, startProcessing } = await startCamera(
           type,
           file('video/mp4')
@@ -2240,7 +2420,7 @@ describe('useLiveKitSDK sessions', () => {
   it('reports a denied camera when the background is a screen', async () => {
     await join('a')
     const screen = new fake.FakeTrack('video')
-    getDisplayMedia.mockResolvedValue({ getTracks: () => [screen] })
+    getDisplayMedia.mockResolvedValue(screenOf(screen))
     getUserMedia.mockImplementation(
       async (constraints: MediaStreamConstraints) => {
         if (constraints.video)
