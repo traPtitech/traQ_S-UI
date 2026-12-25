@@ -6,7 +6,9 @@ import { wait } from '/@/lib/basic/timer'
 import router, {
   fileQueryKey,
   getFileQueryId,
-  getForwardFileModalId
+  getForwardFileModalId,
+  modalHistorySequenceKey,
+  nextModalHistorySequence
 } from '/@/router'
 import type { ModalState } from '/@/store/ui/modal/states'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
@@ -117,12 +119,13 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     }
 
     const fileModalState: ModalState = { type: 'file', id: fileId }
-    if (currentState.value?.type === 'file') {
-      // 別のファイルへ切り替える場合は最上段を置き換える
-      setModalState([...modalState.value.slice(0, -1), fileModalState])
-    } else {
-      setModalState([...modalState.value, fileModalState])
-    }
+    // スタックの下段に別のファイルモーダルが残っていても
+    // 二重に積まないよう、既存のファイルモーダルを除いて積む
+    // (スタック上のファイルモーダルは高々1つ)
+    setModalState([
+      ...modalState.value.filter(state => state.type !== 'file'),
+      fileModalState
+    ])
   }
 
   /**
@@ -137,7 +140,10 @@ const useModalStorePinia = defineStore('ui/modal', () => {
         modalState: [
           ...modalState.value.map(state => toRaw(state)),
           toRaw(newModalState)
-        ]
+        ],
+        // 同じpositionのエントリ同士でも「戻る」「進む」を
+        // 区別できるよう、単調増加カウンタを載せる
+        [modalHistorySequenceKey]: nextModalHistorySequence()
       },
       ''
     )

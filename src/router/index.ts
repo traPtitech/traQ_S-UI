@@ -1,184 +1,39 @@
-import type { LocationQuery, RouteRecordRaw, Router } from 'vue-router'
+import type { RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { getServerRequestUrl } from '/@/lib/apis'
-import { getFirstQuery } from '/@/lib/basic/url'
 import { sessionStorageRedirectKey } from '/@/lib/dom/storage'
 
+import { installFileModalForwardGuard } from './fileModal'
 import { groupManagerRoute } from './groups'
 import { redirectRoutes } from './redirects'
+import {
+  RouteName,
+  constructChannelPath,
+  constructClipFoldersPath,
+  constructFilesPath,
+  constructMessagesPath,
+  constructUserPath
+} from './routes'
 import { settingsRoutes } from './settings'
 
-export enum RouteName {
-  Index = 'index',
-  Channel = 'channel',
-  User = 'user',
-  Message = 'message',
-  File = 'File',
-  ClipFolders = 'clip-folders',
-  ShareTarget = 'share-target',
-  Login = 'login',
-  Registration = 'registration',
-  ResetPassword = 'reset-password',
-  Consent = 'consent',
-  Settings = 'settings',
-  NotFound = 'not-found'
-}
-
-export const constructChannelPath = (path: string) =>
-  `/channels/${path}` as const
-export const constructUserPath = (name: string) => `/users/${name}` as const
-export const constructMessagesPath = (id: string) => `/messages/${id}` as const
-export const constructFilesPath = (id: string) => `/files/${id}` as const
-export const constructClipFoldersPath = (id: string) =>
-  `/clip-folders/${id}` as const
-
-/** ファイルモーダルを表すクエリパラメータ名 (`?file={UUID}`) */
-export const fileQueryKey = 'file'
-
-export const getFileQueryId = (query: LocationQuery) =>
-  // `?file=` (空文字列) はファイル指定なしとして扱う
-  getFirstQuery(query[fileQueryKey]) || undefined
-
-/**
- * 現在のルートの履歴position。
- * 「進む」判定はguardとモーダルストアの双方で必要になるため、
- * 追跡と判定はこのモジュールに集約する。
- */
-let lastHistoryPosition =
-  (window.history.state?.position as number | undefined) ?? 0
-
-/**
- * 履歴遷移がforward方向かどうかを `history.state.position` の
- * 増減で判定する。push/replaceではguard実行時点で
- * `history.state` はまだ遷移元エントリのものなのでpositionは
- * 増えず、popstateのforwardでのみ増える。
- * モーダル用の `pushState` はpositionを引き継ぐため、同じpositionでも
- * `history.state.current` が遷移先と一致する場合はpopstateとみなす
- * (push/replaceでは遷移元のURLと一致する)。
- */
-const isForwardPopNavigation = (
-  position: number | undefined,
-  current: string | undefined,
-  targetFullPath: string
-) =>
-  position !== undefined &&
-  (position > lastHistoryPosition ||
-    (position === lastHistoryPosition && current === targetFullPath))
-
-/**
- * `popstate` 専用のforward判定。遷移先は `event.state.current`
- * そのものなので、push/replaceとの区別は不要で
- * positionが現在以上かどうかだけを見ればよい
- * (モーダル用 `pushState` はpositionを引き継ぐため同値も含む)。
- */
-const isForwardHistoryPosition = (position: number | undefined) =>
-  position !== undefined && position >= lastHistoryPosition
-
-/**
- * `popstate` が、guardによってキャンセルされる
- * 「`?file=`付きエントリへのforward遷移」なら、そのファイルIDを返す。
- * モーダルストアが、キャンセルされて元の位置へ戻るまでの間に
- * 一瞬だけモーダルを開かないよう同期をスキップするために使う。
- * `event.state.current` はbaseを除いた遷移先のfullPathなので、
- * クエリもそこから読む (同名クエリは `getFileQueryId` と同じく
- * 最初の値を取る)。
- */
-export const getForwardFileModalId = (
-  event: PopStateEvent,
-  currentFileId: string | undefined
-) => {
-  const current = event.state?.current as string | undefined
-  if (!current) return undefined
-  const queryString = current.split('#')[0]?.split('?')[1] ?? ''
-  const fileId = new URLSearchParams(queryString).get(fileQueryKey) ?? undefined
-  if (
-    !fileId ||
-    fileId === currentFileId ||
-    !isForwardHistoryPosition(event.state?.position as number | undefined)
-  ) {
-    return undefined
-  }
-  return fileId
-}
-
-/**
- * ブラウザの「進む」で閉じたファイルモーダルが再び開かないよう、
- * `?file=`付きエントリへの履歴遷移 (forward) 自体をキャンセルする
- * guardを登録する。
- * キャンセルされたpop遷移はVue Routerが元の履歴位置へ戻すため、
- * 履歴の書き換えや重複エントリは発生しない。
- */
-const installFileModalForwardGuard = (targetRouter: Router) => {
-  targetRouter.beforeEach((to, from) => {
-    const toFileId = getFileQueryId(to.query)
-    if (
-      // 初回遷移 (直接表示) は対象外
-      from.matched.length > 0 &&
-      toFileId &&
-      toFileId !== getFileQueryId(from.query) &&
-      isForwardPopNavigation(
-        window.history.state?.position as number | undefined,
-        window.history.state?.current as string | undefined,
-        to.fullPath
-      )
-    ) {
-      return false
-    }
-    return true
-  })
-
-  targetRouter.afterEach((_to, _from, failure) => {
-    if (!failure) {
-      lastHistoryPosition =
-        (window.history.state?.position as number | undefined) ??
-        lastHistoryPosition
-    }
-  })
-}
-
-/**
- * `?file={UUID}` でファイルモーダルを表示するルートかどうか。
- * リダイレクトを行う Index / Message / File ではリダイレクト先が
- * 表示を所有するため対象外とし (特に `/files/A?file=B` で
- * パスの A とクエリの B が競合しないようにする)、
- * MainPage 以外のルート (Settings 等) でも表示しない
- * (MainPage が keep-alive で残っている場合に、設定画面の上に
- * モーダルが開いてしまうのを防ぐ)。
- */
-export const isFileModalRoute = (
-  routeName: string | symbol | null | undefined
-) => {
-  if (typeof routeName !== 'string') return false
-  return (
-    routeName === RouteName.Channel ||
-    routeName === RouteName.User ||
-    routeName === RouteName.ClipFolders
-  )
-}
-
-/**
- * ファイルを開く遷移先を組み立てる。`?file=` でモーダルを表示できる
- * ルートでは現在のパス・既存クエリ・ハッシュを維持して `?file={UUID}` を
- * 付け、それ以外のルート (not-found 等) では `/files/:id` へ遷移する
- * (付けてもモーダルが開かないため)。
- */
-export const constructFileModalLocation = (
-  currentRoute: {
-    name?: string | symbol | null
-    path: string
-    query: LocationQuery
-    hash: string
-  },
-  fileId: string
-) =>
-  isFileModalRoute(currentRoute.name)
-    ? {
-        path: currentRoute.path,
-        query: { ...currentRoute.query, [fileQueryKey]: fileId },
-        hash: currentRoute.hash
-      }
-    : constructFilesPath(fileId)
+export {
+  constructFileModalLocation,
+  fileQueryKey,
+  getFileQueryId,
+  getForwardFileModalId,
+  isFileModalRoute,
+  modalHistorySequenceKey,
+  nextModalHistorySequence
+} from './fileModal'
+export {
+  RouteName,
+  constructChannelPath,
+  constructClipFoldersPath,
+  constructFilesPath,
+  constructMessagesPath,
+  constructUserPath
+} from './routes'
 
 export const isMessageScrollerRoute = (
   routeName: string | symbol | null | undefined

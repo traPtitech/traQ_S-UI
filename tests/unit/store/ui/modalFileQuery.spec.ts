@@ -78,8 +78,13 @@ describe('ファイルモーダル (?file=クエリ)', () => {
   setActivePinia(createPinia())
   const modalStore = useModalStore()
 
+  // useRouteWatcher の activeFileQuery と同じく、
+  // ファイルモーダルを表示するルートでのみ同期する
   watch(
-    () => getFileQueryId(router.currentRoute.value.query),
+    () =>
+      isFileModalRoute(router.currentRoute.value.name)
+        ? getFileQueryId(router.currentRoute.value.query)
+        : undefined,
     id => modalStore.syncFileModal(id),
     { immediate: true }
   )
@@ -273,6 +278,56 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     })
   })
 
+  test('ファイルモーダルを表示しないルートへの「進む」はブロックされない', async () => {
+    await router.push({ path: '/settings', query: { file: fileId } })
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.path).toBe('/settings')
+      // Settingsではモーダルを表示しない
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
+
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+    })
+
+    await traverseHistory(() => window.history.forward())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.path).toBe('/settings')
+      expect(router.currentRoute.value.query['file']).toBe(fileId)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
+  })
+
+  test('入れ子モーダル後にreplaceで?file=が落ちても「戻る」で開く', async () => {
+    await router.push({ path: channelPath, query: { file: fileId } })
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
+    // 同じpositionのエントリを積む
+    modalStore.pushModal({ type: 'user', id: 'user-id' })
+    expect(modalStore.currentState.value?.type).toBe('user')
+
+    // チャンネル移動イベント等で ?file= が落ちるreplaceを再現する
+    await router.replace(channelPath)
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      // ファイルモーダルだけが外れ、入れ子モーダルは残る
+      expect(modalStore.currentState.value?.type).toBe('user')
+    })
+
+    // 同じposition・同じURLでも「戻る」はforwardとして
+    // キャンセルされず、ファイルモーダルが開く
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.query['file']).toBe(fileId)
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
+    })
+  })
+
   test('syncFileModalは既存モーダルの上に積み、別ファイルでは置き換える', () => {
     modalStore.pushModal({ type: 'user', id: 'user-id' })
     modalStore.syncFileModal(fileId)
@@ -286,6 +341,20 @@ describe('ファイルモーダル (?file=クエリ)', () => {
       type: 'file',
       id: otherFileId
     })
+
+    modalStore.syncFileModal(undefined)
+    expect(modalStore.currentState.value?.type).toBe('user')
+  })
+
+  test('syncFileModalはスタック下段のファイルモーダルを二重に積まない', () => {
+    modalStore.syncFileModal(fileId)
+    modalStore.pushModal({ type: 'user', id: 'user-id' })
+    modalStore.syncFileModal(otherFileId)
+
+    expect(window.history.state.modalState).toEqual([
+      { type: 'user', id: 'user-id' },
+      { type: 'file', id: otherFileId }
+    ])
 
     modalStore.syncFileModal(undefined)
     expect(modalStore.currentState.value?.type).toBe('user')

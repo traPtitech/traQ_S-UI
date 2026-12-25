@@ -10,8 +10,14 @@ const useFileLink = (props: { fileId: FileId }) => {
   const route = useRoute()
   const router = useRouter()
   const { shouldOpenWithRouter } = useOpenLink()
-  /** hrefとしては `/files/:id` を維持する (新規タブ等で直接開けるように) */
-  const fileLink = computed(() => constructFilesPath(props.fileId))
+  /**
+   * hrefとしては `/files/:id` を維持する (新規タブ等で直接開けるように)。
+   * `router.resolve` を通して `BASE_URL` が `/` 以外の環境でも
+   * baseパス付きのhrefにする
+   */
+  const fileLink = computed(
+    () => router.resolve(constructFilesPath(props.fileId)).href
+  )
 
   /**
    * 通常クリック時は `?file={UUID}` を付けて背景の画面の上で

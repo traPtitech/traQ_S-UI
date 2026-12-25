@@ -11,6 +11,7 @@ import { getFirstParam } from '/@/lib/basic/url'
 import router, {
   RouteName,
   constructChannelPath,
+  constructFilesPath,
   fileQueryKey,
   isFileModalRoute
 } from '/@/router'
@@ -64,6 +65,9 @@ const useRouteWatcher = () => {
   const activeFileQuery = computed(() =>
     isFileModalRoute(route.name) ? fileQuery.value : undefined
   )
+
+  /** 存在確認が済んだファイルID (画面遷移側の同期可否判定に使う) */
+  let validatedFileId: string | undefined
 
   const state = reactive({
     currentRouteName: computed(() => route.name ?? ''),
@@ -201,6 +205,10 @@ const useRouteWatcher = () => {
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
 
+    if (isStaleFileRoute()) {
+      return true
+    }
+
     if (channelTree.value.children.length === 0) {
       // まだチャンネルツリーが構築されていない
       return
@@ -223,10 +231,13 @@ const useRouteWatcher = () => {
       return true
     }
 
-    await router.replace({
-      path,
-      query: { ...route.query, [fileQueryKey]: fileId }
-    })
+    await router
+      .replace({
+        path,
+        query: { ...route.query, [fileQueryKey]: fileId },
+        hash: route.hash
+      })
+      .catch(() => undefined)
     // state.viewはリダイレクト先のハンドラに任せる
     // (DMではユーザー取得を待つ間にMainViewがマウントされてしまうため)
     return true
@@ -359,8 +370,13 @@ const useRouteWatcher = () => {
     // リダイレクトの `router.replace` で消える一方、ルート名も
     // `?file=` も変わらないため `activeFileQuery` のwatchは
     // 再発火しない。ここで書き戻すことで履歴との同期を保つ
-    // (既に同期済みの場合は `syncFileModal` 側で何もしない)
-    syncFileModal(activeFileQuery.value)
+    // (既に同期済みの場合は `syncFileModal` 側で何もしない)。
+    // 存在確認が済んでいないファイルはここでは開かず、
+    // `onFileQueryChange` の確認完了後に同期する
+    // (存在しないファイルでモーダルが一瞬開くのを防ぐ)
+    if (!activeFileQuery.value || activeFileQuery.value === validatedFileId) {
+      syncFileModal(activeFileQuery.value)
+    }
     closeNav()
   }
 
@@ -380,22 +396,29 @@ const useRouteWatcher = () => {
    * ログイン後のリダイレクト先から失われるのを防ぐ)。
    */
   const onFileQueryChange = async (fileId: string | undefined) => {
-    if (state.isInitialView && fileId) {
-      isOnInitialModalRoute.value = true
-    }
-    syncFileModal(fileId)
     if (!fileId) {
+      syncFileModal(undefined)
       return
     }
-    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
-    if (!file && activeFileQuery.value === fileId) {
-      // ファイルがなかった場合はクエリを取り除いてモーダルを閉じる
-      const query = { ...route.query }
-      delete query[fileQueryKey]
-      await router
-        .replace({ path: route.path, query, hash: route.hash })
-        .catch(() => undefined)
+    if (state.isInitialView) {
+      isOnInitialModalRoute.value = true
     }
+    // 存在しないファイルでモーダルの暗転背景が一瞬出て無言で閉じる
+    // ことがないよう、メタデータの取得が済んでからモーダルを開く
+    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    if (activeFileQuery.value !== fileId) {
+      // 取得中に別の画面・ファイルへ移動していたら何もしない
+      return
+    }
+    if (!file) {
+      // ファイルがなかった場合は `/files/:id` へ置き換えて
+      // NotFound画面を表示する。`?file=` を取り除くreplaceだと
+      // 同一URLの履歴エントリが重複して残ってしまう
+      await router.replace(constructFilesPath(fileId)).catch(() => undefined)
+      return
+    }
+    validatedFileId = fileId
+    syncFileModal(fileId)
   }
 
   watch<ScreenRoute>(
