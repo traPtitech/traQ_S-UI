@@ -21,10 +21,9 @@ const playedAudio = computed(() =>
     ? audioTrackInfo
     : undefined
 )
-const audioSid = computed(() => playedAudio.value?.trackPublication?.trackSid)
 const volume = computed({
-  get: () => getShareVolume(audioSid.value ?? ''),
-  set: v => setShareVolume(audioSid.value ?? '', v)
+  get: () => getShareVolume(trackInfo),
+  set: v => setShareVolume(trackInfo, v)
 })
 </script>
 
@@ -33,7 +32,7 @@ const volume = computed({
     <VideoComponent v-if="trackInfo.trackPublication" :track-info="trackInfo" />
     <AudioTrack
       v-if="playedAudio"
-      :key="audioSid"
+      :key="playedAudio.trackPublication?.trackSid"
       :track-info="playedAudio"
       :volume="volume"
     />
