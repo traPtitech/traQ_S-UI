@@ -66,10 +66,12 @@ export const test = base.extend<{
         }
       })
 
+      const start = performance.now()
       await page.goto('./')
       await page.waitForFunction(() => !!window.virtualScrollHarness)
       await page.evaluate(() => window.virtualScrollHarness.ready)
 
+      console.log('harness-ms', Math.round(performance.now() - start))
       await use(page)
 
       expect(errors).toEqual([])

@@ -50,6 +50,21 @@ jobs:
             browsers: chromium firefox webkit
             projects: chromium firefox webkit mobile-webkit tablet-webkit
             workers: 3
+          - os: macos-26-intel
+            name: intel-3
+            browsers: chromium firefox webkit
+            projects: chromium firefox webkit mobile-webkit tablet-webkit
+            workers: 3
+          - os: macos-26-intel
+            name: intel-4
+            browsers: chromium firefox webkit
+            projects: chromium firefox webkit mobile-webkit tablet-webkit
+            workers: 4
+          - os: macos-26-intel
+            name: intel-5
+            browsers: chromium firefox webkit
+            projects: chromium firefox webkit mobile-webkit tablet-webkit
+            workers: 5
 
     steps:
       - name: checkout
@@ -63,6 +78,13 @@ jobs:
 
       - name: npm ci
         run: npm ci
+
+      - name: cache browsers
+        if: runner.os == 'macOS' && matrix.workers == 3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: virtual-scroll-v1-${{ matrix.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: install Playwright browser
         if: ${{ runner.os != 'Windows' || matrix.browsers != 'chromium' }}
