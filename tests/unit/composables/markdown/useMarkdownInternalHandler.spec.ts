@@ -24,11 +24,8 @@ vi.mock('vue-router', () => ({
 vi.mock('/@/router', () => ({
   RouteName: { NotFound: 'not-found', File: 'File', Index: 'index' },
   fileQueryKey: 'file',
-  isMessageScrollerRoute: (name: unknown) =>
-    name === 'channel' ||
-    name === 'user' ||
-    name === 'message' ||
-    name === 'clip-folders'
+  isFileModalRoute: (name: unknown) =>
+    name === 'channel' || name === 'user' || name === 'clip-folders'
 }))
 vi.mock('/@/lib/apis', () => ({ embeddingOrigin: 'https://example.com' }))
 
@@ -53,6 +50,12 @@ const clickLink = (
 
 describe('useMarkdownInternalHandler', () => {
   beforeEach(() => {
+    currentRoute.value = {
+      name: 'channel',
+      path: '/channels/test',
+      query: { message: 'message-id' },
+      hash: '#hash'
+    }
     push.mockClear()
     resolve.mockReset()
     resolve.mockReturnValue({ matched: [{ name: 'channel' }] })
@@ -74,6 +77,30 @@ describe('useMarkdownInternalHandler', () => {
       hash: '#hash'
     })
   })
+
+  it.each([
+    ['message', '/messages/message-id'],
+    ['index', '/']
+  ])(
+    'does not convert /files/:id links to ?file= on the %s route',
+    (name, path) => {
+      currentRoute.value = {
+        name,
+        path,
+        query: { message: 'message-id' },
+        hash: ''
+      }
+      resolve.mockReturnValue({
+        name: 'File',
+        params: { id: 'file-id' },
+        matched: [{ name: 'File' }]
+      })
+      const { onClick } = useMarkdownInternalHandler()
+      clickLink(onClick, 'https://example.com/files/file-id')
+
+      expect(push).toHaveBeenCalledWith('/files/file-id')
+    }
+  )
 
   it('navigates without a beforeNavigate callback', () => {
     const { onClick } = useMarkdownInternalHandler()

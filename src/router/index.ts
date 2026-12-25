@@ -67,6 +67,15 @@ const isForwardPopNavigation = (
     (position === lastHistoryPosition && current === targetFullPath))
 
 /**
+ * `popstate` 専用のforward判定。遷移先は `event.state.current`
+ * そのものなので、push/replaceとの区別は不要で
+ * positionが現在以上かどうかだけを見ればよい
+ * (モーダル用 `pushState` はpositionを引き継ぐため同値も含む)。
+ */
+const isForwardHistoryPosition = (position: number | undefined) =>
+  position !== undefined && position >= lastHistoryPosition
+
+/**
  * `popstate` が、guardによってキャンセルされる
  * 「`?file=`付きエントリへのforward遷移」なら、そのファイルIDを返す。
  * モーダルストアが、キャンセルされて元の位置へ戻るまでの間に
@@ -86,11 +95,7 @@ export const getForwardFileModalId = (
   if (
     !fileId ||
     fileId === currentFileId ||
-    !isForwardPopNavigation(
-      event.state?.position as number | undefined,
-      current,
-      current
-    )
+    !isForwardHistoryPosition(event.state?.position as number | undefined)
   ) {
     return undefined
   }

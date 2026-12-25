@@ -2,24 +2,17 @@ import { computed, ref, toRaw, watch } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
-import useChannelPath from '/@/composables/useChannelPath'
 import { wait } from '/@/lib/basic/timer'
 import router, {
-  RouteName,
-  constructChannelPath,
-  constructUserPath,
   fileQueryKey,
   getFileQueryId,
   getForwardFileModalId
 } from '/@/router'
-import { useMainViewStore } from '/@/store/ui/mainView'
 import type { ModalState } from '/@/store/ui/modal/states'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { FileId } from '/@/types/entity-ids'
 
 const useModalStorePinia = defineStore('ui/modal', () => {
-  const mainViewStore = useMainViewStore()
-
   const modalState = ref<ModalState[]>([])
   const currentState = computed(() => modalState.value.at(-1))
 
@@ -90,8 +83,13 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * 「戻る」でクエリごと前のエントリへ戻ればモーダルも閉じる。
    */
   const syncFileModal = (fileId: FileId | undefined) => {
+    const historyModalState = history.state?.modalState as
+      ModalState[] | undefined
     if (!fileId) {
-      if (modalState.value.some(state => state.type === 'file')) {
+      if (
+        modalState.value.some(state => state.type === 'file') ||
+        historyModalState?.some(state => state.type === 'file')
+      ) {
         setModalState(modalState.value.filter(state => state.type !== 'file'))
       }
       return
@@ -102,6 +100,19 @@ const useModalStorePinia = defineStore('ui/modal', () => {
         state => state.type === 'file' && state.id === fileId
       )
     ) {
+      // リダイレクトの `router.replace` が新しい `history.state` を
+      // 書き込んで `modalState` を落とした場合 (無効チャンネル +
+      // `?file=` の初回表示など) は、store側に残っている状態を
+      // 現在の履歴エントリへ書き戻す。書き戻さないと、入れ子
+      // モーダルを開いて「戻る」を押した際にファイルモーダルまで
+      // 閉じて `?file=` だけがURLに残ってしまう
+      if (
+        !historyModalState?.some(
+          state => state.type === 'file' && state.id === fileId
+        )
+      ) {
+        setModalState(modalState.value)
+      }
       return
     }
 
@@ -170,7 +181,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * モーダルを閉じ、現在の画面のURLからモーダル用のクエリを取り除く
    *
    * これ以上戻るとtraQの外に出る時用のメソッド
-   * (例: `?file={UUID}`付きURLや `/files/:id` を直に開いた場合)。
+   * (例: `?file={UUID}`付きURLを直に開いた場合)。
    * 現在のパスと他のクエリは維持するので、チャンネル・DM・
    * クリップフォルダのいずれの上でも閉じられる。
    * 注意: このメソッドをhistoryにstateが乗っている状態で呼ぶとhistoryとの同期を破壊するため、直接開いたファイル画面を閉じる等以外で呼ばない
@@ -188,28 +199,6 @@ const useModalStorePinia = defineStore('ui/modal', () => {
         .replace({ path: currentRoute.path, query, hash: currentRoute.hash })
         .catch(() => undefined)
       return
-    }
-
-    if (currentRoute.name === RouteName.File) {
-      // リダイレクト前に閉じられた場合のフォールバック
-      const { channelIdToPathString } = useChannelPath()
-      const primaryView = mainViewStore.primaryView.value
-      if (primaryView.type === 'channel') {
-        await router
-          .replace(
-            constructChannelPath(
-              channelIdToPathString(primaryView.channelId) as string
-            )
-          )
-          .catch(() => undefined)
-      } else if (primaryView.type === 'dm') {
-        await router
-          .replace(constructUserPath(primaryView.userName))
-          .catch(() => undefined)
-      } else {
-        // eslint-disable-next-line no-console
-        console.warn('Unexpected closeModal')
-      }
     }
   }
 

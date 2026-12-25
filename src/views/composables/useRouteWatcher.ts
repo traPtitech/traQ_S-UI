@@ -52,6 +52,19 @@ const useRouteWatcher = () => {
   const messageQuery = useMessageQuery()
   const fileQuery = useFileQuery()
 
+  /**
+   * 現在のルートで表示対象となる `?file=` の値。
+   * リダイレクト先が表示を所有するルート (Index / Message / File) や
+   * MainPage 以外のルート (Settings 等) では `undefined` になり、
+   * `/files/A?file=B` で B が先に開いたり、keep-alive で残った
+   * MainPage の監視で設定画面の上にモーダルが開いたりしない。
+   * ルート名とクエリを1つのcomputedにまとめることで、
+   * 両方が同時に変わっても同期は1回だけ発火する。
+   */
+  const activeFileQuery = computed(() =>
+    isFileModalRoute(route.name) ? fileQuery.value : undefined
+  )
+
   const state = reactive({
     currentRouteName: computed(() => route.name ?? ''),
     currentRouteParam: computed(
@@ -329,7 +342,7 @@ const useRouteWatcher = () => {
     if (state.isInitialView) {
       // `?file=` 付きURLを直接開いた場合は、
       // 閉じるときに履歴を戻らずクエリを取り除く
-      const isInitialFileModal = !!fileQuery.value
+      const isInitialFileModal = !!activeFileQuery.value
       isOnInitialModalRoute.value = isInitialFileModal
       if (!isInitialFileModal) {
         // 初回表示かつモーダルを表示する必要がない状態なので、stateをクリア
@@ -341,6 +354,13 @@ const useRouteWatcher = () => {
       // (not-foundから戻った場合等にフラグが残らないようにする)
       isOnInitialModalRoute.value = false
     }
+    // 最終ルート確定後に同期し直す。無効チャンネル + `?file=` の
+    // 初回表示では、先に同期した `history.state.modalState` が
+    // リダイレクトの `router.replace` で消える一方、ルート名も
+    // `?file=` も変わらないため `activeFileQuery` のwatchは
+    // 再発火しない。ここで書き戻すことで履歴との同期を保つ
+    // (既に同期済みの場合は `syncFileModal` 側で何もしない)
+    syncFileModal(activeFileQuery.value)
     closeNav()
   }
 
@@ -360,14 +380,6 @@ const useRouteWatcher = () => {
    * ログイン後のリダイレクト先から失われるのを防ぐ)。
    */
   const onFileQueryChange = async (fileId: string | undefined) => {
-    if (!isFileModalRoute(route.name)) {
-      // リダイレクト先が表示を所有するルート (Index / Message / File) や
-      // MainPage 以外のルート (Settings 等) では `?file=` を表示に使わない。
-      // `/files/A?file=B` で B が先に開いたり、keep-alive で残った
-      // MainPage の監視で設定画面の上にモーダルが開いたりするのを防ぐ
-      syncFileModal(undefined)
-      return
-    }
     if (state.isInitialView && fileId) {
       isOnInitialModalRoute.value = true
     }
@@ -376,7 +388,7 @@ const useRouteWatcher = () => {
       return
     }
     const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
-    if (!file && fileQuery.value === fileId && isFileModalRoute(route.name)) {
+    if (!file && activeFileQuery.value === fileId) {
       // ファイルがなかった場合はクエリを取り除いてモーダルを閉じる
       const query = { ...route.query }
       delete query[fileQueryKey]
@@ -396,24 +408,17 @@ const useRouteWatcher = () => {
     (route, prevRoute) => {
       if (!isInitialized) return
       onScreenRouteChange(route, prevRoute)
-      if (route[0] !== prevRoute[0]) {
-        // `?file=` の値が同じまま表示対象ルートへ移った場合
-        // (例: `/settings?file=B` からチャンネルへ、リダイレクト先が
-        // 同じ `?file=` を引き継いだ場合) はクエリの watch が
-        // 発火しないため、ルート名の変化でも同期し直す
-        onFileQueryChange(fileQuery.value)
-      }
     }
   )
 
-  watch(fileQuery, fileId => {
+  watch(activeFileQuery, fileId => {
     if (!isInitialized) return
     onFileQueryChange(fileId)
   })
 
   const triggerRouteParamChange = () => {
     isInitialized = true
-    onFileQueryChange(fileQuery.value)
+    onFileQueryChange(activeFileQuery.value)
     onScreenRouteChange(
       [state.currentRouteName, state.currentRouteParam, messageQuery.value],
       ['', '', undefined]

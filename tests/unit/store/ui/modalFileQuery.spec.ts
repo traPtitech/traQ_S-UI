@@ -286,6 +286,31 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     expect(modalStore.currentState.value?.type).toBe('user')
   })
 
+  test('history.stateからmodalStateが消えたらsyncFileModalで書き戻す', () => {
+    modalStore.syncFileModal(fileId)
+    expect(window.history.state.modalState).toEqual([
+      { type: 'file', id: fileId }
+    ])
+
+    // 無効チャンネル + `?file=` の初回リダイレクトで
+    // `router.replace` が新しいhistory.stateを書き込む状況を再現する
+    window.history.replaceState(
+      { ...window.history.state, modalState: undefined },
+      ''
+    )
+    expect(window.history.state.modalState).toBeUndefined()
+    // store側には残っている
+    expect(modalStore.currentState.value).toEqual({
+      type: 'file',
+      id: fileId
+    })
+
+    modalStore.syncFileModal(fileId)
+    expect(window.history.state.modalState).toEqual([
+      { type: 'file', id: fileId }
+    ])
+  })
+
   test('history.stateへ渡すモーダル状態の要素がproxyでない', () => {
     // jsdomはhistory.stateの直列化をしないため、
     // 実ブラウザでDataCloneErrorになるproxy混入を直接確認する

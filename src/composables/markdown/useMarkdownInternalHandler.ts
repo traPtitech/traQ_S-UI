@@ -4,7 +4,7 @@ import { useOpenLink } from '/@/composables/useOpenLink'
 import { embeddingOrigin } from '/@/lib/apis'
 import { getFirstParam } from '/@/lib/basic/url'
 import { toggleSpoiler } from '/@/lib/markdown/spoiler'
-import { RouteName, fileQueryKey, isMessageScrollerRoute } from '/@/router'
+import { RouteName, fileQueryKey, isFileModalRoute } from '/@/router'
 
 type HTMLElementTargetMouseEvent = MouseEvent & { target: HTMLElement }
 
@@ -69,11 +69,7 @@ const useMarkdownInternalHandler = (beforeNavigate?: () => Promise<void>) => {
         ? getFirstParam(resolved.params['id'])
         : undefined
     const currentRoute = router.currentRoute.value
-    if (
-      fileId &&
-      (isMessageScrollerRoute(currentRoute.name) ||
-        currentRoute.name === RouteName.Index)
-    ) {
+    if (fileId && isFileModalRoute(currentRoute.name)) {
       router.push({
         path: currentRoute.path,
         query: { ...currentRoute.query, [fileQueryKey]: fileId },
