@@ -319,12 +319,9 @@ const useRouteWatcher = () => {
     }
 
     if (redirected) {
-      // 初回判定はリダイレクト先の `?file=` に任せる
-      // (リダイレクト元で isInitialView を落とすと、直後の
-      // リダイレクト先処理で isOnInitialModalRoute がリセットされる)
-      if (!state.isInitialView) {
-        isOnInitialModalRoute.value = false
-      }
+      // 初回判定と isOnInitialModalRoute の更新はリダイレクト先に任せる。
+      // リダイレクト先の処理が先に完了している場合に、ここで
+      // isOnInitialModalRoute を落とすと直接表示の判定を上書きしてしまう
       return
     }
 
