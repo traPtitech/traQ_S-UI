@@ -3,7 +3,7 @@ import { createApp, defineComponent, h, isReactive, nextTick, watch } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 
 import useFileLink from '/@/composables/files/useFileLink'
-import router, { getFileQueryId } from '/@/router'
+import router, { RouteName, getFileQueryId, isFileModalRoute } from '/@/router'
 import { useModalStore } from '/@/store/ui/modal'
 
 // ルートの遅延ロードで画面全体を読み込まないようにする
@@ -318,6 +318,25 @@ describe('ファイルモーダル (?file=クエリ)', () => {
       replaceState.mockRestore()
       pushState.mockRestore()
     }
+  })
+
+  test('?file=を表示に使うのは最終表示ルートのみ', () => {
+    // チャンネル・DM・クリップフォルダでは表示する
+    expect(isFileModalRoute(RouteName.Channel)).toBe(true)
+    expect(isFileModalRoute(RouteName.User)).toBe(true)
+    expect(isFileModalRoute(RouteName.ClipFolders)).toBe(true)
+    // リダイレクト先が表示を所有するルートでは表示しない
+    // (`/files/A?file=B` でBが先に開かないようにする)
+    expect(isFileModalRoute(RouteName.Index)).toBe(false)
+    expect(isFileModalRoute(RouteName.Message)).toBe(false)
+    expect(isFileModalRoute(RouteName.File)).toBe(false)
+    // MainPage以外のルートでは表示しない
+    // (設定画面の上にモーダルが開かないようにする)
+    expect(isFileModalRoute(RouteName.Settings)).toBe(false)
+    expect(isFileModalRoute(RouteName.Login)).toBe(false)
+    expect(isFileModalRoute(RouteName.NotFound)).toBe(false)
+    expect(isFileModalRoute(undefined)).toBe(false)
+    expect(isFileModalRoute(null)).toBe(false)
   })
 
   test('?file= (空文字列) はファイル指定なしとして扱う', () => {

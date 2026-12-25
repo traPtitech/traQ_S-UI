@@ -11,7 +11,8 @@ import { getFirstParam } from '/@/lib/basic/url'
 import router, {
   RouteName,
   constructChannelPath,
-  fileQueryKey
+  fileQueryKey,
+  isFileModalRoute
 } from '/@/router'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useChannelTree } from '/@/store/domain/channelTree'
@@ -350,6 +351,41 @@ const useRouteWatcher = () => {
   // `isOnInitialModalRoute` が上書きされてしまうため
   let isInitialized = false
 
+  /**
+   * `?file={UUID}` クエリとファイルモーダルの表示を同期する。
+   * 画面遷移とは独立に監視するが、初回同期はログイン確認前に
+   * 走らないよう `immediate: true` にはせず、
+   * ログイン確認後に呼ばれる `triggerRouteParamChange` で行う
+   * (未ログインで開いた場合に401で `?file=` が消え、
+   * ログイン後のリダイレクト先から失われるのを防ぐ)。
+   */
+  const onFileQueryChange = async (fileId: string | undefined) => {
+    if (!isFileModalRoute(route.name)) {
+      // リダイレクト先が表示を所有するルート (Index / Message / File) や
+      // MainPage 以外のルート (Settings 等) では `?file=` を表示に使わない。
+      // `/files/A?file=B` で B が先に開いたり、keep-alive で残った
+      // MainPage の監視で設定画面の上にモーダルが開いたりするのを防ぐ
+      syncFileModal(undefined)
+      return
+    }
+    if (state.isInitialView && fileId) {
+      isOnInitialModalRoute.value = true
+    }
+    syncFileModal(fileId)
+    if (!fileId) {
+      return
+    }
+    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    if (!file && fileQuery.value === fileId && isFileModalRoute(route.name)) {
+      // ファイルがなかった場合はクエリを取り除いてモーダルを閉じる
+      const query = { ...route.query }
+      delete query[fileQueryKey]
+      await router
+        .replace({ path: route.path, query, hash: route.hash })
+        .catch(() => undefined)
+    }
+  }
+
   watch<ScreenRoute>(
     () =>
       [
@@ -360,35 +396,15 @@ const useRouteWatcher = () => {
     (route, prevRoute) => {
       if (!isInitialized) return
       onScreenRouteChange(route, prevRoute)
+      if (route[0] !== prevRoute[0]) {
+        // `?file=` の値が同じまま表示対象ルートへ移った場合
+        // (例: `/settings?file=B` からチャンネルへ、リダイレクト先が
+        // 同じ `?file=` を引き継いだ場合) はクエリの watch が
+        // 発火しないため、ルート名の変化でも同期し直す
+        onFileQueryChange(fileQuery.value)
+      }
     }
   )
-
-  /**
-   * `?file={UUID}` クエリとファイルモーダルの表示を同期する。
-   * 画面遷移とは独立に監視するが、初回同期はログイン確認前に
-   * 走らないよう `immediate: true` にはせず、
-   * ログイン確認後に呼ばれる `triggerRouteParamChange` で行う
-   * (未ログインで開いた場合に401で `?file=` が消え、
-   * ログイン後のリダイレクト先から失われるのを防ぐ)。
-   */
-  const onFileQueryChange = async (fileId: string | undefined) => {
-    if (state.isInitialView && fileId) {
-      isOnInitialModalRoute.value = true
-    }
-    syncFileModal(fileId)
-    if (!fileId) {
-      return
-    }
-    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
-    if (!file && fileQuery.value === fileId) {
-      // ファイルがなかった場合はクエリを取り除いてモーダルを閉じる
-      const query = { ...route.query }
-      delete query[fileQueryKey]
-      await router
-        .replace({ path: route.path, query, hash: route.hash })
-        .catch(() => undefined)
-    }
-  }
 
   watch(fileQuery, fileId => {
     if (!isInitialized) return

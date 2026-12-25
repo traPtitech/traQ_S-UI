@@ -132,6 +132,26 @@ const installFileModalForwardGuard = (targetRouter: Router) => {
   })
 }
 
+/**
+ * `?file={UUID}` でファイルモーダルを表示するルートかどうか。
+ * リダイレクトを行う Index / Message / File ではリダイレクト先が
+ * 表示を所有するため対象外とし (特に `/files/A?file=B` で
+ * パスの A とクエリの B が競合しないようにする)、
+ * MainPage 以外のルート (Settings 等) でも表示しない
+ * (MainPage が keep-alive で残っている場合に、設定画面の上に
+ * モーダルが開いてしまうのを防ぐ)。
+ */
+export const isFileModalRoute = (
+  routeName: string | symbol | null | undefined
+) => {
+  if (typeof routeName !== 'string') return false
+  return (
+    routeName === RouteName.Channel ||
+    routeName === RouteName.User ||
+    routeName === RouteName.ClipFolders
+  )
+}
+
 export const isMessageScrollerRoute = (
   routeName: string | symbol | null | undefined
 ) => {
