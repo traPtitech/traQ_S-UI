@@ -43,6 +43,11 @@ html[data-stamp-edge='true'] {
   }
 }
 
+.markdown-body s code,
+.markdown-inline-body s code {
+  text-decoration: line-through;
+}
+
 // WebKitではtext-autospaceの空白が幅計算に含まれないため、改行が発生し、レイアウトが崩れる
 // そのため、WebKitではtext-autospaceを無効化する
 .markdown-body :is(th, td) {
