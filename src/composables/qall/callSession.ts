@@ -1,4 +1,4 @@
-import { reactive, shallowReactive } from 'vue'
+import { reactive, shallowReactive, shallowRef } from 'vue'
 
 import type { LocalTrack, Room } from 'livekit-client'
 
@@ -29,6 +29,8 @@ export class CallSession {
   mixerContext?: AudioContext
   /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
   private readonly mic = shallowReactive<{ current?: Microphone }>({})
+  /** カメラの背景に選んだファイル。次の通話で映さないよう、通話ごとに選ぶ */
+  readonly backgroundFile = shallowRef<File>()
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
   joined = false
   /**

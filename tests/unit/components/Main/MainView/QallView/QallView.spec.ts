@@ -36,6 +36,7 @@ describe('QallView', () => {
       leaveQall: vi.fn(),
       addScreenShareTrack: vi.fn(),
       addCameraTrack: vi.fn(),
+      backgroundFile: ref<File>(),
       stopCamera: vi.fn(),
       stopScreenShare: vi.fn(),
       publishData: vi.fn(),
@@ -71,10 +72,10 @@ describe('QallView', () => {
       cameras as MediaDeviceInfo[]
     const wrapper = mountView()
     await flushPromises()
-    const { backgroundType, backgroundImage } = useCameraSettings()
+    const { backgroundType, backgroundFile } = useCameraSettings()
     const image = new File([], 'background.png')
     backgroundType.value = 'file'
-    backgroundImage.value = image
+    backgroundFile.value = image
 
     await buttonOf(wrapper, 'video-off')?.props('onClick')()
 

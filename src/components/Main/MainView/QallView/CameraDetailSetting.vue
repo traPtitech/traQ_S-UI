@@ -16,7 +16,7 @@ const {
   videoInputs,
   selectedCameraId,
   backgroundType,
-  backgroundImage,
+  backgroundFile,
   startCamera
 } = useCameraSettings()
 const { isCameraStarting } = useQall()
@@ -24,7 +24,7 @@ const { isCameraStarting } = useQall()
 const handleFileChange = (e: Event) => {
   const target = e.target as HTMLInputElement
   if (target.files?.[0]) {
-    backgroundImage.value = target.files[0]
+    backgroundFile.value = target.files[0]
     emit('close')
   }
 }
@@ -127,8 +127,8 @@ const handleClose = () => {
                   @change="handleFileChange"
                 />
               </button>
-              <p v-if="backgroundImage" :class="$style.fileName">
-                選択中: {{ backgroundImage.name }}
+              <p v-if="backgroundFile" :class="$style.fileName">
+                選択中: {{ backgroundFile.name }}
               </p>
             </div>
           </div>

@@ -491,6 +491,14 @@ const sessionForVideo = () => {
   return current
 }
 
+/** カメラの背景に選んだファイル。通話が終わると手放す */
+const backgroundFile = computed({
+  get: () => session.value?.backgroundFile.value,
+  set: file => {
+    if (session.value) session.value.backgroundFile.value = file
+  }
+})
+
 const addCameraTrack = async (
   device?: MediaDeviceInfo,
   backgroundType: BackgroundType = 'original',
@@ -567,6 +575,7 @@ export const useLiveKitSDK = () => {
     leaveRoom,
     addScreenShareTrack,
     addCameraTrack,
+    backgroundFile,
     removeVideoTrack,
     stopCamera,
     stopScreenShare,

@@ -600,6 +600,30 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.speakerIdentities.value).toEqual([])
   })
 
+  it.each([
+    ['leaving', () => sdk.leaveRoom()],
+    [
+      'being disconnected',
+      () => Promise.resolve(room(0).emit(RoomEvent.Disconnected))
+    ]
+  ])(
+    'does not carry the background file over to the next call after %s',
+    async (_, end) => {
+      await join('a')
+      const file = new File([], 'background.png', { type: 'image/png' })
+      sdk.backgroundFile.value = file
+      expect(sdk.backgroundFile.value).toBe(file)
+
+      await end()
+      expect(sdk.backgroundFile.value).toBeUndefined()
+      // 選んでいる間に通話が終わったファイルも残さない
+      sdk.backgroundFile.value = file
+      await join('b')
+
+      expect(sdk.backgroundFile.value).toBeUndefined()
+    }
+  )
+
   it('joins even if the sound effects cannot be loaded', async () => {
     fake.FakeMixer.failsToLoad = true
     try {

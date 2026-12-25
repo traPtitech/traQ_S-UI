@@ -7,8 +7,13 @@ const addCameraTrack = vi.hoisted(() => vi.fn())
 const addErrorToast = vi.hoisted(() => vi.fn())
 vi.mock('/@/composables/qall/useQall', async () => {
   const { ref } = await import('vue')
+  const backgroundFile = ref<File>()
   return {
-    useQall: () => ({ addCameraTrack, isCameraStarting: ref(false) })
+    useQall: () => ({
+      addCameraTrack,
+      backgroundFile,
+      isCameraStarting: ref(false)
+    })
   }
 })
 vi.mock('/@/store/ui/toast', () => ({
