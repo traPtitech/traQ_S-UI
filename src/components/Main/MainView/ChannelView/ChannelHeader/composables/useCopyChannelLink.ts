@@ -10,7 +10,7 @@ const useCopyChannelLink = (props: { channelId: ChannelId }) => {
 
   const copyLink = async () => {
     const channelPath = channelIdToPathString(props.channelId) as string
-    const channelUrl = `${embeddingOrigin}${constructChannelPath(channelPath)}`
+    const channelUrl = `${embeddingOrigin}${constructChannelPath(props.channelId)}`
 
     await copyText(`[#${channelPath}](${channelUrl})`, 'チャンネルリンク')
   }
