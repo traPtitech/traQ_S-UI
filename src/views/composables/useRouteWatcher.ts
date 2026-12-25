@@ -346,6 +346,13 @@ const useRouteWatcher = () => {
     closeNav()
   }
 
+  // ログイン確認完了 (`triggerRouteParamChange` 呼び出し) までは
+  // 両 `watch` のコールバックを無視する。未ログインで `?file=` 付き
+  // URLを開くと MainPage が keep-alive 配下に残ったまま /login へ
+  // 遷移し、ログイン後に戻った際 watch と trigger の二重実行で
+  // `isOnInitialModalRoute` が上書きされてしまうため
+  let isInitialized = false
+
   watch<ScreenRoute>(
     () =>
       [
@@ -353,7 +360,10 @@ const useRouteWatcher = () => {
         state.currentRouteParam,
         messageQuery.value
       ] as const,
-    onScreenRouteChange
+    (route, prevRoute) => {
+      if (!isInitialized) return
+      onScreenRouteChange(route, prevRoute)
+    }
   )
 
   /**
@@ -383,9 +393,13 @@ const useRouteWatcher = () => {
     }
   }
 
-  watch(fileQuery, onFileQueryChange)
+  watch(fileQuery, fileId => {
+    if (!isInitialized) return
+    onFileQueryChange(fileId)
+  })
 
   const triggerRouteParamChange = () => {
+    isInitialized = true
     onFileQueryChange(fileQuery.value)
     onScreenRouteChange(
       [state.currentRouteName, state.currentRouteParam, messageQuery.value],
