@@ -13,6 +13,7 @@ import { ConnectionState, Room, RoomEvent, Track } from 'livekit-client'
 import mitt from 'mitt'
 
 import apis from '/@/lib/apis'
+import { resumeOnGesture } from '/@/lib/qall/audio'
 import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
@@ -310,13 +311,17 @@ const prepareMicrophone = async (target: CallSession) => {
 }
 
 /** 参加した後に、効果音を用意する。マイクの許可に答えない間も鳴らせるよう、マイクは待たない */
-const prepareSoundEffects = (target: CallSession) => {
+const prepareSoundEffects = (
+  target: CallSession,
+  microphonePrepared: Promise<void>
+) => {
   try {
     const context = new ExtendedAudioContext()
     target.mixerContext = context
+    target.hold(resumeOnGesture(context))
     target.audioOutput.start(
       context,
-      () => void startSoundEffects(target, context)
+      () => void startSoundEffects(target, context, microphonePrepared)
     )
   } catch (e) {
     warnSound(e)
@@ -325,17 +330,20 @@ const prepareSoundEffects = (target: CallSession) => {
 
 const startSoundEffects = async (
   target: CallSession,
-  context: ExtendedAudioContext
+  context: ExtendedAudioContext,
+  microphonePrepared: Promise<void>
 ) => {
   if (target.mixer) return
   try {
     const mixer = new AudioStreamMixer(context, rtcSettings.masterVolume.value)
     target.mixer = mixer
     await mixer.initializePromise
+    // 操作の直後かマイクを使っている間しか音を出せないブラウザでは、マイクを待つ
+    await Promise.race([context.resume(), microphonePrepared])
     if (target.isClosed) return
     await mixer.playFileSource('qall_start')
   } catch (e) {
-    warnSound(e)
+    if (!target.isClosed) warnSound(e)
   }
 }
 
@@ -447,8 +455,7 @@ const joinRoom = async (
 
   newSession.joined = true
   window.addEventListener('pagehide', handleDisconnect)
-  prepareSoundEffects(newSession)
-  void prepareMicrophone(newSession)
+  prepareSoundEffects(newSession, prepareMicrophone(newSession))
   return true
 }
 

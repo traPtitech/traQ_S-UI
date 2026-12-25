@@ -124,9 +124,9 @@ describe('useQall', () => {
   })
 
   it.each([
-    ['leaving', () => undefined],
-    ['being disconnected', (emit: () => void) => emit()]
-  ])('stops reading the messages when %s', async (_, disconnect) => {
+    ['leaving', false],
+    ['being disconnected', true]
+  ])('stops reading the messages when %s', async (_, isDisconnected) => {
     const qallMitt = mitt<{ disconnected: void }>()
     sdk.value = {
       tracksMap: ref(new Map()),
@@ -139,8 +139,8 @@ describe('useQall', () => {
     await joinQall('a')
     expect(tts.stop).not.toHaveBeenCalled()
 
-    disconnect(() => qallMitt.emit('disconnected'))
-    if (callingChannel.value) void leaveQall()
+    if (isDisconnected) qallMitt.emit('disconnected')
+    else void leaveQall()
     expect(callingChannel.value).toBe('')
     expect(tts.stop).toHaveBeenCalledOnce()
   })
