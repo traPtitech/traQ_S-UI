@@ -104,6 +104,8 @@ function handleTrackSubscribed(
   publication: RemoteTrackPublication,
   participant: RemoteParticipant
 ) {
+  // 再接続の間に外れたトラックも、つながってから遅れて届く
+  if (publication.track !== track) return
   if (track.kind === Track.Kind.Video || track.kind === Track.Kind.Audio) {
     // attach it to a new HTMLVideoElement or HTMLAudioElement
     tracksMap.value.set(publication.trackSid, {
@@ -320,10 +322,6 @@ const joinRoom = async (
     const token = (await apis.getLiveKitToken(roomName, isWebinar)).data.token
     if (!isCurrent()) return false
 
-    // pre-warm connection, this can be called as early as your page is loaded
-    //room.prepareConnection("https://livekit-test.trap.show:39357", token);
-    await newRoom.prepareConnection(endpoint, token)
-
     // set up event listeners
     newRoom
       .on(
@@ -371,7 +369,6 @@ const joinRoom = async (
       return false
     }
     updateParticipants()
-    await newRoom.localParticipant.setAttributes({})
   } catch (e) {
     if (!isCurrent()) {
       await newSession.close({ silent: true })

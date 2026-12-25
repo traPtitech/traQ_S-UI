@@ -226,9 +226,6 @@ const fake = vi.hoisted(() => {
         await this.localParticipant.publishTrack(track)
       }
     }
-    prepareConnection = vi.fn(async () => {
-      await checkpoint('prepareConnection')
-    })
     isConnected = false
     async connect() {
       await this.connecting
@@ -945,7 +942,7 @@ describe('useLiveKitSDK sessions', () => {
     sdk.qallMitt.on('disconnected', disconnected)
     const joining = sdk.joinRoom('a')
     await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
-    room(0).localParticipant.setAttributes.mockImplementationOnce(async () => {
+    vi.spyOn(room(0), 'connect').mockImplementationOnce(async () => {
       room(0).state = 'disconnected'
       room(0).emit(RoomEvent.Disconnected)
     })
@@ -1868,7 +1865,10 @@ describe('useLiveKitSDK sessions', () => {
         ['video', videoSid],
         ['audio', audioSid]
       ]) {
-        room(0).emit(event, { kind }, { kind, trackSid }, participant)
+        const track = { kind }
+        const held = event === RoomEvent.TrackSubscribed ? track : undefined
+        const publication = { kind, trackSid, track: held }
+        room(0).emit(event, track, publication, participant)
       }
     }
     const pairs = () => Object.fromEntries(sdk.screenShareTrackSidMap.value)
@@ -1920,6 +1920,18 @@ describe('useLiveKitSDK sessions', () => {
 
       expect(pairs()).toEqual({ TR_v: 'TR_a' })
     })
+  })
+
+  it('does not show a track that was gone before the connection came back', async () => {
+    await join('a')
+    const other = { identity: 'other_device', attributes: {} }
+    const track = { kind: 'video' }
+    // LiveKitは、つながるまで溜めた知らせを、外れた知らせより後に出す
+    const publication = { kind: 'video', trackSid: 'TR_v', track: undefined }
+    room(0).emit(RoomEvent.TrackUnsubscribed, track, publication, other)
+    room(0).emit(RoomEvent.TrackSubscribed, track, publication, other)
+
+    expect(sdk.tracksMap.value.has('TR_v')).toBe(false)
   })
 
   it('keeps the media of tracks LiveKit republishes after a reconnect', async () => {
