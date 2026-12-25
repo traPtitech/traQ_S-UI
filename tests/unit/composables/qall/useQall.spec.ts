@@ -15,9 +15,8 @@ const settings = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
 vi.mock('/@/store/app/rtcSettings', () => ({ useRtcSettings: () => settings }))
 const volumes = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
 vi.mock('/@/store/app/userVolume', () => ({ useUserVolume: () => volumes }))
-vi.mock('/@/store/app/tts', () => ({
-  useTts: () => ({ addQueue: vi.fn() })
-}))
+const tts = vi.hoisted(() => ({ addQueue: vi.fn(), stop: vi.fn() }))
+vi.mock('/@/store/app/tts', () => ({ useTts: () => tts }))
 const myId = vi.hoisted(() => ({ value: undefined as string | undefined }))
 vi.mock('/@/store/domain/me', () => ({ useMeStore: () => ({ myId }) }))
 const rooms = vi.hoisted(() => ({ value: [] as unknown[] }))
@@ -122,6 +121,28 @@ describe('useQall', () => {
     await joinQall('b')
     expect(joinRoom).toHaveBeenLastCalledWith('b', false)
     expect(callingChannel.value).toBe('b')
+  })
+
+  it.each([
+    ['leaving', () => undefined],
+    ['being disconnected', (emit: () => void) => emit()]
+  ])('stops reading the messages when %s', async (_, disconnect) => {
+    const qallMitt = mitt<{ disconnected: void }>()
+    sdk.value = {
+      tracksMap: ref(new Map()),
+      qallMitt,
+      joinRoom: async () => true,
+      leaveRoom: () => new Promise(() => undefined)
+    }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { joinQall, leaveQall, callingChannel } = useQall()
+    await joinQall('a')
+    expect(tts.stop).not.toHaveBeenCalled()
+
+    disconnect(() => qallMitt.emit('disconnected'))
+    if (callingChannel.value) void leaveQall()
+    expect(callingChannel.value).toBe('')
+    expect(tts.stop).toHaveBeenCalledOnce()
   })
 
   it('can join after a try made before the user was loaded', async () => {

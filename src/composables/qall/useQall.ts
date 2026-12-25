@@ -43,7 +43,7 @@ const {
 const { myId } = useMeStore()
 const { addErrorToast, addInfoToast, addToast } = useToastStore()
 const { usersMap } = useUsersStore()
-const { addQueue } = useTts()
+const { addQueue, stop: stopReading } = useTts()
 
 const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
@@ -102,6 +102,7 @@ const resetCallView = () => {
   isSubView.value = false
   selectedSid.value = undefined
   clearParticipantVolumes()
+  stopReading()
 }
 
 qallMitt.on('disconnected', () => {
