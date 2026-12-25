@@ -4,10 +4,20 @@ on:
   push:
     branches:
       - 'master'
+    paths: &e2e-paths
+      - '**'
+      - '!README.md'
+      - '!CONTRIBUTING.md'
+      - '!docs/**/*.md'
+      - '!Dockerfile'
+      - '!.dockerignore'
+      - '!.github/workflows/**'
+      - '.github/workflows/virtual-scroll-e2e.yml'
   pull_request:
+    paths: *e2e-paths
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: optimized-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions: {}
@@ -55,16 +65,6 @@ jobs:
             browsers: chromium firefox webkit
             projects: chromium firefox webkit mobile-webkit tablet-webkit
             workers: 3
-          - os: macos-26-intel
-            name: intel-4
-            browsers: chromium firefox webkit
-            projects: chromium firefox webkit mobile-webkit tablet-webkit
-            workers: 4
-          - os: macos-26-intel
-            name: intel-5
-            browsers: chromium firefox webkit
-            projects: chromium firefox webkit mobile-webkit tablet-webkit
-            workers: 5
 
     steps:
       - name: checkout
@@ -77,14 +77,19 @@ jobs:
           cache: npm
 
       - name: npm ci
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
-      - name: cache browsers
-        if: runner.os == 'macOS' && matrix.workers == 3
+      - name: get Playwright version
+        if: runner.os == 'macOS'
+        id: playwright
+        run: node -p "'version=' + require('playwright-core/package.json').version" >> "$GITHUB_OUTPUT"
+
+      - name: cache Playwright browsers
+        if: runner.os == 'macOS'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/Library/Caches/ms-playwright
-          key: virtual-scroll-v1-${{ matrix.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
 
       - name: install Playwright browser
         if: ${{ runner.os != 'Windows' || matrix.browsers != 'chromium' }}
