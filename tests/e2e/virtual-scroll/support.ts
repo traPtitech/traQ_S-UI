@@ -25,53 +25,21 @@ export const test = base.extend<{
         })
       })
 
-      await page.route('**/api/v3/**', async route => {
-        const path = new URL(route.request().url()).pathname
-
-        if (path === '/api/v3/meta') {
-          await route.fulfill({
-            json: { canonicalOrigin: 'http://127.0.0.1:4175' }
-          })
-        } else if (path === '/api/v3/users/me') {
-          await route.fulfill({
-            json: {
-              id: 'me',
-              name: 'e2e',
-              displayName: 'E2E',
-              state: 1,
-              bot: false,
-              iconFileId: 'icon',
-              updatedAt: '2026-01-01T00:00:00Z',
-              groups: [],
-              homeChannel: null
-            }
-          })
-        } else if (path === '/api/v3/files/icon') {
-          await route.fulfill({ path: 'public/img/icons/favicon-32x32.png' })
-        } else if (
-          [
-            '/api/v3/users',
-            '/api/v3/groups',
-            '/api/v3/stamps',
-            '/api/v3/activity/onlines'
-          ].includes(path)
+      page.on('response', response => {
+        if (
+          response.status() === 501 &&
+          new URL(response.url()).pathname.startsWith('/api/v3/')
         ) {
-          await route.fulfill({ json: [] })
-        } else {
           errors.push(
-            `Unexpected API request: ${route.request().method()} ${path}`
+            `Unexpected API request: ${response.request().method()} ${response.url()}`
           )
-
-          await route.abort()
         }
       })
 
-      const start = performance.now()
       await page.goto('./')
       await page.waitForFunction(() => !!window.virtualScrollHarness)
       await page.evaluate(() => window.virtualScrollHarness.ready)
 
-      console.log('harness-ms', Math.round(performance.now() - start))
       await use(page)
 
       expect(errors).toEqual([])
