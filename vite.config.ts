@@ -90,13 +90,15 @@ export const createViteConfig = (proxyTarget: string) =>
               if (id.includes(hljsLangs)) {
                 // hljsは適当に三つに分割する
                 const firstLetter = id[hljsLangIndex + hljsLangs.length]
-                if (firstLetter < 'i') {
-                  return 'hljs'
+                if (firstLetter !== undefined) {
+                  if (firstLetter < 'i') {
+                    return 'hljs'
+                  }
+                  if (firstLetter < 'r') {
+                    return 'hljs2'
+                  }
+                  return 'hljs3'
                 }
-                if (firstLetter < 'r') {
-                  return 'hljs2'
-                }
-                return 'hljs3'
               }
             }
           }
@@ -190,7 +192,7 @@ export const createViteConfig = (proxyTarget: string) =>
         ],
         environment: 'jsdom',
         reporters:
-          process.env.GITHUB_ACTIONS === 'true'
+          process.env['GITHUB_ACTIONS'] === 'true'
             ? ['default', 'github-actions']
             : 'default',
         coverage: {
