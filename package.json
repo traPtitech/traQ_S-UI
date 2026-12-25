@@ -58,7 +58,7 @@
     "source-map-js": "1.3.0"
   },
   "dependencies": {
-    "@grafana/faro-web-sdk": "2.16.0",
+    "@grafana/faro-web-sdk": "2.16.1",
     "@mdi/js": "7.4.47",
     "@sapphi-red/web-noise-suppressor": "0.4.2",
     "@shiguredo/virtual-background": "2023.2.0",
