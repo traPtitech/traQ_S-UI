@@ -39,6 +39,7 @@ import { useRoute } from 'vue-router'
 import { useEventListener } from '@vueuse/core'
 import { throttle } from 'throttle-debounce'
 
+import { rAF } from '/@/lib/basic/timer'
 import { isMessageScrollerRoute } from '/@/router'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useMainViewStore } from '/@/store/ui/mainView'
@@ -145,7 +146,7 @@ watch(
 
 watch(
   () => props.messageIds,
-  (ids, prevIds) => {
+  async (ids, prevIds) => {
     if (!rootRef.value) return
     /* state.height の更新を忘れないようにすること */
 
@@ -174,20 +175,20 @@ watch(
         state.height = newHeight
         return
       }
-      //上に追加された時はスクロール位置を変更する。
+      // 上に追加されたときはスクロール位置を変更する。
       if (props.lastLoadingDirection === 'former') {
-        // onChangeHeight の調整を一時的に無効化
         state.skipResizeAdjustment = true
         rootRef.value.scrollTo({
           top: newHeight - state.height
         })
         state.height = newHeight
+
         // 十分に DOMが更新されたら無効化を解除
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            state.skipResizeAdjustment = false
-          })
-        })
+        await rAF()
+        await rAF()
+
+        state.skipResizeAdjustment = false
+        return
       }
 
       if (props.lastLoadingDirection === 'latest') {

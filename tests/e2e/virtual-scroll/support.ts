@@ -46,6 +46,8 @@ export const test = base.extend<{
               homeChannel: null
             }
           })
+        } else if (path === '/api/v3/files/icon') {
+          await route.fulfill({ path: 'public/img/icons/favicon-32x32.png' })
         } else if (
           [
             '/api/v3/users',

@@ -1,8 +1,7 @@
 <template>
   <div :class="$style.container">
     <AIcon name="pin" mdi :size="16" :class="$style.pin" />
-    <bdi>{{ userDisplayName }}</bdi
-    >さんがピン留めしました
+    <bdi>{{ userDisplayName }}</bdi>さんがピン留めしました
   </div>
 </template>
 

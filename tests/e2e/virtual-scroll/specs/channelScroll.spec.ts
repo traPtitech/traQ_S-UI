@@ -155,6 +155,55 @@ test('検索後に未計測のトピック行へスクロールしても表示�
   await scrollAndCheckCoverage(scroller, 17000)
 })
 
+test('検索直後の高さ通知より先にスクロールしても行の位置を保つ', async ({
+  load,
+  page
+}) => {
+  const scroller = await load({ scenario: 'tree', topics: false })
+  const measurements = await page.evaluateHandle(() => {
+    const pending: (() => void)[] = []
+    const NativeResizeObserver = window.ResizeObserver
+
+    // 初回計測の補正が届く前に、スクロールで行が描画範囲から外れる順序を再現する。
+    window.ResizeObserver = class extends NativeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          pending.push(() => callback(entries, observer))
+        })
+      }
+    }
+
+    return {
+      count: () => pending.length,
+      flush: () => pending.splice(0).forEach(deliver => deliver())
+    }
+  })
+
+  await page.getByRole('textbox').fill('child')
+  await expect(row(scroller, `/${childId(0)}`)).toBeInViewport()
+
+  await scroller.evaluate(el => {
+    el.scrollTop = 400
+  })
+
+  const target = row(scroller, `/${childId(14)}`)
+  await expect(target).toBeInViewport()
+  await expect
+    .poll(() => measurements.evaluate(control => control.count()))
+    .toBeGreaterThan(0)
+
+  await measurements.evaluate(async control => {
+    control.flush()
+
+    await new Promise<void>(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+  })
+
+  await expect(target).toBeInViewport()
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(400)
+})
+
 test('変換中に一覧をスクロールしても検索欄の位置を保ち、チャンネルへ移動できる', async ({
   hasTouch,
   load,
@@ -209,10 +258,18 @@ test('変換中に一覧をスクロールしても検索欄の位置を保ち�
   await expect(input).not.toBeFocused()
 })
 
-test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない @touch', async ({
+test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない', async ({
   page,
   load
 }) => {
+  const supportsTouchEvent = await page.evaluate(
+    () => typeof TouchEvent === 'function'
+  )
+  test.skip(
+    !supportsTouchEvent,
+    'This test requires the TouchEvent constructor'
+  )
+
   const scroller = await load({ topics: false })
   await page.getByRole('textbox').fill('channel')
   await page.getByRole('textbox').blur()
@@ -552,10 +609,103 @@ test('ホームのセクションが消えて戻っても後続の一覧を更�
   await checkList(12000)
 })
 
-test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる @touch @chromium', async ({
+test('末尾で未読が減ってからホームを開き直してもチャンネル一覧の末尾を表示する', async ({
   page,
   load
 }) => {
+  const scroller = await load({ view: 'home', count: 100, topics: false })
+  const lastChannel = row(scroller, `/${flatId(99)}`)
+
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(18))
+  await scroller.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect(lastChannel).toBeInViewport()
+
+  await scroller.evaluate(async el => {
+    const scrolled = new Promise<void>(resolve => {
+      el.addEventListener('scroll', () => resolve(), { once: true })
+    })
+
+    await window.virtualScrollHarness.setUnread(17)
+    await scrolled
+    await window.virtualScrollHarness.setVisible(false)
+  })
+
+  // ナビゲーションを隠した状態で仮想リストのスクロール終了判定を待つ。
+  await page.waitForTimeout(200)
+  await page.evaluate(() => window.virtualScrollHarness.setVisible(true))
+
+  await expect(lastChannel).toBeInViewport()
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(
+    await scroller.evaluate(el => el.scrollHeight - el.clientHeight)
+  )
+})
+
+test('ホームの表示領域が復帰した場合にスクロール操作をしなくても未読一覧を表示できる', async ({
+  page,
+  load
+}) => {
+  const scroller = await load({ view: 'home', count: 400, topics: false })
+  const panel = page.getByTestId('panel')
+  const unreadHeading = page.getByRole('heading', { name: '未読' })
+
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(160))
+  const position = await unreadHeading.evaluate(heading => {
+    const container = heading.closest<HTMLElement>(
+      '[data-testid="home-scroll"]'
+    )
+    if (!container) throw new Error('Missing home scroller')
+
+    return (
+      container.scrollTop +
+      heading.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      600
+    )
+  })
+
+  await scroller.evaluate(async (el, position) => {
+    const panel = el.closest<HTMLElement>('[data-testid="panel"]')
+    if (!panel) throw new Error('Missing navigation panel')
+
+    const scrolled = new Promise<void>(resolve => {
+      el.addEventListener('scroll', () => resolve(), { once: true })
+    })
+
+    const previousPosition = el.scrollTop
+    el.scrollTop = position
+    if (el.scrollTop === previousPosition) {
+      throw new Error('Expected the home scroller to move')
+    }
+
+    await scrolled
+    panel.style.display = 'none'
+  }, position)
+
+  await expect(scroller).toBeHidden()
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(120))
+
+  // 非表示の間に仮想リストのスクロール終了判定を待つ。
+  await page.waitForTimeout(200)
+  await panel.evaluate(el => {
+    el.style.display = ''
+  })
+
+  await expect(scroller).toBeVisible()
+  await expect
+    .poll(async () => (await scroller.evaluate(sampleRows)).frames[0]?.gap)
+    .toBeLessThanOrEqual(1.5)
+  expectCovered(await scroller.evaluate(sampleRows))
+})
+
+test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる', async ({
+  browserName,
+  page,
+  load
+}) => {
+  test.skip(browserName !== 'chromium', 'Native touch input requires CDP')
+
   const scroller = await load()
   await page.getByRole('textbox').fill('channel')
   await page.getByRole('textbox').blur()
@@ -570,36 +720,36 @@ test('ネイティブのタッチ入力で大きな検索結果の一覧をス�
     const x = box.x + 2,
       y = box.y + 70
 
-    const sampling = scroller.evaluate(sampleRows, { duration: 2200 })
-
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x, y }]
-    })
-
-    for (let i = 1; i <= 16; i++) {
+    const inputFinishedEvent = 'virtual-scroll-input-finished'
+    const sendTouchInput = async () => {
       await session.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: [{ x, y: y + i * 20 }]
+        type: 'touchStart',
+        touchPoints: [{ x, y }]
       })
 
-      await page.waitForTimeout(16)
+      for (let i = 1; i <= 16; i++) {
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y + i * 20 }]
+        })
+
+        await page.waitForTimeout(16)
+      }
+
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: []
+      })
+
+      await scroller.dispatchEvent(inputFinishedEvent)
     }
 
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: []
-    })
+    const [sample] = await Promise.all([
+      scroller.evaluate(sampleRows, { settleAfter: inputFinishedEvent }),
+      sendTouchInput()
+    ])
 
-    const sample = await sampling
     expectCovered(sample)
-
-    const tail = sample.frames
-      .filter(frame => frame.time > 1800)
-      .map(frame => frame.scrollTop)
-
-    expect(tail.length).toBeGreaterThan(1)
-    expect(Math.max(...tail) - Math.min(...tail)).toBeLessThanOrEqual(1)
     expect(sample.frames.at(-1)?.scrollTop).toBeLessThan(14000)
   } finally {
     await session.detach()

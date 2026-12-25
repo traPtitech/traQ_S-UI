@@ -1,18 +1,15 @@
 <template>
   <div v-if="isLoginCheckDone" :class="$style.container">
-    <MobileSettingModal v-if="isMobile">
-      <router-view />
-    </MobileSettingModal>
-    <DesktopSettingModal v-else>
-      <router-view />
-    </DesktopSettingModal>
+    <component :is="isMobile ? MobileSettingModal : DesktopSettingModal">
+      <router-view v-if="isSettingsRoute" />
+    </component>
   </div>
   <div v-else />
 </template>
 
 <script lang="ts">
 import type { Ref } from 'vue'
-import { ref, toRef, watch } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 
 import useResponsive from '/@/composables/useResponsive'
@@ -48,6 +45,10 @@ import DesktopSettingModal from '/@/components/Settings/DesktopSetting.vue'
 import MobileSettingModal from '/@/components/Settings/MobileSetting.vue'
 
 const { isMobile } = useResponsive()
+const route = useRoute()
+const isSettingsRoute = computed(() =>
+  route.matched.some(record => record.name === RouteName.Settings)
+)
 
 const settingsRootShown = ref(false)
 onBeforeRouteLeave(() => {
