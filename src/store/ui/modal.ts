@@ -121,8 +121,12 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     history.pushState(
       {
         ...history.state,
-        // historyのstateにはproxyされたobjectは入らないのでtoRawする
-        modalState: [...toRaw(modalState.value), toRaw(newModalState)]
+        // historyのstateにはproxyされたobjectは入らないのでtoRawする。
+        // 既存要素もproxyのまま残らないよう要素ごとにtoRawする
+        modalState: [
+          ...modalState.value.map(state => toRaw(state)),
+          toRaw(newModalState)
+        ]
       },
       ''
     )
@@ -133,18 +137,8 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * モーダルを開き、現在の`history.state`を置き換える
    */
   const replaceModal = (newModalState: ModalState) => {
-    history.replaceState(
-      {
-        ...history.state,
-        // historyのstateにはproxyされたobjectは入らないのでtoRawする
-        modalState: [
-          ...toRaw(modalState.value).slice(0, -1),
-          toRaw(newModalState)
-        ]
-      },
-      ''
-    )
-    modalState.value = history.state.modalState
+    // 要素のtoRawはsetModalState側でまとめて行う
+    setModalState([...modalState.value.slice(0, -1), newModalState])
   }
 
   /**

@@ -290,15 +290,23 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     // jsdomはhistory.stateの直列化をしないため、
     // 実ブラウザでDataCloneErrorになるproxy混入を直接確認する
     const replaceState = vi.spyOn(window.history, 'replaceState')
+    const pushState = vi.spyOn(window.history, 'pushState')
     try {
       modalStore.pushModal({ type: 'user', id: 'user-id' })
+      // 既存モーダルを残したままpushModal / replaceModalしても同様
+      modalStore.pushModal({ type: 'user', id: 'other-user-id' })
+      modalStore.replaceModal({ type: 'user', id: 'replaced-user-id' })
       // 既存モーダル (proxy経由で読まれる) を残したまま積む・置き換える・外す
       modalStore.syncFileModal(fileId)
       modalStore.syncFileModal(otherFileId)
       modalStore.syncFileModal(undefined)
 
       expect(replaceState).toHaveBeenCalled()
-      for (const [state] of replaceState.mock.calls) {
+      expect(pushState).toHaveBeenCalled()
+      for (const [state] of [
+        ...replaceState.mock.calls,
+        ...pushState.mock.calls
+      ]) {
         const entries = (state as { modalState?: unknown[] }).modalState
         expect(entries).toBeDefined()
         for (const entry of entries ?? []) {
@@ -308,7 +316,14 @@ describe('ファイルモーダル (?file=クエリ)', () => {
       }
     } finally {
       replaceState.mockRestore()
+      pushState.mockRestore()
     }
+  })
+
+  test('?file= (空文字列) はファイル指定なしとして扱う', () => {
+    expect(getFileQueryId({ file: '' })).toBeUndefined()
+    expect(getFileQueryId({ file: fileId })).toBe(fileId)
+    expect(getFileQueryId({})).toBeUndefined()
   })
 
   test('ファイルリンクはhrefを維持し、通常クリックで?file=へ遷移する', async () => {

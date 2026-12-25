@@ -63,6 +63,8 @@ const useRouteWatcher = () => {
     isInitialView: true
   })
 
+  // リダイレクトを行うハンドラは `true` を返し、呼び出し側は
+  // 初回表示判定などをリダイレクト先の処理に任せて早期returnする
   const onRouteChangedToIndex = async () => {
     await router
       .replace({
@@ -71,6 +73,7 @@ const useRouteWatcher = () => {
       })
       // 同じ場所に移動しようとした際のエラーを消す
       .catch(() => undefined)
+    return true
   }
 
   const onRouteChangedToChannel = async () => {
@@ -95,10 +98,13 @@ const useRouteWatcher = () => {
     })()
 
     if (!id) {
-      return router.replace({
-        path: constructChannelPath(await getStartupChannelPath()),
-        query: route.query
-      })
+      await router
+        .replace({
+          path: constructChannelPath(await getStartupChannelPath()),
+          query: route.query
+        })
+        .catch(() => undefined)
+      return true
     }
 
     changePrimaryViewToChannel({
@@ -233,21 +239,25 @@ const useRouteWatcher = () => {
     if (channelsMap.value.has(channelId)) {
       // paramsでchannelPathを指定すると/がエンコードされてバグる
       // https://github.com/traPtitech/traQ_S-UI/issues/1611
-      router.replace({
-        path: channelIdToLink(message.channelId) as string,
-        query
-      })
+      await router
+        .replace({
+          path: channelIdToLink(message.channelId) as string,
+          query
+        })
+        .catch(() => undefined)
     } else if (dmChannelsMap.value.has(channelId)) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
       const dmChannel = dmChannelsMap.value.get(channelId)!
       // ユーザーIDからユーザー名への変換に必要
       await usersMapInitialFetchPromise
       const user = usersMap.value.get(dmChannel.userId)
-      router.replace({
-        name: RouteName.User,
-        params: { user: user?.name ?? '' },
-        query
-      })
+      await router
+        .replace({
+          name: RouteName.User,
+          params: { user: user?.name ?? '' },
+          query
+        })
+        .catch(() => undefined)
     } else {
       // チャンネルがなかった
       state.view = 'not-found'
@@ -255,6 +265,7 @@ const useRouteWatcher = () => {
     }
 
     useRenderKey('messages').refresh()
+    return true
   }
 
   type ScreenRoute = readonly [
@@ -271,11 +282,6 @@ const useRouteWatcher = () => {
     [routeName, routeParam, message]: ScreenRoute,
     [prevRouteName, prevRouteParam, prevMessage]: ScreenRoute
   ) => {
-    if (routeName === RouteName.Index) {
-      await onRouteChangedToIndex()
-      return
-    }
-
     if (
       !state.isInitialView &&
       routeName === prevRouteName &&
@@ -285,9 +291,13 @@ const useRouteWatcher = () => {
       return
     }
 
+    let redirected: boolean | undefined
     switch (routeName) {
+      case RouteName.Index:
+        redirected = await onRouteChangedToIndex()
+        break
       case RouteName.Channel:
-        await onRouteChangedToChannel()
+        redirected = await onRouteChangedToChannel()
         break
       case RouteName.User:
         await onRouteChangedToUser()
@@ -295,20 +305,27 @@ const useRouteWatcher = () => {
       case RouteName.ClipFolders:
         await onRouteChangedToClipFolders()
         break
-      case RouteName.File: {
-        const redirected = await onRouteChangedToFile()
-        if (redirected) {
-          // Indexと同様、初回判定はリダイレクト先の `?file=` に任せる
-          if (!state.isInitialView) {
-            isOnInitialModalRoute.value = false
-          }
-          return
-        }
+      case RouteName.File:
+        redirected = await onRouteChangedToFile()
         break
-      }
       case RouteName.Message:
-        await onRouteChangedToMessage()
+        redirected = await onRouteChangedToMessage()
         break
+      default:
+        // MainPage以外のルート (Login等) では初回表示判定を進めない。
+        // 未ログインで `?file=` 付きURLを開いて /login へ飛んだ場合も、
+        // ログイン後に戻った先で初回表示として扱えるようにする
+        return
+    }
+
+    if (redirected) {
+      // 初回判定はリダイレクト先の `?file=` に任せる
+      // (リダイレクト元で isInitialView を落とすと、直後の
+      // リダイレクト先処理で isOnInitialModalRoute がリセットされる)
+      if (!state.isInitialView) {
+        isOnInitialModalRoute.value = false
+      }
+      return
     }
 
     if (state.isInitialView) {

@@ -37,7 +37,8 @@ export const constructClipFoldersPath = (id: string) =>
 export const fileQueryKey = 'file'
 
 export const getFileQueryId = (query: LocationQuery) =>
-  getFirstQuery(query[fileQueryKey]) ?? undefined
+  // `?file=` (空文字列) はファイル指定なしとして扱う
+  getFirstQuery(query[fileQueryKey]) || undefined
 
 /**
  * 現在のルートの履歴position。
@@ -83,7 +84,7 @@ export const getForwardFileModalId = (
   const queryString = current.split('#')[0]?.split('?')[1] ?? ''
   const fileId = new URLSearchParams(queryString).get(fileQueryKey) ?? undefined
   if (
-    fileId === undefined ||
+    !fileId ||
     fileId === currentFileId ||
     !isForwardPopNavigation(
       event.state?.position as number | undefined,
@@ -103,7 +104,7 @@ export const getForwardFileModalId = (
  * キャンセルされたpop遷移はVue Routerが元の履歴位置へ戻すため、
  * 履歴の書き換えや重複エントリは発生しない。
  */
-export const installFileModalForwardGuard = (targetRouter: Router) => {
+const installFileModalForwardGuard = (targetRouter: Router) => {
   targetRouter.beforeEach((to, from) => {
     const toFileId = getFileQueryId(to.query)
     if (
