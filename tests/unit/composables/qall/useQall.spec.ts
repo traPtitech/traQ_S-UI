@@ -185,6 +185,44 @@ describe('useQall', () => {
       expect(callingChannel.value).toBe('a')
     })
 
+    it.each([
+      ['settings', settings, volumes],
+      ['volumes of the participants', volumes, settings]
+    ])(
+      'waits for the rest when the %s cannot be read',
+      async (_, broken, pending) => {
+        vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+        broken.restoringPromise = Promise.reject(new Error('broken'))
+        let restore: () => void = () => undefined
+        pending.restoringPromise = new Promise(resolve => {
+          restore = resolve
+        })
+        const { joinQall, joinRoom, callingChannel } = await setUp()
+        const joining = joinQall('a')
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(joinRoom).not.toHaveBeenCalled()
+
+        restore()
+        await joining
+        expect(callingChannel.value).toBe('a')
+        expect(addInfoToast).toHaveBeenCalledOnce()
+      }
+    )
+
+    it('does not join when one cannot be read and the other never ends', async () => {
+      vi.useFakeTimers()
+      onTestFinished(() => void vi.useRealTimers())
+      settings.restoringPromise = Promise.reject(new Error('broken'))
+      volumes.restoringPromise = new Promise(() => undefined)
+      const { joinQall, joinRoom } = await setUp()
+      const joining = joinQall('a')
+      await vi.runAllTimersAsync()
+      await joining
+
+      expect(joinRoom).not.toHaveBeenCalled()
+      expect(addToast).toHaveBeenCalledOnce()
+    })
+
     it('joins with the initial settings when they cannot be read', async () => {
       vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
       settings.restoringPromise = Promise.reject(new Error('broken'))
