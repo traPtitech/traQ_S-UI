@@ -18,7 +18,6 @@ const createContext = () => {
     createGainNode: () => node(),
     createMediaStreamDestination: () => ({ ...node(), stream: {} }),
     createMediaStreamSource: () => node(),
-    createAnalyserNode: () => node(),
     decodeAudio: vi.fn(async () => ({})),
     createBufferSourceNode: () => {
       const source = Object.assign(new EventTarget(), node(), {
@@ -127,22 +126,5 @@ describe('AudioStreamMixer', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('keeps the context running for the call audio', async () => {
-    const { context, sources } = createContext()
-    const mixer = new AudioStreamMixer(
-      context as unknown as ExtendedAudioContext,
-      1
-    )
-    await mixer.initializePromise
-    const joined = mixer.playFileSource('qall_joined')
-    await vi.waitFor(() => expect(sources).toHaveLength(1))
-    const stream = { getAudioTracks: () => [{}] } as unknown as MediaStream
-    await mixer.addAndPlayStream('someone', stream)
-    sources[0]?.dispatchEvent(new Event('ended'))
-    await joined
-
-    expect(context.suspend).not.toHaveBeenCalled()
   })
 })

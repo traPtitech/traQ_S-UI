@@ -423,6 +423,11 @@ const at = <T>(items: T[], index: number) => {
   return item
 }
 const room = (index: number) => at(fake.FakeRoom.instances, index)
+/** 効果音のcontextは退出音のあとに閉じるので、分けて見る */
+const microphoneContexts = () =>
+  fake.FakeAudioContext.instances.filter(
+    c => !fake.FakeMixer.instances.some(m => m.context === c)
+  )
 
 /** 背景などに使うブラウザの機能。借りたものと返したものを数える */
 const stubBrowserApis = () => {
@@ -599,6 +604,7 @@ describe('useLiveKitSDK sessions', () => {
     } finally {
       fake.FakeMixer.failsToLoad = false
     }
+    expect(sdk.isMicOn.value).toBe(true)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
@@ -869,9 +875,8 @@ describe('useLiveKitSDK sessions', () => {
     room(0).emit(RoomEvent.Disconnected)
 
     expect(disconnected).toHaveBeenCalledOnce()
-    // 効果音のcontextは退出音のあとに閉じるので、マイクのcontextを見る
     await vi.waitFor(() =>
-      expect(at(fake.FakeAudioContext.instances, 0).closed).toBe(true)
+      expect(microphoneContexts().map(c => c.closed)).toEqual([true])
     )
     expect(microphoneTracks.every(t => t.stopped)).toBe(true)
     expect(sdk.isMicOn.value).toBe(false)
@@ -933,6 +938,26 @@ describe('useLiveKitSDK sessions', () => {
     decided.resolve('applied')
     await settle()
     expect(fake.FakeMixer.instances).toHaveLength(0)
+  })
+
+  it('plays the sounds while the microphone permission is not answered', async () => {
+    getUserMedia.mockImplementation(() => new Promise(() => undefined))
+    await join('a')
+    expect(sdk.isMicStarting.value).toBe(true)
+    const mixer = at(fake.FakeMixer.instances, 0)
+    expect(mixer.played).toEqual(['qall_start'])
+
+    room(0).emit(RoomEvent.ParticipantConnected, { identity: 'other_device' })
+    expect(mixer.played).toEqual(['qall_start', 'qall_joined'])
+
+    // 取り消してまたオンにしても、効果音を用意し直さない
+    await sdk.toggleMicTrack()
+    void sdk.toggleMicTrack()
+    await settle()
+    expect(fake.FakeMixer.instances).toHaveLength(1)
+
+    await sdk.leaveRoom()
+    expect(mixer.played).toEqual(['qall_start', 'qall_joined', 'qall_end'])
   })
 
   it('joins before the microphone is published', async () => {
@@ -1127,8 +1152,7 @@ describe('useLiveKitSDK sessions', () => {
     expect(getUserMedia).toHaveBeenCalled()
 
     await sdk.leaveRoom()
-    expect(fake.FakeAudioContext.instances).toHaveLength(1)
-    expect(fake.FakeAudioContext.instances[0]?.closed).toBe(true)
+    expect(microphoneContexts().map(c => c.closed)).toEqual([true])
     acquiring.resolve({
       getTracks: () => [microphoneTrack],
       getAudioTracks: () => [microphoneTrack]
@@ -1136,7 +1160,7 @@ describe('useLiveKitSDK sessions', () => {
 
     await settle()
     expect(microphoneTrack.stopped).toBe(true)
-    expect(fake.FakeAudioContext.instances.every(c => c.closed)).toBe(true)
+    expect(microphoneContexts().map(c => c.closed)).toEqual([true])
     expect(fake.log.filter(l => l.endsWith('publish audio'))).toEqual([])
   })
 
@@ -1322,7 +1346,7 @@ describe('useLiveKitSDK sessions', () => {
 
   it('does not report the speaker of a call that has ended', async () => {
     await join('a')
-    const mixerContextA: unknown = at(fake.FakeAudioContext.instances, -1)
+    const mixerContextA = at(fake.FakeMixer.instances, 0).context
     const result = defer<'applied' | 'failed'>()
     vi.mocked(setAudioContextSinkId).mockImplementation(async context =>
       context === mixerContextA ? result.promise : 'applied'
@@ -1356,7 +1380,7 @@ describe('useLiveKitSDK sessions', () => {
       getAudioTracks: () => [microphoneTrack]
     }))
     await join('a')
-    const micContext = at(fake.FakeAudioContext.instances, 0)
+    const micContext = at(microphoneContexts(), 0)
 
     setCanPublish(0, false)
 
@@ -1525,7 +1549,7 @@ describe('useLiveKitSDK sessions', () => {
     expect(room(0).localParticipant.trackPublications.size).toBe(0)
     // 参加時の1回だけ
     expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(1)
-    const pendingContext = at(fake.FakeAudioContext.instances, -1)
+    const pendingContext = at(microphoneContexts(), -1)
     await vi.waitFor(() => expect(pendingContext.closed).toBe(true))
     expect(addInfoToast.mock.calls.flat().slice(-2)).toEqual([
       '発言権限が付与されました。マイクをオンにすると話せます',
@@ -1620,8 +1644,7 @@ describe('useLiveKitSDK sessions', () => {
     expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(1)
     // 権限が付いたときは、ミュートで始める
     expect(sdk.isMicOn.value).toBe(false)
-    const micContexts = fake.FakeAudioContext.instances.slice(0, -1)
-    expect(micContexts.filter(c => !c.closed)).toHaveLength(1)
+    expect(microphoneContexts().filter(c => !c.closed)).toHaveLength(1)
   })
 
   /** 参加し終える前に発言権限が付く */
@@ -1833,11 +1856,12 @@ describe('useLiveKitSDK sessions', () => {
       await sdk.toggleMicTrack()
       await settle()
       expect(voice).toEqual([''])
+      expect(effectSinks()).toEqual([''])
 
       isAllowed = true
       await sdk.toggleMicTrack()
       await settle()
-      expect([...sinks.values()]).toEqual(['headset'])
+      expect([...sinks.values()]).toEqual(['headset', 'headset'])
     })
   })
 

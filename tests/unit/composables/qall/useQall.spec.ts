@@ -15,9 +15,8 @@ const settings = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
 vi.mock('/@/store/app/rtcSettings', () => ({ useRtcSettings: () => settings }))
 const volumes = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
 vi.mock('/@/store/app/userVolume', () => ({ useUserVolume: () => volumes }))
-vi.mock('/@/store/app/tts', () => ({
-  useTts: () => ({ addQueue: vi.fn() })
-}))
+const tts = vi.hoisted(() => ({ addQueue: vi.fn(), stop: vi.fn() }))
+vi.mock('/@/store/app/tts', () => ({ useTts: () => tts }))
 const myId = vi.hoisted(() => ({ value: undefined as string | undefined }))
 vi.mock('/@/store/domain/me', () => ({ useMeStore: () => ({ myId }) }))
 const rooms = vi.hoisted(() => ({ value: [] as unknown[] }))
@@ -124,6 +123,28 @@ describe('useQall', () => {
     expect(callingChannel.value).toBe('b')
   })
 
+  it.each([
+    ['leaving', () => undefined],
+    ['being disconnected', (emit: () => void) => emit()]
+  ])('stops reading the messages when %s', async (_, disconnect) => {
+    const qallMitt = mitt<{ disconnected: void }>()
+    sdk.value = {
+      tracksMap: ref(new Map()),
+      qallMitt,
+      joinRoom: async () => true,
+      leaveRoom: () => new Promise(() => undefined)
+    }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { joinQall, leaveQall, callingChannel } = useQall()
+    await joinQall('a')
+    expect(tts.stop).not.toHaveBeenCalled()
+
+    disconnect(() => qallMitt.emit('disconnected'))
+    if (callingChannel.value) void leaveQall()
+    expect(callingChannel.value).toBe('')
+    expect(tts.stop).toHaveBeenCalledOnce()
+  })
+
   it('can join after a try made before the user was loaded', async () => {
     const joinRoom = vi.fn(async () => true)
     sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
@@ -183,6 +204,44 @@ describe('useQall', () => {
       settings.restoringPromise = Promise.resolve()
       await joinQall('a')
       expect(callingChannel.value).toBe('a')
+    })
+
+    it.each([
+      ['settings', settings, volumes],
+      ['volumes of the participants', volumes, settings]
+    ])(
+      'waits for the rest when the %s cannot be read',
+      async (_, broken, pending) => {
+        vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+        broken.restoringPromise = Promise.reject(new Error('broken'))
+        let restore: () => void = () => undefined
+        pending.restoringPromise = new Promise(resolve => {
+          restore = resolve
+        })
+        const { joinQall, joinRoom, callingChannel } = await setUp()
+        const joining = joinQall('a')
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(joinRoom).not.toHaveBeenCalled()
+
+        restore()
+        await joining
+        expect(callingChannel.value).toBe('a')
+        expect(addInfoToast).toHaveBeenCalledOnce()
+      }
+    )
+
+    it('does not join when one cannot be read and the other never ends', async () => {
+      vi.useFakeTimers()
+      onTestFinished(() => void vi.useRealTimers())
+      settings.restoringPromise = Promise.reject(new Error('broken'))
+      volumes.restoringPromise = new Promise(() => undefined)
+      const { joinQall, joinRoom } = await setUp()
+      const joining = joinQall('a')
+      await vi.runAllTimersAsync()
+      await joining
+
+      expect(joinRoom).not.toHaveBeenCalled()
+      expect(addToast).toHaveBeenCalledOnce()
     })
 
     it('joins with the initial settings when they cannot be read', async () => {

@@ -34,4 +34,7 @@ export const useLiveKitSDK = () => ({
   qallMitt: mitt()
 })
 
-export const useTts = () => ({ addQueue: unexpectedAudio })
+export const useTts = () => ({
+  addQueue: unexpectedAudio,
+  stop: unexpectedAudio
+})

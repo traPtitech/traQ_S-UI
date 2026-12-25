@@ -297,18 +297,21 @@ const whileCurrent =
     if (session.value === target) handler(...args)
   }
 
-/**
- * 参加した後に、マイクと効果音を用意する
- */
-const startCallAudio = async (target: CallSession) => {
+/** 参加した後に、マイクを用意する */
+const prepareMicrophone = async (target: CallSession) => {
+  // 参加の途中で発言権限が変わったなら、マイクは権限の変更の処理に任せる
+  if (canPublish.value && !target.permissionChanged) {
+    await startMicrophone(target)
+    if (target.isClosed) return
+  }
+  // マイクを使わないときや、取れなかったときも、出力先を決める。
+  // 権限の変更で用意している途中なら、そちらの許可を待つ
+  if (!target.starting.microphone) target.audioOutput.settleMicrophone()
+}
+
+/** 参加した後に、効果音を用意する。マイクの許可に答えない間も鳴らせるよう、マイクは待たない */
+const prepareSoundEffects = (target: CallSession) => {
   try {
-    // 参加の途中で発言権限が変わったなら、マイクは権限の変更の処理に任せる
-    if (canPublish.value && !target.permissionChanged) {
-      await startMicrophone(target)
-      if (target.isClosed) return
-    }
-    // マイクを使わないときも出力先を決める。権限の変更で用意している途中なら、そちらの許可を待つ
-    if (!target.starting.microphone) target.audioOutput.settleMicrophone()
     const context = new ExtendedAudioContext()
     target.mixerContext = context
     target.audioOutput.start(
@@ -444,7 +447,8 @@ const joinRoom = async (
 
   newSession.joined = true
   window.addEventListener('pagehide', handleDisconnect)
-  void startCallAudio(newSession)
+  prepareSoundEffects(newSession)
+  void prepareMicrophone(newSession)
   return true
 }
 

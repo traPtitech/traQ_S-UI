@@ -49,7 +49,7 @@ const {
 const { myId } = useMeStore()
 const { addErrorToast, addInfoToast, addToast } = useToastStore()
 const { usersMap } = useUsersStore()
-const { addQueue } = useTts()
+const { addQueue, stop: stopReading } = useTts()
 
 const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
@@ -146,6 +146,7 @@ const resetCallView = () => {
   selectedSid.value = undefined
   pendingSpeakingPermissionUserIds.value = new Set()
   clearParticipantVolumes()
+  stopReading()
 }
 
 qallMitt.on('disconnected', () => {
@@ -159,23 +160,18 @@ const SETTINGS_WAIT_MS = 3000
 /** 読む前に参加すると、選んだ機器や音量を使わずに音が出る。参加してよいか */
 const waitForSettings = async () => {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const result = await Promise.race([
-    Promise.all([
+  const results = await Promise.race([
+    // 片方を読めなくても、もう片方は待つ
+    Promise.allSettled([
       rtcSettings.restoringPromise,
       useUserVolume().restoringPromise
-    ])
-      .then(() => 'restored' as const)
-      .catch(e => {
-        // eslint-disable-next-line no-console
-        console.error('[Qall] failed to restore the settings', e)
-        return 'failed' as const
-      }),
-    new Promise<'timeout'>(resolve => {
-      timer = setTimeout(() => resolve('timeout'), SETTINGS_WAIT_MS)
+    ]),
+    new Promise<undefined>(resolve => {
+      timer = setTimeout(() => resolve(undefined), SETTINGS_WAIT_MS)
     })
   ])
   clearTimeout(timer)
-  if (result === 'timeout') {
+  if (!results) {
     addToast({
       type: 'error',
       text: 'Qallの設定を読み込めないため、参加できませんでした。traQを開いているほかのタブを閉じて、もう一度お試しください',
@@ -184,7 +180,13 @@ const waitForSettings = async () => {
     return false
   }
   // 壊れて読めない設定を待っても読めないので、初期設定で参加する
-  if (result === 'failed') {
+  const failures = results.filter(r => r.status === 'rejected')
+  if (failures.length > 0) {
+    // eslint-disable-next-line no-console
+    console.error(
+      '[Qall] failed to restore the settings',
+      ...failures.map(f => f.reason)
+    )
     addInfoToast('Qallの設定を読み込めなかったため、初期設定で参加します')
   }
   return true
