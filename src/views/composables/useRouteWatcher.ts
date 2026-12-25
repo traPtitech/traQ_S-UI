@@ -159,9 +159,20 @@ const useRouteWatcher = () => {
   const onRouteChangedToFile = async () => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = state.idParam!
+    // await中にユーザーが別の画面へ移動していたら、
+    // このコールバックは古い遷移のものなので何もしない
+    // (新しいルートを上書きしたりnot-foundにしたりしない)。
+    // `true`を返して呼び出し側の後続処理も止める。
+    const isStaleFileRoute = () =>
+      route.name !== RouteName.File ||
+      getFirstParam(route.params['id']) !== fileId
+
     const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
 
     if (!file) {
+      if (isStaleFileRoute()) {
+        return true
+      }
       // ファイルがなかった
       state.view = 'not-found'
       return
@@ -186,6 +197,11 @@ const useRouteWatcher = () => {
       channelIdToLink(channelId)
     )
     const path = link ?? constructChannelPath(await getStartupChannelPath())
+
+    // 全てのawaitが終わった直後、replaceの直前に再確認する
+    if (isStaleFileRoute()) {
+      return true
+    }
 
     await router.replace({
       path,

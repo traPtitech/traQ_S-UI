@@ -1,4 +1,4 @@
-import { createApp, defineComponent, h, nextTick, watch } from 'vue'
+import { createApp, defineComponent, h, isReactive, nextTick, watch } from 'vue'
 
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -284,6 +284,31 @@ describe('ファイルモーダル (?file=クエリ)', () => {
 
     modalStore.syncFileModal(undefined)
     expect(modalStore.currentState.value?.type).toBe('user')
+  })
+
+  test('history.stateへ渡すモーダル状態の要素がproxyでない', () => {
+    // jsdomはhistory.stateの直列化をしないため、
+    // 実ブラウザでDataCloneErrorになるproxy混入を直接確認する
+    const replaceState = vi.spyOn(window.history, 'replaceState')
+    try {
+      modalStore.pushModal({ type: 'user', id: 'user-id' })
+      // 既存モーダル (proxy経由で読まれる) を残したまま積む・置き換える・外す
+      modalStore.syncFileModal(fileId)
+      modalStore.syncFileModal(otherFileId)
+      modalStore.syncFileModal(undefined)
+
+      expect(replaceState).toHaveBeenCalled()
+      for (const [state] of replaceState.mock.calls) {
+        const entries = (state as { modalState?: unknown[] }).modalState
+        expect(entries).toBeDefined()
+        for (const entry of entries ?? []) {
+          expect(isReactive(entry)).toBe(false)
+          expect(() => structuredClone(entry)).not.toThrow()
+        }
+      }
+    } finally {
+      replaceState.mockRestore()
+    }
   })
 
   test('ファイルリンクはhrefを維持し、通常クリックで?file=へ遷移する', async () => {

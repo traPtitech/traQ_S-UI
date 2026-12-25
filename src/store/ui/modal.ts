@@ -69,8 +69,11 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     history.replaceState(
       {
         ...history.state,
-        // historyのstateにはproxyされたobjectは入らないのでtoRawする
-        modalState: toRaw(newModalState)
+        // historyのstateにはproxyされたobjectは入らないのでtoRawする。
+        // 呼び出し側が `modalState.value` のfilter/slice/spreadで
+        // 組み立てた配列では各要素がproxyのまま残るため、
+        // 配列だけでなく要素もtoRawする
+        modalState: newModalState.map(state => toRaw(state))
       },
       ''
     )
@@ -119,7 +122,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
       {
         ...history.state,
         // historyのstateにはproxyされたobjectは入らないのでtoRawする
-        modalState: [...toRaw(modalState.value), newModalState]
+        modalState: [...toRaw(modalState.value), toRaw(newModalState)]
       },
       ''
     )
@@ -134,7 +137,10 @@ const useModalStorePinia = defineStore('ui/modal', () => {
       {
         ...history.state,
         // historyのstateにはproxyされたobjectは入らないのでtoRawする
-        modalState: [...toRaw(modalState.value).slice(0, -1), newModalState]
+        modalState: [
+          ...toRaw(modalState.value).slice(0, -1),
+          toRaw(newModalState)
+        ]
       },
       ''
     )
