@@ -4,7 +4,7 @@ import { useOpenLink } from '/@/composables/useOpenLink'
 import { embeddingOrigin } from '/@/lib/apis'
 import { getFirstParam } from '/@/lib/basic/url'
 import { toggleSpoiler } from '/@/lib/markdown/spoiler'
-import { RouteName, fileQueryKey, isFileModalRoute } from '/@/router'
+import { RouteName, constructFileModalLocation } from '/@/router'
 
 type HTMLElementTargetMouseEvent = MouseEvent & { target: HTMLElement }
 
@@ -63,18 +63,14 @@ const useMarkdownInternalHandler = (beforeNavigate?: () => Promise<void>) => {
     }
     // `/files/:id` は投稿元チャンネルへ移動せず、現在の画面の上で
     // `?file={UUID}` としてファイルモーダルを開く
-    // (モーダルを同期するMainPage配下の画面にいる場合のみ)
+    // (モーダルを表示できないルートでは `/files/:id` のまま遷移する)
     const fileId =
       resolved.name === RouteName.File
         ? getFirstParam(resolved.params['id'])
         : undefined
     const currentRoute = router.currentRoute.value
-    if (fileId && isFileModalRoute(currentRoute.name)) {
-      router.push({
-        path: currentRoute.path,
-        query: { ...currentRoute.query, [fileQueryKey]: fileId },
-        hash: currentRoute.hash
-      })
+    if (fileId) {
+      router.push(constructFileModalLocation(currentRoute, fileId))
       return
     }
     router.push(linkPath)

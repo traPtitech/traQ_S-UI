@@ -157,6 +157,29 @@ export const isFileModalRoute = (
   )
 }
 
+/**
+ * ファイルを開く遷移先を組み立てる。`?file=` でモーダルを表示できる
+ * ルートでは現在のパス・既存クエリ・ハッシュを維持して `?file={UUID}` を
+ * 付け、それ以外のルート (not-found 等) では `/files/:id` へ遷移する
+ * (付けてもモーダルが開かないため)。
+ */
+export const constructFileModalLocation = (
+  currentRoute: {
+    name?: string | symbol | null
+    path: string
+    query: LocationQuery
+    hash: string
+  },
+  fileId: string
+) =>
+  isFileModalRoute(currentRoute.name)
+    ? {
+        path: currentRoute.path,
+        query: { ...currentRoute.query, [fileQueryKey]: fileId },
+        hash: currentRoute.hash
+      }
+    : constructFilesPath(fileId)
+
 export const isMessageScrollerRoute = (
   routeName: string | symbol | null | undefined
 ) => {

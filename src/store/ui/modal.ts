@@ -198,7 +198,6 @@ const useModalStorePinia = defineStore('ui/modal', () => {
       await router
         .replace({ path: currentRoute.path, query, hash: currentRoute.hash })
         .catch(() => undefined)
-      return
     }
   }
 

@@ -3,7 +3,12 @@ import { createApp, defineComponent, h, isReactive, nextTick, watch } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 
 import useFileLink from '/@/composables/files/useFileLink'
-import router, { RouteName, getFileQueryId, isFileModalRoute } from '/@/router'
+import router, {
+  RouteName,
+  constructFileModalLocation,
+  getFileQueryId,
+  isFileModalRoute
+} from '/@/router'
 import { useModalStore } from '/@/store/ui/modal'
 
 // ルートの遅延ロードで画面全体を読み込まないようにする
@@ -362,6 +367,36 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     expect(isFileModalRoute(RouteName.NotFound)).toBe(false)
     expect(isFileModalRoute(undefined)).toBe(false)
     expect(isFileModalRoute(null)).toBe(false)
+  })
+
+  test('ファイルを開く遷移先は表示ルートでのみ?file=になる', () => {
+    expect(
+      constructFileModalLocation(
+        {
+          name: RouteName.Channel,
+          path: channelPath,
+          query: { message: 'message-id' },
+          hash: '#hash'
+        },
+        fileId
+      )
+    ).toEqual({
+      path: channelPath,
+      query: { message: 'message-id', file: fileId },
+      hash: '#hash'
+    })
+    // not-found等の表示できないルートでは /files/:id へ遷移する
+    expect(
+      constructFileModalLocation(
+        {
+          name: RouteName.NotFound,
+          path: '/messages/invalid',
+          query: {},
+          hash: ''
+        },
+        fileId
+      )
+    ).toBe(`/files/${fileId}`)
   })
 
   test('?file= (空文字列) はファイル指定なしとして扱う', () => {

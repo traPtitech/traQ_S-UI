@@ -23,9 +23,24 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('/@/router', () => ({
   RouteName: { NotFound: 'not-found', File: 'File', Index: 'index' },
-  fileQueryKey: 'file',
-  isFileModalRoute: (name: unknown) =>
-    name === 'channel' || name === 'user' || name === 'clip-folders'
+  constructFileModalLocation: (
+    currentRoute: {
+      name?: string
+      path: string
+      query: Record<string, string>
+      hash: string
+    },
+    fileId: string
+  ) =>
+    currentRoute.name === 'channel' ||
+    currentRoute.name === 'user' ||
+    currentRoute.name === 'clip-folders'
+      ? {
+          path: currentRoute.path,
+          query: { ...currentRoute.query, file: fileId },
+          hash: currentRoute.hash
+        }
+      : `/files/${fileId}`
 }))
 vi.mock('/@/lib/apis', () => ({ embeddingOrigin: 'https://example.com' }))
 
