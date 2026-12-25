@@ -1,6 +1,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { useOpenLink } from '/@/composables/useOpenLink'
 import { buildFilePath } from '/@/lib/apis'
 import { constructFilesPath, fileQueryKey } from '/@/router'
 import type { FileId } from '/@/types/entity-ids'
@@ -8,6 +9,7 @@ import type { FileId } from '/@/types/entity-ids'
 const useFileLink = (props: { fileId: FileId }) => {
   const route = useRoute()
   const router = useRouter()
+  const { shouldOpenWithRouter } = useOpenLink()
   /** hrefとしては `/files/:id` を維持する (新規タブ等で直接開けるように) */
   const fileLink = computed(() => constructFilesPath(props.fileId))
 
@@ -17,20 +19,14 @@ const useFileLink = (props: { fileId: FileId }) => {
    * 修飾キー付きクリック等はhref通りの遷移に任せる。
    */
   const onFileLinkClick = (event: MouseEvent) => {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
+    if (event.defaultPrevented || !shouldOpenWithRouter(event)) {
       return
     }
     event.preventDefault()
     router.push({
       path: route.path,
-      query: { ...route.query, [fileQueryKey]: props.fileId }
+      query: { ...route.query, [fileQueryKey]: props.fileId },
+      hash: route.hash
     })
   }
 

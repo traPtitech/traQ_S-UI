@@ -43,8 +43,24 @@ const mountFileLink = () => {
   return { app, link: link! }
 }
 
-const settle = async () => {
-  await new Promise(resolve => setTimeout(resolve, 30))
+/**
+ * 固定時間待ちではなく、条件が満たされるまで待つ。
+ * CIの負荷で履歴遷移やルーターの処理が遅れても安定する。
+ */
+const waitForExpectation = (assertion: () => void) =>
+  vi.waitFor(assertion, { timeout: 5000, interval: 10 })
+
+/**
+ * 履歴遷移 (戻る/進む/Escape) を実行し、popstateが発火するまで待つ。
+ * 「進む」キャンセル時は元の位置へ戻るpopstateも続くため、
+ * 呼び出し側でURLが戻ることまで条件待ちする。
+ */
+const traverseHistory = async (action: () => void) => {
+  const popped = new Promise<void>(resolve => {
+    window.addEventListener('popstate', () => resolve(), { once: true })
+  })
+  action()
+  await popped
   await nextTick()
 }
 
@@ -63,96 +79,122 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     { immediate: true }
   )
 
+  /** 「進む」がキャンセルされて元のURLへ戻り、モーダルが開かないこと */
+  const expectForwardCancelled = async () => {
+    await traverseHistory(() => window.history.forward())
+    await waitForExpectation(() => {
+      expect(window.location.pathname + window.location.search).toBe(
+        channelPath
+      )
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
+  }
+
   beforeEach(async () => {
     modalStore.isOnInitialModalRoute.value = false
     await router.push(channelPath).catch(() => undefined)
     modalStore.clearModalState()
-    await settle()
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
   })
 
   test('?file=への遷移で開き、「戻る」で閉じる', async () => {
     await router.push({ path: channelPath, query: { file: fileId } })
-    await settle()
-    expect(modalStore.currentState.value).toEqual({
-      type: 'file',
-      id: fileId
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
     })
 
-    window.history.back()
-    await settle()
-    expect(router.currentRoute.value.fullPath).toBe(channelPath)
-    expect(modalStore.currentState.value).toBeUndefined()
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
   })
 
   test('「進む」で再び開かず、2回目も開かない。明示的な遷移では開ける', async () => {
     await router.push({ path: channelPath, query: { file: fileId } })
-    await settle()
-    window.history.back()
-    await settle()
-    expect(modalStore.currentState.value).toBeUndefined()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
 
-    window.history.forward()
-    await settle()
-    expect(router.currentRoute.value.fullPath).toBe(channelPath)
-    expect(modalStore.currentState.value).toBeUndefined()
-
-    window.history.forward()
-    await settle()
-    expect(router.currentRoute.value.fullPath).toBe(channelPath)
-    expect(modalStore.currentState.value).toBeUndefined()
+    await expectForwardCancelled()
+    await expectForwardCancelled()
 
     // 同じ画像をクリックし直した場合は開ける
     await router.push({ path: channelPath, query: { file: fileId } })
-    await settle()
-    expect(modalStore.currentState.value).toEqual({
-      type: 'file',
-      id: fileId
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
     })
   })
 
   test('後続エントリから「戻る」で?file=へ戻ると開く', async () => {
     await router.push({ path: channelPath, query: { file: fileId } })
-    await settle()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
     await router.push('/channels/random')
-    await settle()
-    expect(modalStore.currentState.value).toBeUndefined()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
 
-    window.history.back()
-    await settle()
-    expect(router.currentRoute.value.query['file']).toBe(fileId)
-    expect(modalStore.currentState.value).toEqual({
-      type: 'file',
-      id: fileId
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.query['file']).toBe(fileId)
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
     })
   })
 
   test('ファイルモーダル上の入れ子モーダルへは「進む」で戻れる', async () => {
     await router.push({ path: channelPath, query: { file: fileId } })
-    await settle()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
     modalStore.pushModal({ type: 'user', id: 'user-id' })
     expect(modalStore.currentState.value?.type).toBe('user')
 
-    window.history.back()
-    await settle()
-    expect(modalStore.currentState.value).toEqual({
-      type: 'file',
-      id: fileId
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
     })
 
-    window.history.forward()
-    await settle()
-    expect(modalStore.currentState.value?.type).toBe('user')
+    await traverseHistory(() => window.history.forward())
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('user')
+    })
   })
 
   test('Escapeキーで閉じて履歴を戻る', async () => {
     await router.push({ path: channelPath, query: { file: fileId } })
-    await settle()
-    expect(modalStore.shouldShowModal.value).toBe(true)
+    await waitForExpectation(() => {
+      expect(modalStore.shouldShowModal.value).toBe(true)
+    })
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    await settle()
-    expect(router.currentRoute.value.fullPath).toBe(channelPath)
-    expect(modalStore.currentState.value).toBeUndefined()
+    await traverseHistory(() =>
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    )
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
   })
 
   test('直接開いた場合はcloseModalでパスと他クエリを維持して閉じる', async () => {
@@ -160,44 +202,70 @@ describe('ファイルモーダル (?file=クエリ)', () => {
       path: '/clip-folders/folder-id',
       query: { message: 'message-id', file: fileId }
     })
-    await settle()
-    modalStore.isOnInitialModalRoute.value = true
-    expect(modalStore.currentState.value).toEqual({
-      type: 'file',
-      id: fileId
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
     })
+    modalStore.isOnInitialModalRoute.value = true
 
     await modalStore.popOrCloseModal()
-    await settle()
-    expect(router.currentRoute.value.path).toBe('/clip-folders/folder-id')
-    expect(router.currentRoute.value.query).toEqual({
-      message: 'message-id'
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.path).toBe('/clip-folders/folder-id')
+      expect(router.currentRoute.value.query).toEqual({
+        message: 'message-id'
+      })
+      expect(modalStore.currentState.value).toBeUndefined()
     })
-    expect(modalStore.currentState.value).toBeUndefined()
   })
 
   test('直接開いて入れ子モーダルを経て閉じた後も「進む」で開かない', async () => {
     await router.push({ path: channelPath, query: { file: fileId } })
-    await settle()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
     modalStore.isOnInitialModalRoute.value = true
     modalStore.pushModal({ type: 'user', id: 'user-id' })
 
-    window.history.back()
-    await settle()
-    expect(modalStore.currentState.value).toEqual({
-      type: 'file',
-      id: fileId
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
     })
 
     await modalStore.popOrCloseModal()
-    await settle()
-    expect(router.currentRoute.value.fullPath).toBe(channelPath)
-    expect(modalStore.currentState.value).toBeUndefined()
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
 
-    window.history.forward()
-    await settle()
-    expect(router.currentRoute.value.fullPath).toBe(channelPath)
-    expect(modalStore.currentState.value).toBeUndefined()
+    await expectForwardCancelled()
+  })
+
+  test('clearModal完了直後に遷移しても?file=が残らない', async () => {
+    await router.push({ path: channelPath, query: { file: fileId } })
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
+    modalStore.isOnInitialModalRoute.value = true
+    modalStore.pushModal({ type: 'user', id: 'user-id' })
+
+    // ユーザーモーダル内リンク (await clearModal() → router.push) 相当
+    await modalStore.clearModal()
+    await router.push('/channels/random')
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/channels/random')
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
+
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
   })
 
   test('syncFileModalは既存モーダルの上に積み、別ファイルでは置き換える', () => {
@@ -221,9 +289,14 @@ describe('ファイルモーダル (?file=クエリ)', () => {
   test('ファイルリンクはhrefを維持し、通常クリックで?file=へ遷移する', async () => {
     await router.push({
       path: channelPath,
-      query: { message: 'message-id' }
+      query: { message: 'message-id' },
+      hash: '#hash'
     })
-    await settle()
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.query).toEqual({
+        message: 'message-id'
+      })
+    })
 
     const { app, link } = mountFileLink()
 
@@ -231,12 +304,14 @@ describe('ファイルモーダル (?file=クエリ)', () => {
 
     const click = new MouseEvent('click', { button: 0, cancelable: true })
     link.onFileLinkClick(click)
-    await settle()
     expect(click.defaultPrevented).toBe(true)
-    expect(router.currentRoute.value.path).toBe(channelPath)
-    expect(router.currentRoute.value.query).toEqual({
-      message: 'message-id',
-      file: fileId
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.path).toBe(channelPath)
+      expect(router.currentRoute.value.query).toEqual({
+        message: 'message-id',
+        file: fileId
+      })
+      expect(router.currentRoute.value.hash).toBe('#hash')
     })
     app.unmount()
   })
@@ -250,7 +325,9 @@ describe('ファイルモーダル (?file=クエリ)', () => {
       cancelable: true
     })
     link.onFileLinkClick(click)
-    await settle()
+    // 遷移しないことの確認なので、非同期処理を一通り流してから見る
+    await nextTick()
+    await new Promise(resolve => setTimeout(resolve, 0))
     expect(click.defaultPrevented).toBe(false)
     expect(router.currentRoute.value.query['file']).toBeUndefined()
     app.unmount()

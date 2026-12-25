@@ -9,7 +9,8 @@ import router, {
   constructChannelPath,
   constructUserPath,
   fileQueryKey,
-  getFileQueryId
+  getFileQueryId,
+  getForwardFileModalId
 } from '/@/router'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import type { ModalState } from '/@/store/ui/modal/states'
@@ -22,44 +23,20 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   const modalState = ref<ModalState[]>([])
   const currentState = computed(() => modalState.value.at(-1))
 
-  /**
-   * 現在のルートの履歴positionと `?file=` の値。
-   * 「進む」で `?file=` 付きエントリへ進もうとした場合はルーターの
-   * guardが遷移をキャンセルして元の位置へ戻すため、その間の
-   * 一瞬だけモーダルが開かないよう、guardと同じ条件で
-   * `popstate` の同期をスキップする判定に使う。
-   */
-  let lastHistoryPosition =
-    (window.history.state?.position as number | undefined) ?? 0
-  let currentFileId = getFileQueryId(router.currentRoute.value.query)
-  router.afterEach((to, _from, failure) => {
-    if (!failure) {
-      lastHistoryPosition =
-        (window.history.state?.position as number | undefined) ??
-        lastHistoryPosition
-      currentFileId = getFileQueryId(to.query)
-    }
-  })
-
   window.addEventListener('popstate', event => {
-    const position = event.state?.position as number | undefined
-    const fileId = getFileQueryId(
-      Object.fromEntries(new URLSearchParams(window.location.search))
-    )
-    const isForwardToFileModal =
-      fileId !== undefined &&
-      fileId !== currentFileId &&
-      position !== undefined &&
-      (position > lastHistoryPosition ||
-        (position === lastHistoryPosition &&
-          event.state?.current ===
-            window.location.pathname +
-              window.location.search +
-              window.location.hash)) &&
+    // 「進む」で `?file=` 付きエントリへ進もうとした場合は
+    // ルーターのguardが遷移をキャンセルして元の位置へ戻すため、
+    // その間の一瞬だけモーダルが開かないよう同期をスキップする。
+    // 判定と履歴positionの追跡はルーター側に集約されている。
+    // 現在の `?file=` は遷移完了前のルートから読む。
+    const currentFileId = getFileQueryId(router.currentRoute.value.query)
+    const forwardFileId = getForwardFileModalId(event, currentFileId)
+    if (
+      forwardFileId !== undefined &&
       !modalState.value.some(
-        state => state.type === 'file' && state.id === fileId
+        state => state.type === 'file' && state.id === forwardFileId
       )
-    if (isForwardToFileModal) {
+    ) {
       // guardがキャンセルして元の履歴位置へ戻すので、
       // 戻った先のpopstateで同期する
       return
@@ -169,7 +146,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    */
   const popOrCloseModal = async () => {
     if (isOnInitialModalRoute.value && modalState.value.length === 1) {
-      closeModal()
+      await closeModal()
     } else {
       await popModal()
     }
@@ -198,14 +175,18 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * クリップフォルダのいずれの上でも閉じられる。
    * 注意: このメソッドをhistoryにstateが乗っている状態で呼ぶとhistoryとの同期を破壊するため、直接開いたファイル画面を閉じる等以外で呼ばない
    */
-  const closeModal = () => {
+  const closeModal = async () => {
     setModalState(modalState.value.slice(0, -1))
 
     const currentRoute = router.currentRoute.value
     if (getFileQueryId(currentRoute.query)) {
       const query = { ...currentRoute.query }
       delete query[fileQueryKey]
-      router.replace({ path: currentRoute.path, query })
+      // 完了前に後続の遷移 (モーダル内リンクのpush等) が走ると
+      // キャンセルされて `?file=` が残るため、必ずawaitする
+      await router
+        .replace({ path: currentRoute.path, query, hash: currentRoute.hash })
+        .catch(() => undefined)
       return
     }
 
@@ -214,13 +195,17 @@ const useModalStorePinia = defineStore('ui/modal', () => {
       const { channelIdToPathString } = useChannelPath()
       const primaryView = mainViewStore.primaryView.value
       if (primaryView.type === 'channel') {
-        router.replace(
-          constructChannelPath(
-            channelIdToPathString(primaryView.channelId) as string
+        await router
+          .replace(
+            constructChannelPath(
+              channelIdToPathString(primaryView.channelId) as string
+            )
           )
-        )
+          .catch(() => undefined)
       } else if (primaryView.type === 'dm') {
-        router.replace(constructUserPath(primaryView.userName))
+        await router
+          .replace(constructUserPath(primaryView.userName))
+          .catch(() => undefined)
       } else {
         // eslint-disable-next-line no-console
         console.warn('Unexpected closeModal')
@@ -237,7 +222,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     try {
       for (let i = 0; i < length; i++) {
         if (isOnInitialModalRoute.value && i === length - 1) {
-          closeModal()
+          await closeModal()
           continue
         }
 

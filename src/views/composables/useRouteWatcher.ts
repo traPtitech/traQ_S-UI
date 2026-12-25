@@ -154,6 +154,7 @@ const useRouteWatcher = () => {
    * `/files/:id` は対象チャンネル (なければ起動時チャンネル) の
    * `?file={UUID}` へリダイレクトする。モーダル自体は
    * `file` クエリの監視側が開く。
+   * リダイレクトに成功したら `true` を返す。
    */
   const onRouteChangedToFile = async () => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -190,7 +191,9 @@ const useRouteWatcher = () => {
       path,
       query: { ...route.query, [fileQueryKey]: fileId }
     })
-    state.view = 'main'
+    // state.viewはリダイレクト先のハンドラに任せる
+    // (DMではユーザー取得を待つ間にMainViewがマウントされてしまうため)
+    return true
   }
 
   const onRouteChangedToMessage = async () => {
@@ -276,25 +279,36 @@ const useRouteWatcher = () => {
       case RouteName.ClipFolders:
         await onRouteChangedToClipFolders()
         break
-      case RouteName.File:
-        await onRouteChangedToFile()
+      case RouteName.File: {
+        const redirected = await onRouteChangedToFile()
+        if (redirected) {
+          // Indexと同様、初回判定はリダイレクト先の `?file=` に任せる
+          if (!state.isInitialView) {
+            isOnInitialModalRoute.value = false
+          }
+          return
+        }
         break
+      }
       case RouteName.Message:
         await onRouteChangedToMessage()
         break
     }
 
     if (state.isInitialView) {
-      // ファイルURLや `?file=` 付きURLを直接開いた場合は、
+      // `?file=` 付きURLを直接開いた場合は、
       // 閉じるときに履歴を戻らずクエリを取り除く
-      const isInitialFileModal =
-        routeName === RouteName.File || !!fileQuery.value
+      const isInitialFileModal = !!fileQuery.value
       isOnInitialModalRoute.value = isInitialFileModal
       if (!isInitialFileModal) {
         // 初回表示かつモーダルを表示する必要がない状態なので、stateをクリア
         clearModalState()
       }
       state.isInitialView = false
+    } else {
+      // 画面遷移したら「直接開いたモーダル」ではなくなる
+      // (not-foundから戻った場合等にフラグが残らないようにする)
+      isOnInitialModalRoute.value = false
     }
     closeNav()
   }
@@ -310,31 +324,36 @@ const useRouteWatcher = () => {
   )
 
   /**
-   * `?file={UUID}` クエリの監視。画面遷移とは独立に
-   * ファイルモーダルの表示を同期する。
+   * `?file={UUID}` クエリとファイルモーダルの表示を同期する。
+   * 画面遷移とは独立に監視するが、初回同期はログイン確認前に
+   * 走らないよう `immediate: true` にはせず、
+   * ログイン確認後に呼ばれる `triggerRouteParamChange` で行う
+   * (未ログインで開いた場合に401で `?file=` が消え、
+   * ログイン後のリダイレクト先から失われるのを防ぐ)。
    */
-  watch(
-    fileQuery,
-    async fileId => {
-      if (state.isInitialView && fileId) {
-        isOnInitialModalRoute.value = true
-      }
-      syncFileModal(fileId)
-      if (!fileId) {
-        return
-      }
-      const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
-      if (!file && fileQuery.value === fileId) {
-        // ファイルがなかった場合はクエリを取り除いてモーダルを閉じる
-        const query = { ...route.query }
-        delete query[fileQueryKey]
-        await router.replace({ path: route.path, query }).catch(() => undefined)
-      }
-    },
-    { immediate: true }
-  )
+  const onFileQueryChange = async (fileId: string | undefined) => {
+    if (state.isInitialView && fileId) {
+      isOnInitialModalRoute.value = true
+    }
+    syncFileModal(fileId)
+    if (!fileId) {
+      return
+    }
+    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    if (!file && fileQuery.value === fileId) {
+      // ファイルがなかった場合はクエリを取り除いてモーダルを閉じる
+      const query = { ...route.query }
+      delete query[fileQueryKey]
+      await router
+        .replace({ path: route.path, query, hash: route.hash })
+        .catch(() => undefined)
+    }
+  }
+
+  watch(fileQuery, onFileQueryChange)
 
   const triggerRouteParamChange = () => {
+    onFileQueryChange(fileQuery.value)
     onScreenRouteChange(
       [state.currentRouteName, state.currentRouteParam, messageQuery.value],
       ['', '', undefined]

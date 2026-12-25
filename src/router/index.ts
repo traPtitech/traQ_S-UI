@@ -40,37 +40,82 @@ export const getFileQueryId = (query: LocationQuery) =>
   getFirstQuery(query[fileQueryKey]) ?? undefined
 
 /**
- * ブラウザの「進む」で閉じたファイルモーダルが再び開かないよう、
- * `?file=`付きエントリへの履歴遷移 (forward) 自体をキャンセルする
- * guardを登録する。
- *
- * 方向は `history.state.position` の増減で判定する。push/replaceでは
- * guard実行時点で `history.state` はまだ遷移元エントリのものなので
- * positionは増えず、popstateのforwardでのみ増える。
+ * 現在のルートの履歴position。
+ * 「進む」判定はguardとモーダルストアの双方で必要になるため、
+ * 追跡と判定はこのモジュールに集約する。
+ */
+let lastHistoryPosition =
+  (window.history.state?.position as number | undefined) ?? 0
+
+/**
+ * 履歴遷移がforward方向かどうかを `history.state.position` の
+ * 増減で判定する。push/replaceではguard実行時点で
+ * `history.state` はまだ遷移元エントリのものなのでpositionは
+ * 増えず、popstateのforwardでのみ増える。
  * モーダル用の `pushState` はpositionを引き継ぐため、同じpositionでも
  * `history.state.current` が遷移先と一致する場合はpopstateとみなす
  * (push/replaceでは遷移元のURLと一致する)。
+ */
+const isForwardPopNavigation = (
+  position: number | undefined,
+  current: string | undefined,
+  targetFullPath: string
+) =>
+  position !== undefined &&
+  (position > lastHistoryPosition ||
+    (position === lastHistoryPosition && current === targetFullPath))
+
+/**
+ * `popstate` が、guardによってキャンセルされる
+ * 「`?file=`付きエントリへのforward遷移」なら、そのファイルIDを返す。
+ * モーダルストアが、キャンセルされて元の位置へ戻るまでの間に
+ * 一瞬だけモーダルを開かないよう同期をスキップするために使う。
+ * `event.state.current` はbaseを除いた遷移先のfullPathなので、
+ * クエリもそこから読む (同名クエリは `getFileQueryId` と同じく
+ * 最初の値を取る)。
+ */
+export const getForwardFileModalId = (
+  event: PopStateEvent,
+  currentFileId: string | undefined
+) => {
+  const current = event.state?.current as string | undefined
+  if (!current) return undefined
+  const queryString = current.split('#')[0]?.split('?')[1] ?? ''
+  const fileId = new URLSearchParams(queryString).get(fileQueryKey) ?? undefined
+  if (
+    fileId === undefined ||
+    fileId === currentFileId ||
+    !isForwardPopNavigation(
+      event.state?.position as number | undefined,
+      current,
+      current
+    )
+  ) {
+    return undefined
+  }
+  return fileId
+}
+
+/**
+ * ブラウザの「進む」で閉じたファイルモーダルが再び開かないよう、
+ * `?file=`付きエントリへの履歴遷移 (forward) 自体をキャンセルする
+ * guardを登録する。
  * キャンセルされたpop遷移はVue Routerが元の履歴位置へ戻すため、
  * 履歴の書き換えや重複エントリは発生しない。
  */
 export const installFileModalForwardGuard = (targetRouter: Router) => {
-  let lastHistoryPosition =
-    (window.history.state?.position as number | undefined) ?? 0
-
   targetRouter.beforeEach((to, from) => {
     const toFileId = getFileQueryId(to.query)
-    const targetPosition = window.history.state?.position as number | undefined
-    const isPopNavigation =
-      targetPosition !== undefined &&
-      (targetPosition > lastHistoryPosition ||
-        (targetPosition === lastHistoryPosition &&
-          window.history.state?.current === to.fullPath))
     if (
       // 初回遷移 (直接表示) は対象外
       from.matched.length > 0 &&
       toFileId &&
       toFileId !== getFileQueryId(from.query) &&
-      isPopNavigation
+      isForwardPopNavigation(
+        window.history.state?.position as number | undefined,
+        window.history.state?.current as string | undefined,
+        to.fullPath
+      )
     ) {
       return false
     }
