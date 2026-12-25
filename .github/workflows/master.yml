@@ -46,6 +46,8 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
+          build-args: |
+            COMMIT_HASH=${{ github.sha }}
           tags: |
             ghcr.io/traptitech/${{ env.IMAGE_NAME }}:master
           cache-from: type=registry,ref=ghcr.io/traptitech/${{ env.IMAGE_NAME }}:buildcache

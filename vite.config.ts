@@ -13,6 +13,7 @@ import {
   dependencyLicenses,
   licenseDirectory
 } from './build/dependency-licenses.ts'
+import { resolveBuildVersion } from './build/version.ts'
 import { DEV_SERVER_PROXY_HOST } from './dev.config'
 import packageJson from './package.json'
 import { getBackendOrigin } from './tests/e2e/config'
@@ -34,6 +35,11 @@ export const createViteConfig = (proxyTarget: string) =>
   defineConfig(({ command, mode }) => {
     const proxyAgent =
       new URL(proxyTarget).protocol === 'https:' ? keepAliveAgent : undefined
+    const buildVersion = resolveBuildVersion({
+      packageVersion: packageJson.version,
+      mode,
+      command
+    })
 
     return {
       resolve: {
@@ -119,9 +125,9 @@ export const createViteConfig = (proxyTarget: string) =>
       },
       // /@/lib/define.tsを参照
       define: {
-        __VERSION__: JSON.stringify(
-          mode === 'test' ? 'test' : packageJson.version
-        ),
+        __VERSION__: JSON.stringify(buildVersion.version),
+        __COMMIT_HASH__: JSON.stringify(buildVersion.commitHash),
+        __BUILD_TIME__: JSON.stringify(buildVersion.buildTime),
         __LICENSES_URL__: JSON.stringify(
           command === 'build'
             ? `/${licenseDirectory(packageJson.version)}/index.html`
