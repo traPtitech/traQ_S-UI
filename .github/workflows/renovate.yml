@@ -45,7 +45,7 @@ jobs:
           permission-workflows: write
 
       - name: Run Renovate
-        uses: renovatebot/github-action@0f8f1d776438c9c3eac685549bef128e74fc332d # v48.0.2
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
         with:
           renovate-image: ghcr.io/renovatebot/renovate
           renovate-version: '45.20.7@sha256:890afa9d11dd76392a6c145c58ad953b169710b164d3d925c6b74c36ad8aaeae'
