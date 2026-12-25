@@ -268,9 +268,16 @@ const fake = vi.hoisted(() => {
 
   class FakeAudioContext {
     static instances: FakeAudioContext[] = []
+    static initialState = 'running'
+    static onResume = async (): Promise<void> => undefined
     closed = false
-    state = 'running'
-    resume = vi.fn(async () => undefined)
+    state = FakeAudioContext.initialState
+    resume = vi.fn(() => {
+      const resumed = FakeAudioContext.onResume()
+      return resumed.then(() => {
+        this.state = 'running'
+      })
+    })
     constructor() {
       FakeAudioContext.instances.push(this)
     }
@@ -952,6 +959,73 @@ describe('useLiveKitSDK sessions', () => {
 
     await sdk.leaveRoom()
     expect(mixer.played).toEqual(['qall_start', 'qall_joined', 'qall_end'])
+  })
+
+  describe('when the browser holds the sounds back', () => {
+    /** 操作の直後かマイクを使っている間しか、contextを動かせないようにする */
+    const holdSounds = () => {
+      let isAllowed = false
+      const waiting = new Set<() => void>()
+      fake.FakeAudioContext.onResume = async () => {
+        if (!isAllowed) return new Promise(resolve => waiting.add(resolve))
+        waiting.forEach(resolve => resolve())
+      }
+      return () => {
+        isAllowed = true
+      }
+    }
+
+    const { initialState, onResume } = fake.FakeAudioContext
+    beforeEach(() => {
+      fake.FakeAudioContext.initialState = 'suspended'
+    })
+    afterEach(() => {
+      Object.assign(fake.FakeAudioContext, { initialState, onResume })
+    })
+
+    it('plays the start sound once the microphone is ready', async () => {
+      const allow = holdSounds()
+      const answer = defer()
+      getUserMedia.mockImplementation(async () => {
+        await answer.promise
+        allow()
+        return microphone()
+      })
+      await join('a')
+      const mixer = at(fake.FakeMixer.instances, 0)
+      expect(mixer.played).toEqual([])
+
+      answer.resolve()
+      await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(true))
+      await settle()
+      expect(mixer.played).toEqual(['qall_start'])
+    })
+
+    it('lets a click play them while the permission is not answered', async () => {
+      const allow = holdSounds()
+      getUserMedia.mockImplementation(() => new Promise(() => undefined))
+      await join('a')
+      const mixer = at(fake.FakeMixer.instances, 0)
+      expect(mixer.played).toEqual([])
+
+      allow()
+      document.dispatchEvent(new Event('pointerup'))
+      await settle()
+      expect(mixer.played).toEqual(['qall_start'])
+    })
+
+    it('does not wake them up after leaving', async () => {
+      holdSounds()
+      await join('a')
+      await sdk.leaveRoom()
+      const context = at(fake.FakeMixer.instances, 0).context as InstanceType<
+        typeof fake.FakeAudioContext
+      >
+      const { resume } = context
+      const before = vi.mocked(resume).mock.calls.length
+      document.dispatchEvent(new Event('pointerup'))
+      expect(resume).toHaveBeenCalledTimes(before)
+    })
   })
 
   it('joins before the microphone is published', async () => {
