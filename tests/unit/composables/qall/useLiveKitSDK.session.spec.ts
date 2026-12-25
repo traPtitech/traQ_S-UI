@@ -464,19 +464,6 @@ const stubBrowserApis = () => {
     return url
   }
   URL.revokeObjectURL = url => borrowed.delete(url)
-  let frames = 0
-  vi.stubGlobal('requestAnimationFrame', () => {
-    borrowed.set(++frames, 'animation frame')
-    return frames
-  })
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => borrowed.delete(id))
-  const getContext = vi.fn((): object | null => ({ drawImage: vi.fn() }))
-  vi.stubGlobal(
-    'OffscreenCanvas',
-    class {
-      getContext = getContext
-    }
-  )
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue()
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue()
@@ -495,7 +482,7 @@ const stubBrowserApis = () => {
     }
     return element
   })
-  return { getContext, videoSize }
+  return { videoSize }
 }
 
 const settle = () => new Promise(r => setTimeout(r, 0))
@@ -1830,22 +1817,26 @@ describe('useLiveKitSDK sessions', () => {
       }
     )
 
-    it('does not show the real background when the video has no picture', async () => {
-      stubBrowserApis().videoSize.width = 0
-      const { started, camera, startProcessing } = await startCamera(
-        'file',
-        file('video/mp4')
-      )
+    it('gives the video itself, as large as its picture', async () => {
+      const { videoSize } = stubBrowserApis()
+      const { startProcessing } = await startCamera('file', file('video/mp4'))
 
-      expect(started).toBe(false)
-      expect(startProcessing).not.toHaveBeenCalled()
-      expect(camera.stopped).toBe(true)
+      const { backgroundImage: video } = startProcessing.mock.calls[0]?.[1] as {
+        backgroundImage: HTMLVideoElement
+      }
+      expect(video).toBeInstanceOf(HTMLVideoElement)
+      expect([video.width, video.height]).toEqual([640, 360])
+
+      // 共有しているウィンドウの大きさは途中で変わる
+      Object.assign(videoSize, { width: 300, height: 200 })
+      video.dispatchEvent(new Event('resize'))
+      expect([video.width, video.height]).toEqual([300, 200])
     })
 
     it.each(['file', 'screen'] as const)(
-      'does not show the real background when the %s cannot be drawn',
+      'does not show the real background when the %s has no picture',
       async type => {
-        stubBrowserApis().getContext.mockReturnValue(null)
+        stubBrowserApis().videoSize.width = 0
         const screen = new fake.FakeTrack('video', 'screen')
         getDisplayMedia.mockResolvedValue(screenOf(screen))
         const { started, camera, startProcessing } = await startCamera(

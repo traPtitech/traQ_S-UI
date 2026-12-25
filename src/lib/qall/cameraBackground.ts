@@ -21,42 +21,20 @@ const waitForVideo = (video: HTMLVideoElement) =>
     )
   })
 
-const drawVideoToCanvas = (video: HTMLVideoElement) => {
-  const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight)
-  const canvasCtx = canvas.getContext('2d', {
-    desynchronized: true
-  })
-  if (!canvasCtx) throw new Error('Failed to create a canvas context')
-  let frame = 0
-  let disposed = false
-  const updateCanvas = () => {
-    if (disposed) return
-    canvasCtx.drawImage(video, 0, 0)
-    frame = requestAnimationFrame(updateCanvas)
-  }
-  updateCanvas()
-  return {
-    canvas,
-    dispose: () => {
-      disposed = true
-      cancelAnimationFrame(frame)
-    }
-  }
-}
-
+/**
+ * 動画の要素をそのまま背景にする。canvasに写し続けると、タブを隠している間は背景が止まる
+ */
 const createVideoBackground = async (
   video: HTMLVideoElement,
   hold: Hold,
   release?: () => void
 ) => {
-  const background: { drawing?: ReturnType<typeof drawVideoToCanvas> } = {}
   // 読み込み中に片付けると、動画はloadedmetadataもerrorも出さない
   let abandon = (): void => undefined
   const disposed = new Promise<never>((_, reject) => {
     abandon = () => reject(new Error('The background video was disposed'))
   })
   hold(() => {
-    background.drawing?.dispose()
     video.pause()
     video.removeAttribute('src')
     video.srcObject = null
@@ -68,8 +46,14 @@ const createVideoBackground = async (
   if (!video.videoWidth || !video.videoHeight) {
     throw new Error('The background video has no picture')
   }
-  background.drawing = drawVideoToCanvas(video)
-  return background.drawing.canvas
+  // 加工する側は、要素の大きさを映像の大きさとして切り抜く
+  const fitToPicture = () => {
+    video.width = video.videoWidth
+    video.height = video.videoHeight
+  }
+  fitToPicture()
+  video.addEventListener('resize', fitToPicture)
+  return video
 }
 
 export const createFileBackground = async (file: File, hold: Hold) => {
