@@ -67,8 +67,8 @@ export const constructFileModalLocation = (
  */
 export const modalHistorySequenceKey = 'modalHistorySequence'
 
-const getHistoryPosition = () =>
-  window.history.state?.position as number | undefined
+const getHistoryPosition = (state: unknown = window.history.state) =>
+  (state as Record<string, unknown> | null)?.['position'] as number | undefined
 
 const getHistorySequence = (state: unknown = window.history.state) =>
   (state as Record<string, unknown> | null)?.[modalHistorySequenceKey] as
@@ -169,7 +169,7 @@ export const getForwardFileModalId = (
   return resolveBlockedForwardFileId(
     targetRouter.resolve(current),
     currentFileId,
-    event.state?.position as number | undefined,
+    getHistoryPosition(event.state),
     getHistorySequence(event.state)
   )
 }
@@ -184,6 +184,12 @@ export const getForwardFileModalId = (
  * キャンセルしない。
  */
 export const installFileModalForwardGuard = (targetRouter: Router) => {
+  // import評価時点ではcreateWebHistory()前でhistory.stateが未初期化の
+  // 場合があるため、登録時点で現在のエントリから追跡値を同期する
+  lastHistoryPosition = getHistoryPosition() ?? lastHistoryPosition
+  lastHistorySequence = getHistorySequence() ?? lastHistorySequence
+  nextHistorySequence = Math.max(nextHistorySequence, lastHistorySequence)
+
   // 初期エントリにもカウンタを載せておく
   if (getHistorySequence() === undefined) {
     stampHistorySequence(lastHistorySequence)
