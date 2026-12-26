@@ -726,7 +726,7 @@ describe('useLiveKitSDK sessions', () => {
 
     await vi.waitFor(() =>
       expect(addInfoToast).toHaveBeenCalledWith(
-        'マイクが外れたため、別のマイクに切り替えました'
+        'マイクが外れたため、使えるマイクにつなぎ直しました'
       )
     )
     // 同じトラックで送り続けるので、公開し直さない
@@ -909,7 +909,7 @@ describe('useLiveKitSDK sessions', () => {
 
     await vi.waitFor(() =>
       expect(addInfoToast).toHaveBeenCalledWith(
-        'マイクが外れたため、別のマイクに切り替えました'
+        'マイクが外れたため、使えるマイクにつなぎ直しました'
       )
     )
     expect(at(second.getAudioTracks(), 0).stopped).toBe(false)
@@ -1612,6 +1612,22 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isMicOn.value).toBe(false)
     track.setMuted(false)
     expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('sends sound again after the browser stopped the microphone', async () => {
+    await join('a')
+    const context = at(microphoneContexts(), 0)
+    // 電話などで止められると、操作するまで動かせない
+    context.state = 'interrupted'
+
+    document.dispatchEvent(new Event('pointerup'))
+    await vi.waitFor(() => expect(context.state).toBe('running'))
+
+    context.state = 'interrupted'
+    await sdk.leaveRoom({ silent: true })
+    document.dispatchEvent(new Event('pointerup'))
+    await settle()
+    expect(context.state).toBe('interrupted')
   })
 
   it('shows the microphone as it is when muting fails', async () => {

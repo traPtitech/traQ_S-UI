@@ -75,10 +75,13 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
+const sharedAudioSids = computed(
+  () => new Set(screenShareTrackSidMap.value.values())
+)
 /** 画面共有の音声か。古いクライアントの共有は、対応が届くまでほかの音声と区別できない */
 const isScreenShareAudio = (sid: string, track: TrackInfo) =>
   track.trackPublication?.source === Track.Source.ScreenShareAudio ||
-  [...screenShareTrackSidMap.value.values()].includes(sid)
+  sharedAudioSids.value.has(sid)
 
 /** 人のカードとして並べるトラック。効果音と、共有の映像と一緒に出す共有の音声は並べない */
 const cardTracksMap = computed(

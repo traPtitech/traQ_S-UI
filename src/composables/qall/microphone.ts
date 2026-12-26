@@ -8,6 +8,7 @@ import {
 } from 'livekit-client'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
+import { resumeOnGesture } from '/@/lib/qall/audio'
 import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
@@ -68,9 +69,9 @@ const getMicrophoneStream = async (
   return { stream, usedFallback: true }
 }
 
-const warnSuppressor = (e: unknown) => {
+const warnProcessing = (e: unknown) => {
   // eslint-disable-next-line no-console
-  console.warn('[Qall] failed to load the noise suppressor', e)
+  console.warn('[Qall] failed to load the microphone processing', e)
   return undefined
 }
 
@@ -86,7 +87,7 @@ const createSuppressorNode = async (
       ? await createRnnoiseNode(context)
       : await createSpeexNode(context)
   } catch (e) {
-    return warnSuppressor(e)
+    return warnProcessing(e)
   }
 }
 
@@ -96,7 +97,7 @@ const createNoiseGate = async (context: AudioContext, threshold: number) => {
       await import('/@/lib/webrtc/noiseSuppressorNodes')
     return await createNoiseGateNode(context, threshold)
   } catch (e) {
-    return warnSuppressor(e)
+    return warnProcessing(e)
   }
 }
 
@@ -109,6 +110,7 @@ export class Microphone {
   track?: LocalAudioTrack
   isStopped = false
   private context?: AudioContext
+  private stopResuming?: () => void
   /** 加工の入口。つなぎ替えたマイクもここにつなぐ */
   private input?: AudioNode
   private stream?: MediaStream
@@ -169,8 +171,8 @@ export class Microphone {
       suppressor === 'browser' || (usesSuppressor && !suppressorNode)
     const connected = await this.connect(context, input)
     if (!connected) return undefined
-    // 参加に時間がかかると、マイクを使い始めるまで止まったままのブラウザがある
-    this.resume()
+    // 参加に時間がかかるとマイクを使い始めるまで、電話などで止められると操作するまで、止まったままのブラウザがある
+    this.stopResuming = resumeOnGesture(context)
 
     const audioTrack = destination.stream.getAudioTracks()[0]
     if (!audioTrack) throw new Error('Failed to get audio track')
@@ -259,11 +261,6 @@ export class Microphone {
     else track.addEventListener('ended', notify, { once: true })
   }
 
-  /** 電話などで止められたcontextは、操作しないと動かないことがある */
-  resume() {
-    this.context?.resume().catch(() => undefined)
-  }
-
   private releaseSource() {
     this.stream?.getTracks().forEach(track => track.stop())
     this.stream = undefined
@@ -277,6 +274,7 @@ export class Microphone {
     // contextを閉じて終わったトラックをLiveKitが取り直さないよう、先にトラックを止める
     this.track?.stop()
     this.releaseSource()
+    this.stopResuming?.()
     this.context?.close().catch(() => undefined)
   }
 }
@@ -290,7 +288,7 @@ const turnOff = async (microphone: Microphone, message: string) => {
 const switchMicrophone = async (microphone: Microphone) => {
   const result = await microphone.reconnect()
   if (result === 'connected') {
-    addInfoToast('マイクが外れたため、別のマイクに切り替えました')
+    addInfoToast('マイクが外れたため、使えるマイクにつなぎ直しました')
   } else if (result === 'failed') {
     await turnOff(
       microphone,
@@ -418,7 +416,6 @@ export const toggleMicrophone = async (target: CallSession) => {
     return
   }
   const muting = !microphone.isMuted
-  microphone.resume()
   if (!muting) {
     // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
     if (microphone.isUnplugged && (await microphone.reconnect()) === 'failed') {
