@@ -562,7 +562,8 @@ describe('ファイルモーダル (?file=クエリ)', () => {
       expect(modalStore.currentState.value).toBeUndefined()
     })
     expect(isFileModalPushed()).toBe(false)
-    expect(window.history.state.fileModalPushed).toBeUndefined()
+    // deleteではなくfalseで上書きし、Vue Router内部のhistoryStateから復活させない
+    expect(window.history.state.fileModalPushed).toBe(false)
 
     // その後replaceで開いた場合はpush扱いにならず、
     // UI操作で閉じても前の画面へ移動しない
@@ -738,7 +739,7 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     })
   })
 
-  test('ファイルモーダルを表示しないルートへの「進む」はブロックされない', async () => {
+  test('ファイルモーダルを表示しないルートでは?file=付きでもモーダルを開かない', async () => {
     await router.push({ path: '/settings', query: { file: fileId } })
     await waitForExpectation(() => {
       expect(router.currentRoute.value.path).toBe('/settings')

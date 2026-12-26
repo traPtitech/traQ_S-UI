@@ -5,8 +5,8 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import { wait } from '/@/lib/basic/timer'
 import router, {
   constructCloseFileModalLocation,
-  getBackInterceptedFileModalId,
   getFileQueryId,
+  isBackInterceptedFileModalPopState,
   isFileModalPushed
 } from '/@/router'
 import type { ModalState } from '/@/store/ui/modal/states'
@@ -25,9 +25,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     // 判定と履歴positionの追跡はルーター側に集約されている。
     // 現在のルートは遷移完了前のものから読む。
     const currentRoute = router.currentRoute.value
-    if (
-      getBackInterceptedFileModalId(event, currentRoute, router) !== undefined
-    ) {
+    if (isBackInterceptedFileModalPopState(event, currentRoute, router)) {
       // guardが元の履歴位置へ戻すので、戻った先のpopstateで同期する
       return
     }

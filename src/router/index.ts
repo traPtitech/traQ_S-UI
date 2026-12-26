@@ -21,7 +21,7 @@ export {
   constructCloseFileModalLocation,
   constructFileModalLocation,
   fileQueryKey,
-  getBackInterceptedFileModalId,
+  isBackInterceptedFileModalPopState,
   getFileQueryId,
   isFileModalPushed,
   isFileModalRoute,
