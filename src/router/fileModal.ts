@@ -76,12 +76,11 @@ export const openFileModal = (
   const forwardRoute = state?.forward
     ? targetRouter.resolve(state.forward)
     : undefined
+
   const hasNonFileForward =
     forwardRoute !== undefined &&
     !(isFileModalRoute(forwardRoute.name) && getFileQueryId(forwardRoute.query))
 
-  // 入れ子モーダルが最前面のときは、メタデータ取得待ちの場合だけ
-  // 既に開いているものとして扱う
   const alreadyFileModalOpen =
     topModalType === 'file' ||
     (topModalType === undefined && !!getFileQueryId(currentRoute.query))

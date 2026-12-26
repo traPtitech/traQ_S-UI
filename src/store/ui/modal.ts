@@ -127,12 +127,9 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * モーダルを閉じ、場合によって適切な処理をする
    */
   const popOrCloseModal = async () => {
-    if (
-      // replace で開いた場合は履歴を戻ると前の画面へ移動してしまうため、
-      // クエリを取り除いて閉じる。push で開いた場合は履歴を戻って閉じる
-      currentState.value?.type === 'file' &&
-      !isFileModalPushed()
-    ) {
+    // replace で開いた場合は履歴を戻ると前の画面へ移動してしまうため、
+    // クエリを取り除いて閉じる。push で開いた場合は履歴を戻って閉じる
+    if (currentState.value?.type === 'file' && !isFileModalPushed()) {
       await closeModal()
     } else {
       await popModal()
