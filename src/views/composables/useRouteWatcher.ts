@@ -92,10 +92,11 @@ const useRouteWatcher = () => {
 
   // リダイレクトを行うハンドラは `true` を返し、呼び出し側は
   // 初回表示判定などをリダイレクト先の処理に任せて早期returnする。
-  // 世代が古くなったハンドラも `true` を返して後続処理を止める
+  // 世代が古くなったハンドラはそのままreturnし、後続処理は
+  // `switch` 直後の `isStale()` チェックで止める
   const onRouteChangedToIndex = async (isStale: () => boolean) => {
     const startupChannelPath = await getStartupChannelPath()
-    if (isStale()) return true
+    if (isStale()) return
     await router
       .replace({
         path: constructChannelPath(startupChannelPath),
@@ -109,7 +110,7 @@ const useRouteWatcher = () => {
   const onRouteChangedToChannel = async (isStale: () => boolean) => {
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
-    if (isStale()) return true
+    if (isStale()) return
 
     if (channelTree.value.children.length === 0) {
       // まだチャンネルツリーが構築されていない
@@ -130,7 +131,7 @@ const useRouteWatcher = () => {
 
     if (!id) {
       const startupChannelPath = await getStartupChannelPath()
-      if (isStale()) return true
+      if (isStale()) return
       await router
         .replace({
           path: constructChannelPath(startupChannelPath),
@@ -154,13 +155,13 @@ const useRouteWatcher = () => {
         userName: state.currentRouteParam,
         cacheStrategy: 'useCache'
       })
-      if (isStale()) return true
+      if (isStale()) return
       if (!user) throw new Error('user not found')
 
       const dmChannelId =
         userIdToDmChannelIdMap.value.get(user.id) ??
         (await fetchUserDMChannel(user.id))
-      if (isStale()) return true
+      if (isStale()) return
 
       if (!dmChannelId) throw new Error('failed to fetch DM channel ID')
 
@@ -171,7 +172,7 @@ const useRouteWatcher = () => {
       })
       state.view = 'main'
     } catch {
-      if (isStale()) return true
+      if (isStale()) return
       state.view = 'not-found'
       return
     }
@@ -184,7 +185,7 @@ const useRouteWatcher = () => {
       clipFolderId: id,
       cacheStrategy: 'useCache'
     })
-    if (isStale()) return true
+    if (isStale()) return
     if (!clipFolder) {
       state.view = 'not-found'
       return
@@ -204,19 +205,11 @@ const useRouteWatcher = () => {
     const fileId = state.idParam!
     // await中にユーザーが別の画面へ移動していたら、
     // このコールバックは古い遷移のものなので何もしない
-    // (新しいルートを上書きしたりnot-foundにしたりしない)。
-    // `true`を返して呼び出し側の後続処理も止める。
-    const isStaleFileRoute = () =>
-      isStale() ||
-      route.name !== RouteName.File ||
-      getFirstParam(route.params['id']) !== fileId
-
+    // (新しいルートを上書きしたりnot-foundにしたりしない)
     const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
 
     if (!file) {
-      if (isStaleFileRoute()) {
-        return true
-      }
+      if (isStale()) return
       // ファイルがなかった
       state.view = 'not-found'
       return
@@ -225,9 +218,7 @@ const useRouteWatcher = () => {
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
 
-    if (isStaleFileRoute()) {
-      return true
-    }
+    if (isStale()) return
 
     if (channelTree.value.children.length === 0) {
       // まだチャンネルツリーが構築されていない
@@ -247,9 +238,7 @@ const useRouteWatcher = () => {
     const path = link ?? constructChannelPath(await getStartupChannelPath())
 
     // 全てのawaitが終わった直後、replaceの直前に再確認する
-    if (isStaleFileRoute()) {
-      return true
-    }
+    if (isStale()) return
 
     await router
       .replace({
@@ -266,7 +255,7 @@ const useRouteWatcher = () => {
   const onRouteChangedToMessage = async (isStale: () => boolean) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const message = await fetchMessage({ messageId: state.idParam! })
-    if (isStale()) return true
+    if (isStale()) return
     if (!message?.channelId) {
       // チャンネルがなかった
       state.view = 'not-found'
@@ -277,7 +266,7 @@ const useRouteWatcher = () => {
 
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
-    if (isStale()) return true
+    if (isStale()) return
     if (channelTree.value.children.length === 0) {
       return
     }
@@ -297,7 +286,7 @@ const useRouteWatcher = () => {
       const dmChannel = dmChannelsMap.value.get(channelId)!
       // ユーザーIDからユーザー名への変換に必要
       await usersMapInitialFetchPromise
-      if (isStale()) return true
+      if (isStale()) return
       const user = usersMap.value.get(dmChannel.userId)
       await router
         .replace({
@@ -351,10 +340,10 @@ const useRouteWatcher = () => {
         redirected = await onRouteChangedToChannel(isStale)
         break
       case RouteName.User:
-        redirected = await onRouteChangedToUser(isStale)
+        await onRouteChangedToUser(isStale)
         break
       case RouteName.ClipFolders:
-        redirected = await onRouteChangedToClipFolders(isStale)
+        await onRouteChangedToClipFolders(isStale)
         break
       case RouteName.File:
         redirected = await onRouteChangedToFile(isStale)

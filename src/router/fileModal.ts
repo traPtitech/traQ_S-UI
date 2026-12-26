@@ -123,6 +123,30 @@ const isForwardHistoryEntry = (
       sequence > lastHistorySequence))
 
 /**
+ * 遷移先が、forward遷移としてキャンセルすべき
+ * 「`?file=`付きエントリ」なら、そのファイルIDを返す。
+ * guard (`beforeEach`) と `getForwardFileModalId` で
+ * 対象ルート・`fileId` 比較・forward判定を共有する。
+ */
+const resolveBlockedForwardFileId = (
+  to: { name?: string | symbol | null; query: LocationQuery },
+  currentFileId: string | undefined,
+  position: number | undefined,
+  sequence: number | undefined
+) => {
+  const fileId = getFileQueryId(to.query)
+  if (
+    !isFileModalRoute(to.name) ||
+    !fileId ||
+    fileId === currentFileId ||
+    !isForwardHistoryEntry(position, sequence)
+  ) {
+    return undefined
+  }
+  return fileId
+}
+
+/**
  * `popstate` が、guardによってキャンセルされる
  * 「`?file=`付きエントリへのforward遷移」なら、そのファイルIDを返す。
  * モーダルストアが、キャンセルされて元の位置へ戻るまでの間に
@@ -142,20 +166,12 @@ export const getForwardFileModalId = (
 ) => {
   const current = event.state?.current as string | undefined
   if (!current) return undefined
-  const resolved = targetRouter.resolve(current)
-  const fileId = getFileQueryId(resolved.query)
-  if (
-    !isFileModalRoute(resolved.name) ||
-    !fileId ||
-    fileId === currentFileId ||
-    !isForwardHistoryEntry(
-      event.state?.position as number | undefined,
-      getHistorySequence(event.state)
-    )
-  ) {
-    return undefined
-  }
-  return fileId
+  return resolveBlockedForwardFileId(
+    targetRouter.resolve(current),
+    currentFileId,
+    event.state?.position as number | undefined,
+    getHistorySequence(event.state)
+  )
 }
 
 /**
@@ -174,14 +190,15 @@ export const installFileModalForwardGuard = (targetRouter: Router) => {
   }
 
   targetRouter.beforeEach((to, from) => {
-    const toFileId = getFileQueryId(to.query)
     if (
       // 初回遷移 (直接表示) は対象外
       from.matched.length > 0 &&
-      isFileModalRoute(to.name) &&
-      toFileId &&
-      toFileId !== getFileQueryId(from.query) &&
-      isForwardHistoryEntry(getHistoryPosition(), getHistorySequence())
+      resolveBlockedForwardFileId(
+        to,
+        getFileQueryId(from.query),
+        getHistoryPosition(),
+        getHistorySequence()
+      )
     ) {
       return false
     }
