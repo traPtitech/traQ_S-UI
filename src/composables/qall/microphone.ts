@@ -69,9 +69,9 @@ const getMicrophoneStream = async (
   return { stream, usedFallback: true }
 }
 
-const warnSuppressor = (e: unknown) => {
+const warnProcessing = (e: unknown) => {
   // eslint-disable-next-line no-console
-  console.warn('[Qall] failed to load the noise suppressor', e)
+  console.warn('[Qall] failed to load the microphone processing', e)
   return undefined
 }
 
@@ -87,7 +87,7 @@ const createSuppressorNode = async (
       ? await createRnnoiseNode(context)
       : await createSpeexNode(context)
   } catch (e) {
-    return warnSuppressor(e)
+    return warnProcessing(e)
   }
 }
 
@@ -97,7 +97,7 @@ const createNoiseGate = async (context: AudioContext, threshold: number) => {
       await import('/@/lib/webrtc/noiseSuppressorNodes')
     return await createNoiseGateNode(context, threshold)
   } catch (e) {
-    return warnSuppressor(e)
+    return warnProcessing(e)
   }
 }
 
@@ -288,7 +288,7 @@ const turnOff = async (microphone: Microphone, message: string) => {
 const switchMicrophone = async (microphone: Microphone) => {
   const result = await microphone.reconnect()
   if (result === 'connected') {
-    addInfoToast('マイクが外れたため、別のマイクに切り替えました')
+    addInfoToast('マイクが外れたため、使えるマイクにつなぎ直しました')
   } else if (result === 'failed') {
     await turnOff(
       microphone,

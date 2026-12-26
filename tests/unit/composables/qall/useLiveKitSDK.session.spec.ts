@@ -720,7 +720,7 @@ describe('useLiveKitSDK sessions', () => {
 
     await vi.waitFor(() =>
       expect(addInfoToast).toHaveBeenCalledWith(
-        'マイクが外れたため、別のマイクに切り替えました'
+        'マイクが外れたため、使えるマイクにつなぎ直しました'
       )
     )
     // 同じトラックで送り続けるので、公開し直さない
@@ -903,7 +903,7 @@ describe('useLiveKitSDK sessions', () => {
 
     await vi.waitFor(() =>
       expect(addInfoToast).toHaveBeenCalledWith(
-        'マイクが外れたため、別のマイクに切り替えました'
+        'マイクが外れたため、使えるマイクにつなぎ直しました'
       )
     )
     expect(at(second.getAudioTracks(), 0).stopped).toBe(false)
