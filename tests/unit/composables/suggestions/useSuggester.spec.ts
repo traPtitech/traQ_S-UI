@@ -1,5 +1,4 @@
 import {
-  type Channel,
   type Stamp,
   type User,
   UserAccountState,
@@ -9,6 +8,7 @@ import {
 import { createTestingPinia } from '@pinia/testing'
 
 import useSuggesterWithoutSetup from '/@/components/Main/MainView/MessageInput/composables/suggestion/useSuggester'
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
 import { useStampsStore } from '/@/store/entities/stamps'
@@ -46,7 +46,7 @@ describe('useSuggester', () => {
       ])
     )
 
-    const refinedChannels: Channel[] = channels.map(channel => ({
+    const refinedChannels: NormalizedChannel[] = channels.map(channel => ({
       ...channel,
       force: false,
       topic: '',

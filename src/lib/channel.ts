@@ -3,6 +3,7 @@ import { dmParentUuid } from '/@/lib/basic/uuid'
 import type { ChannelId } from '/@/types/entity-ids'
 
 import type { ChannelLike } from './channelTree'
+import { rootChannelId } from './channelTree'
 
 export const sortByChannelPath = <T extends { id: ChannelId }>(
   items: readonly T[],
@@ -43,7 +44,11 @@ export const channelIdToSimpleChannelPath = (
   }
 
   const res = [{ id: channel.id, name: channel.name }]
-  while (channel?.parentId && channel.parentId !== dmParentUuid) {
+  while (
+    channel &&
+    channel.parentId !== rootChannelId &&
+    channel.parentId !== dmParentUuid
+  ) {
     channel = channelMap.get(channel.parentId)
     if (channel) {
       res.unshift({ id: channel.id, name: channel.name })
