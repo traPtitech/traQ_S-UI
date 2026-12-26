@@ -23,11 +23,8 @@ export {
   fileQueryKey,
   getBackInterceptedFileModalId,
   getFileQueryId,
-  getForwardFileModalId,
   isFileModalPushed,
   isFileModalRoute,
-  modalHistorySequenceKey,
-  nextModalHistorySequence,
   openFileModal
 } from './fileModal'
 export {

@@ -7,10 +7,7 @@ import router, {
   constructCloseFileModalLocation,
   getBackInterceptedFileModalId,
   getFileQueryId,
-  getForwardFileModalId,
-  isFileModalPushed,
-  modalHistorySequenceKey,
-  nextModalHistorySequence
+  isFileModalPushed
 } from '/@/router'
 import type { ModalState } from '/@/store/ui/modal/states'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
@@ -21,17 +18,14 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   const currentState = computed(() => modalState.value.at(-1))
 
   window.addEventListener('popstate', event => {
-    // 「進む」で `?file=` 付きエントリへ進もうとした場合と、
+    // 保持すべき「進む」先がある場合にreplaceで開いた
     // ファイルモーダルを開いた状態で「戻る」を押した場合は、
-    // ルーターのguardが遷移をキャンセル・捕捉してモーダルだけを
-    // 開閉するため、その間の一瞬だけ表示が切り替わらないよう
-    // 同期をスキップする。
+    // ルーターのguardが遷移を捕捉してモーダルだけを閉じるため、
+    // その間の一瞬だけ表示が切り替わらないよう同期をスキップする。
     // 判定と履歴positionの追跡はルーター側に集約されている。
     // 現在のルートは遷移完了前のものから読む。
     const currentRoute = router.currentRoute.value
-    const currentFileId = getFileQueryId(currentRoute.query)
     if (
-      getForwardFileModalId(event, currentFileId, router) !== undefined ||
       getBackInterceptedFileModalId(event, currentRoute, router) !== undefined
     ) {
       // guardが元の履歴位置へ戻すので、戻った先のpopstateで同期する
@@ -73,10 +67,11 @@ const useModalStorePinia = defineStore('ui/modal', () => {
 
   /**
    * `?file={UUID}` クエリとファイルモーダルの表示を同期する。
-   * 開閉は原則現在の履歴エントリの置き換え (`router.replace`) で行い、
-   * モーダル状態はそのエントリの `history.state` に載せる。
-   * 「戻る」はルーターのguardが捕捉してクエリを取り除くため、
-   * 前の画面へ移動せずモーダルだけが閉じ、forward historyも残る。
+   * モーダル状態は現在の履歴エントリの `history.state` に載せる。
+   * 保持すべきforward historyがある場合は現在の履歴エントリの
+   * 置き換え (`router.replace`) で開き、「戻る」はルーターのguardが
+   * 捕捉してクエリを取り除くため、前の画面へ移動せず
+   * モーダルだけが閉じ、forward historyも残る。
    * 保持すべきforward historyがない場合は `router.push` で開く
    * (`openFileModal` 参照)。
    */
@@ -136,10 +131,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
         modalState: [
           ...modalState.value.map(state => toRaw(state)),
           toRaw(newModalState)
-        ],
-        // 同じpositionのエントリ同士でも「戻る」「進む」を
-        // 区別できるよう、単調増加カウンタを載せる
-        [modalHistorySequenceKey]: nextModalHistorySequence()
+        ]
       },
       ''
     )
@@ -159,7 +151,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    */
   const popOrCloseModal = async () => {
     if (
-      // ファイルモーダルは原則履歴エントリを置き換えて開いているため、
+      // ファイルモーダルを履歴エントリの置き換えで開いた場合は、
       // 履歴を戻らずクエリを取り除いて閉じる
       // (戻ると前の画面へ移動してしまう)。
       // `router.push` で開いた場合 (`isFileModalPushed`) は
@@ -190,7 +182,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   /**
    * モーダルを閉じ、現在の画面のURLからモーダル用のクエリを取り除く
    *
-   * ファイルモーダルは原則履歴エントリを置き換えて開いているため、
+   * ファイルモーダルを履歴エントリの置き換えで開いた場合は、
    * 閉じるときも履歴を戻らず `?file=` を取り除くreplaceで閉じる
    * (`?file={UUID}`付きURLを直に開いた場合も同様。
    * `router.push` で開いた場合は `popModal` で閉じる)。
@@ -220,7 +212,8 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   const clearModal = async () => {
     isClearingModal.value = true
     try {
-      // ファイルモーダルは原則replaceで、それ以外は履歴を戻って閉じるため、
+      // ファイルモーダルは開き方によりreplace/履歴戻りのどちらでも
+      // 閉じるため、
       // スタックの並びによらず最上段から1つずつ閉じる
       while (modalState.value.length > 0) {
         const length = modalState.value.length
