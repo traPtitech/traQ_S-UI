@@ -1228,6 +1228,23 @@ describe('useLiveKitSDK sessions', () => {
     })
     expect(sdk.isMicOn.value).toBe(true)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
+    const notice =
+      'ノイズゲートを読み込めなかったため、ノイズゲートなしでマイクを使います'
+    expect(addInfoToast.mock.calls).toEqual([[notice]])
+
+    // 同じ通話でマイクを用意し直しても、もう知らせない
+    const { localParticipant } = room(0)
+    const [publication] = localParticipant.trackPublications.values()
+    await localParticipant.unpublishTrack(
+      (publication as { track: InstanceType<typeof fake.FakeTrack> }).track
+    )
+    await sdk.toggleMicTrack()
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(worklet.createNoiseGateNode).toHaveBeenCalledTimes(2)
+    expect(addInfoToast.mock.calls).toEqual([[notice]])
+
+    await join('b')
+    expect(addInfoToast.mock.calls).toEqual([[notice], [notice]])
   })
 
   it('ends a camera start whose background video is still loading when leaving', async () => {

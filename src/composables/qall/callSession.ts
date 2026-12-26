@@ -11,7 +11,8 @@ import type { Microphone, MicrophoneSettings } from './microphone'
 export type VideoKind = 'camera' | 'screenShare'
 export type StartKind = VideoKind | 'microphone'
 
-export type DeviceProblem = 'missingMicrophone' | 'suppressorFailed'
+export type DeviceProblem =
+  'missingMicrophone' | 'suppressorFailed' | 'noiseGateFailed'
 
 const noop = () => undefined
 
