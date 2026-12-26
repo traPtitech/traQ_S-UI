@@ -150,6 +150,7 @@ export const createViteConfig = (proxyTarget: string) =>
           filename: 'sw.ts',
           includeAssets: ['fonts/*.woff2'],
           injectManifest: {
+            maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
             buildPlugins: {
               vite: [dependencyLicenses(packageJson.version, 'service-worker')]
             },
@@ -157,7 +158,7 @@ export const createViteConfig = (proxyTarget: string) =>
             dontCacheBustURLsMatching: /^assets\/(?!licenses\/)/,
             globIgnores: ['**/node_modules/**/*', 'config.js'],
             globPatterns: [
-              '**/*.{js,css,html}' /* default */,
+              '**/*.{js,css,html,wasm}',
               '**/assets/**/*.svg',
               'assets/licenses/**/*.txt'
             ]

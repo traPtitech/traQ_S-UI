@@ -18,16 +18,15 @@
 </template>
 
 <script lang="ts" setup>
-import type { MarkdownRenderResult } from '@traptitech/traq-markdown-it'
-
 import { computed, nextTick, ref, watch } from 'vue'
 
 import useMarkdownInternalHandler from '/@/composables/markdown/useMarkdownInternalHandler'
 import {
   render,
-  renderInline,
-  renderInlineIfReady
+  renderCondensed,
+  renderCondensedIfReady
 } from '/@/lib/markdown/markdown'
+import type { MarkdownRenderResult } from '/@/lib/markdown/types'
 
 const props = withDefaults(
   defineProps<{
@@ -56,7 +55,7 @@ watch(
     })
 
     const result = inline
-      ? (renderInlineIfReady(content) ?? (await renderInline(content)))
+      ? (renderCondensedIfReady(content) ?? (await renderCondensed(content)))
       : await render(content)
 
     if (cancelled) return
