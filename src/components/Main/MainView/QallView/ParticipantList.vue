@@ -7,20 +7,28 @@ import UserIcon from '/@/components/UI/UserIcon.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
 
-const { participant, trackInfo, deviceLabel } = defineProps<{
+const { participant, trackInfo, isLocal, deviceLabel, webinar } = defineProps<{
   participant: User
-  trackInfo: TrackInfo
+  trackInfo?: TrackInfo
+  /** この端末か。自分の音は鳴らさないので、音量は変えられない */
+  isLocal?: boolean
   deviceLabel?: string
+  webinar?: {
+    canPublish: boolean
+    canManage: boolean
+    pending?: boolean
+  }
+}>()
+
+const emit = defineEmits<{
+  (e: 'changeSpeakingPermission', canPublish: boolean): void
 }>()
 
 const { getVolume, setVolume } = useQallVolume()
 
-// 自分の音は鳴らさないので、音量は変えられない
-const isLocal = computed(() => !trackInfo.isRemote)
-
 const minValue = 0
 const maxValue = 2
-const volume = ref<number | string>(getVolume(trackInfo))
+const volume = ref<number | string>(trackInfo ? getVolume(trackInfo) : 1)
 
 const sliderStyle = computed(() => {
   const val = Number(volume.value)
@@ -37,7 +45,7 @@ const sliderStyle = computed(() => {
   }
 })
 watch(
-  () => getVolume(trackInfo),
+  () => (trackInfo ? getVolume(trackInfo) : 1),
   v => {
     if (Number(volume.value) !== v) {
       volume.value = v
@@ -45,7 +53,7 @@ watch(
   }
 )
 const onInput = (e: Event) => {
-  if (!(e.target instanceof HTMLInputElement)) return
+  if (!(e.target instanceof HTMLInputElement) || !trackInfo) return
   volume.value = e.target.value
   setVolume(trackInfo, Number(volume.value), {
     perDevice: deviceLabel !== undefined
@@ -61,11 +69,22 @@ const onInput = (e: Event) => {
       <span v-if="isLocal || deviceLabel" :class="$style.deviceLabel">
         {{ isLocal ? 'この端末' : deviceLabel }}
       </span>
+      <span v-if="webinar?.canPublish" :class="$style.speakerBadge">
+        発言可
+      </span>
       <!-- TODO: Qall: ミュートを実装する -->
     </div>
     <div :class="$style.rightSide">
+      <button
+        v-if="webinar?.canManage"
+        :class="$style.permissionButton"
+        :disabled="webinar.pending"
+        @click="emit('changeSpeakingPermission', !webinar.canPublish)"
+      >
+        {{ webinar.canPublish ? '発言権限を外す' : '発言権限を付与' }}
+      </button>
       <input
-        v-if="!isLocal"
+        v-if="trackInfo && !isLocal"
         :value="volume"
         type="range"
         :min="minValue"
@@ -85,6 +104,8 @@ const onInput = (e: Event) => {
   padding: 8px;
   border-bottom: 1px solid rgba(206, 214, 219, 0.2);
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
   &:last-child {
@@ -94,22 +115,48 @@ const onInput = (e: Event) => {
 }
 
 .leftSide {
+  min-width: 0;
   display: flex;
   align-items: center;
 }
 
 .userName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 24px;
   margin-left: 12px;
 }
 
 .deviceLabel {
+  flex-shrink: 0;
   margin-left: 8px;
   @include color-ui-secondary;
   @include size-caption;
 }
 
+.speakerBadge {
+  flex-shrink: 0;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  @include background-secondary;
+  @include color-ui-primary;
+  @include size-caption;
+}
+
+.permissionButton {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  cursor: pointer;
+  white-space: nowrap;
+  @include color-ui-secondary;
+  @include size-caption;
+}
+
 .rightSide {
+  margin-left: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;

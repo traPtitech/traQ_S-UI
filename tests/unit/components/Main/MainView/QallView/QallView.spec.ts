@@ -13,6 +13,7 @@ vi.mock('/@/composables/qall/useQall', () => ({
   useQall: () => qall.value
 }))
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
+  getAudioContextForDevice: vi.fn(),
   useLiveKitSDK: vi.fn()
 }))
 vi.mock('/@/store/entities/users', () => ({
@@ -43,6 +44,11 @@ describe('QallView', () => {
       publishData: vi.fn(),
       toggleMicMute: vi.fn(),
       qallMitt: mitt(),
+      rooms: ref([]),
+      canPublish: ref(true),
+      isWebinar: ref(true),
+      changeSpeakingPermission: vi.fn(),
+      pendingSpeakingPermissionUserIds: ref(new Set()),
       isMicOn: ref(false),
       isCameraOn: ref(false),
       isScreenSharing: ref(false),
@@ -50,8 +56,13 @@ describe('QallView', () => {
       isCameraStarting: ref(false),
       isScreenShareStarting: ref(false),
       participantIdentities: ref([]),
+      localIdentity: ref(''),
       isSubView: ref(false)
     }
+    // 設定は画面を作り直しても残る
+    const { selectedCameraId, backgroundType } = useCameraSettings()
+    selectedCameraId.value = ''
+    backgroundType.value = 'original'
   })
 
   const mountView = () =>
@@ -61,6 +72,33 @@ describe('QallView', () => {
         stubs: { QallMessageView: { template: '<div><slot /></div>' } }
       }
     })
+
+  it('does not reopen the speaker panels after the permission comes back', async () => {
+    const wrapper = mountView()
+    const canPublish = qall.value['canPublish'] as { value: boolean }
+    for (const button of wrapper.findAllComponents({ name: 'DetailButton' })) {
+      button.vm.$emit('click')
+    }
+    await nextTick()
+    expect(
+      wrapper.findComponent({ name: 'CameraDetailSetting' }).props('open')
+    ).toBe(true)
+    expect(
+      wrapper.findComponent({ name: 'ScreenShareDetailSetting' }).props('open')
+    ).toBe(true)
+
+    canPublish.value = false
+    await nextTick()
+    canPublish.value = true
+    await nextTick()
+
+    expect(
+      wrapper.findComponent({ name: 'CameraDetailSetting' }).props('open')
+    ).toBe(false)
+    expect(
+      wrapper.findComponent({ name: 'ScreenShareDetailSetting' }).props('open')
+    ).toBe(false)
+  })
 
   const buttonOf = (wrapper: ReturnType<typeof mountView>, icon: string) =>
     wrapper
@@ -84,6 +122,91 @@ describe('QallView', () => {
       cameras[0],
       'file',
       image
+    )
+  })
+
+  it('marks the row of this device even without a microphone', async () => {
+    qall.value['localIdentity'] = ref('user_pc')
+    qall.value['rooms'] = ref([
+      {
+        channel: { id: 'channel' },
+        participants: ['user_pc', 'user_phone'].map(identity => ({
+          user: { id: 'user' },
+          identity,
+          canPublish: false
+        }))
+      }
+    ])
+    const wrapper = shallowMount(QallView, {
+      global: {
+        plugins: [createPinia()],
+        stubs: {
+          QallMessageView: { template: '<div><slot /></div>' },
+          ClickOutside: { template: '<div><slot /></div>' }
+        }
+      }
+    })
+    await wrapper
+      .findAllComponents({ name: 'CallControlButtonSmall' })
+      .find(b => b.props('icon') === 'account-multiple')
+      ?.props('onClick')()
+    await nextTick()
+
+    expect(
+      wrapper
+        .findAllComponents({ name: 'ParticipantList' })
+        .map(row => row.props('isLocal'))
+    ).toEqual([true, false])
+  })
+
+  it('keeps the chosen camera and background after the permission comes back', async () => {
+    const cameras = ['front', 'back'].map(deviceId => ({
+      kind: 'videoinput',
+      deviceId,
+      label: deviceId
+    }))
+    navigator.mediaDevices.enumerateDevices = async () =>
+      cameras as MediaDeviceInfo[]
+    const wrapper = shallowMount(QallView, {
+      global: {
+        plugins: [createPinia()],
+        mocks: { $boolAttr: () => undefined },
+        stubs: {
+          QallMessageView: { template: '<div><slot /></div>' },
+          ClickOutside: { template: '<div><slot /></div>' },
+          CameraDetailSetting: false
+        }
+      }
+    })
+    await flushPromises()
+    const settings = () =>
+      wrapper.findComponent({ name: 'CameraDetailSetting' })
+    const open = async () => {
+      wrapper
+        .findAllComponents({ name: 'DetailButton' })
+        .at(-1)
+        ?.vm.$emit('click')
+      await nextTick()
+    }
+    await open()
+    await settings().find('#blur').setValue()
+    await settings().find('#camera-select').setValue('back')
+
+    const canPublish = qall.value['canPublish'] as { value: boolean }
+    canPublish.value = false
+    await nextTick()
+    canPublish.value = true
+    await nextTick()
+    await open()
+
+    expect(
+      settings().find<HTMLSelectElement>('#camera-select').element.value
+    ).toBe('back')
+    await buttonOf(wrapper, 'video-off')?.props('onClick')()
+    expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(
+      cameras[1],
+      'blur',
+      undefined
     )
   })
 

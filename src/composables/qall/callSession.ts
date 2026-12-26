@@ -33,6 +33,8 @@ export class CallSession {
   readonly backgroundFile = shallowRef<File>()
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
   joined = false
+  /** 通話中に発言権限が変わったか。変わった後のマイクは、ミュートで始めるか本人がボタンで始める */
+  permissionChanged = false
   /**
    * 公開できたカメラと画面共有。再接続でSIDが変わっても引けるよう、トラックそのものをキーにする。
    * 公開し直せなかったものも止めるまで持ち、表示と停止はここも見る
@@ -187,7 +189,8 @@ export class CallSession {
     return Array.from(tracks).flatMap(track => this.stopVideoTrack(track))
   }
 
-  private stopMicrophone() {
+  /** マイクを手元で止めて手放す。公開の取り下げは呼び出し側で行う */
+  stopMicrophone() {
     const { microphone } = this
     this.mic.current = undefined
     microphone?.stop()

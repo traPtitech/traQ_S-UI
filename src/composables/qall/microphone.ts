@@ -280,25 +280,43 @@ const switchMicrophone = async (microphone: Microphone) => {
   }
 }
 
-export const startMicrophone = async (target: CallSession) => {
+/**
+ * @returns 公開できたか
+ */
+export const startMicrophone = async (
+  target: CallSession,
+  { startMuted = false }: { startMuted?: boolean } = {}
+): Promise<boolean> => {
   const { localParticipant } = target.room
   const microphone = new Microphone()
   const { isCancelled, finish } = target.start('microphone', () => {
     microphone.stop()
     target.audioOutput.settleMicrophone()
   })
+  // 発言権限がなくなったか、別の開始が先に公開していたら、公開しない
+  const canPublish = () =>
+    !microphone.isStopped &&
+    !!localParticipant.permissions?.canPublish &&
+    !target.microphone
+  const canStart = () =>
+    canPublish() &&
+    !localParticipant.getTrackPublication(Track.Source.Microphone)
   try {
-    if (!localParticipant.permissions?.canPublish) {
-      throw new Error('権限がありません')
-    }
+    if (!canStart()) return false
     const opened = await microphone.open()
-    if (!opened) return
+    if (!opened) return false
     target.audioOutput.settleMicrophone()
 
+    if (startMuted) await opened.track.mute()
+    if (!canStart()) {
+      microphone.stop()
+      return false
+    }
     await localParticipant.publishTrack(opened.track, publishOptions)
-    if (microphone.isStopped) {
+    if (!canPublish()) {
+      microphone.stop()
       await withdrawTrack(localParticipant, opened.track)
-      return
+      return false
     }
     target.adoptMicrophone(microphone)
     if (opened.suppressorFailed && target.markNotified('suppressorFailed')) {
@@ -313,11 +331,12 @@ export const startMicrophone = async (target: CallSession) => {
       )
     }
     microphone.onUnplugged(() => void switchMicrophone(microphone))
+    return true
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error(e)
     microphone.stop()
-    if (isCancelled()) return
+    if (isCancelled()) return false
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       addErrorToast(
         'マイクの使用が許可されていません。ブラウザの設定を確認してください'
@@ -325,9 +344,17 @@ export const startMicrophone = async (target: CallSession) => {
     } else {
       addErrorToast('マイクの共有に失敗しました')
     }
+    return false
   } finally {
     finish()
   }
+}
+
+/** 発言権限がなくなったとき、通話を続けたままマイクを止めて取り下げる */
+export const releaseMicrophone = async (target: CallSession) => {
+  const track = target.microphone?.track
+  target.stopMicrophone()
+  if (track) await withdrawTrack(target.room.localParticipant, track)
 }
 
 /** 公開されていなければ、加工済みの同じトラックで公開し直す。公開されているか */

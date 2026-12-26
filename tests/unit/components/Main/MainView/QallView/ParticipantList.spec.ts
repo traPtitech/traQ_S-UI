@@ -9,23 +9,27 @@ vi.mock('/@/composables/qall/useQallVolume', () => ({
   useQallVolume: () => ({ getVolume: () => 1, setVolume })
 }))
 
-const mountRow = (isRemote: boolean, deviceLabel?: string) =>
+const trackInfo = { userId: 'user', identity: 'user_device' } as TrackInfo
+
+const mountRow = (props: {
+  isLocal?: boolean
+  trackInfo?: TrackInfo
+  deviceLabel?: string
+}) =>
   shallowMount(ParticipantList, {
     props: {
       participant: { id: 'user', displayName: 'User' } as never,
-      trackInfo: {
-        isRemote,
-        userId: 'user',
-        identity: 'user_device'
-      } as TrackInfo,
-      deviceLabel
+      ...props
     },
     global: { plugins: [createPinia()] }
   })
 
 describe('ParticipantList', () => {
-  it('shows this device without a volume that does nothing', () => {
-    const row = mountRow(false, '端末1')
+  it.each([
+    ['with a microphone', trackInfo],
+    ['without a microphone', undefined]
+  ])('shows this device %s and no volume that does nothing', (_, trackInfo) => {
+    const row = mountRow({ isLocal: true, trackInfo, deviceLabel: '端末1' })
     expect(row.text()).toContain('この端末')
     expect(row.find('input[type="range"]').exists()).toBe(false)
   })
@@ -35,7 +39,7 @@ describe('ParticipantList', () => {
     ['the person on one device', undefined, false]
   ])('changes the volume of %s', async (_, deviceLabel, perDevice) => {
     setVolume.mockClear()
-    const row = mountRow(true, deviceLabel)
+    const row = mountRow({ trackInfo, deviceLabel })
     expect(row.text()).toBe(`User${deviceLabel ?? ''}`)
 
     await row.get('input[type="range"]').setValue('0.5')

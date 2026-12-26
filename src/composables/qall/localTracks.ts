@@ -149,3 +149,20 @@ export const stopVideos = async (target: CallSession, kind: VideoKind) => {
   )
   if (failure) throw failure.reason
 }
+
+/**
+ * 発言権限がなくなったとき、開始中のものも含めて映像を止める。
+ * サーバーがすでに取り下げていることもあるので、失敗は知らせない
+ */
+export const releaseVideo = async (target: CallSession) => {
+  const kinds: VideoKind[] = ['camera', 'screenShare']
+  kinds.forEach(kind => target.cancelStarts(kind))
+  await Promise.all(
+    kinds.map(kind =>
+      stopVideos(target, kind).catch(e => {
+        // eslint-disable-next-line no-console
+        console.warn('[Qall] failed to stop the video', e)
+      })
+    )
+  )
+}

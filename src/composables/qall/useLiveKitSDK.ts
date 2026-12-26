@@ -24,6 +24,7 @@ import { CallSession } from './callSession'
 import { type BackgroundType, startCamera } from './camera'
 import {
   isScreenShareSource,
+  releaseVideo,
   republishVideo,
   stopVideos,
   withdrawTrack,
@@ -31,6 +32,7 @@ import {
 } from './localTracks'
 import {
   recoverMicrophone,
+  releaseMicrophone,
   startMicrophone,
   toggleMicrophone
 } from './microphone'
@@ -66,6 +68,9 @@ const room = computed(() => session.value?.room)
 const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
 const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
 const participantIdentities = ref<string[]>([])
+const localIdentity = ref('')
+const canPublish = ref(false)
+const isWebinar = ref(false)
 /** 参加者の属性にある、画面共有の映像と音声のSIDの対応 */
 const screenSharePairs = ref<Map<string, string>>(new Map())
 // 終わった共有の対応が属性に残っていても、どちらも届いていなければ除く
@@ -89,6 +94,7 @@ const updateParticipants = () => {
   const participants: Participant[] = current
     ? [current.localParticipant, ...current.remoteParticipants.values()]
     : []
+  localIdentity.value = current?.localParticipant.identity ?? ''
   participantIdentities.value = participants
     .map(p => p.identity)
     .filter(identity => identity !== '' && !isSoundboardIdentity(identity))
@@ -150,6 +156,51 @@ function handleLocalTrackUnpublished(
     })
   }
   current.forgetTrack(track)
+}
+
+const parseIsWebinar = (metadata: string | undefined) => {
+  if (!metadata) return false
+  try {
+    const parsed: unknown = JSON.parse(metadata)
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'isWebinar' in parsed &&
+      parsed.isWebinar === true
+    )
+  } catch {
+    return false
+  }
+}
+
+function handleRoomMetadataChanged(metadata: string) {
+  isWebinar.value = parseIsWebinar(metadata)
+}
+
+async function handleParticipantPermissionsChanged(
+  _prevPermissions: unknown,
+  participant: Participant
+) {
+  const target = session.value
+  if (!target || participant !== target.room.localParticipant) return
+  const newCanPublish = participant.permissions?.canPublish ?? false
+  if (newCanPublish === canPublish.value) return
+  canPublish.value = newCanPublish
+  target.permissionChanged = true
+  target.cancelStarts('microphone')
+
+  if (!newCanPublish) {
+    addInfoToast('発言権限がなくなりました')
+    void releaseMicrophone(target)
+    void releaseVideo(target)
+    return
+  }
+  // マイクの許可を求められる理由が分かるよう、先に知らせる
+  addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
+  const published = await startMicrophone(target, { startMuted: true })
+  if (target.isClosed || published) return
+  // 参加の途中で付いた権限なら、マイクを取れなかったことをここで伝える
+  target.audioOutput.settleMicrophone()
 }
 
 function handleLocalTrackPublished(
@@ -248,12 +299,14 @@ const whileCurrent =
 
 /** 参加した後に、マイクを用意する */
 const prepareMicrophone = async (target: CallSession) => {
-  if (target.room.localParticipant.permissions?.canPublish) {
+  // 参加の途中で発言権限が変わったなら、マイクは権限の変更の処理に任せる
+  if (canPublish.value && !target.permissionChanged) {
     await startMicrophone(target)
     if (target.isClosed) return
   }
-  // マイクを使わないときや、取れなかったときも、出力先を決める
-  target.audioOutput.settleMicrophone()
+  // マイクを使わないときや、取れなかったときも、出力先を決める。
+  // 権限の変更で用意している途中なら、そちらの許可を待つ
+  if (!target.starting.microphone) target.audioOutput.settleMicrophone()
 }
 
 /** 参加した後に、効果音を用意する。マイクの許可に答えない間も鳴らせるよう、マイクは待たない */
@@ -300,7 +353,7 @@ const startSoundEffects = async (
  */
 const joinRoom = async (
   roomName: string,
-  isWebinar: boolean = false
+  asWebinar: boolean = false
 ): Promise<boolean> => {
   const newSession = new CallSession(
     // LiveKitはbeforeunloadで切断するので、ページに残る場合にも通話が切れてしまう
@@ -319,7 +372,7 @@ const joinRoom = async (
   const isCurrent = () => session.value === newSession
   try {
     const endpoint = (await apis.getQallEndpoints()).data.endpoint
-    const token = (await apis.getLiveKitToken(roomName, isWebinar)).data.token
+    const token = (await apis.getLiveKitToken(roomName, asWebinar)).data.token
     if (!isCurrent()) return false
 
     // set up event listeners
@@ -359,6 +412,14 @@ const joinRoom = async (
         RoomEvent.ParticipantDisconnected,
         whileCurrent(newSession, handleParticipantDisconnected)
       )
+      .on(
+        RoomEvent.ParticipantPermissionsChanged,
+        whileCurrent(newSession, handleParticipantPermissionsChanged)
+      )
+      .on(
+        RoomEvent.RoomMetadataChanged,
+        whileCurrent(newSession, handleRoomMetadataChanged)
+      )
 
     // connect to room
     if (!isCurrent()) return false
@@ -368,6 +429,9 @@ const joinRoom = async (
       await newRoom.disconnect()
       return false
     }
+    canPublish.value =
+      newRoom.localParticipant?.permissions?.canPublish ?? false
+    isWebinar.value = parseIsWebinar(newRoom.metadata)
     updateParticipants()
   } catch (e) {
     if (!isCurrent()) {
@@ -409,6 +473,9 @@ const resetCallView = () => {
   tracksMap.value.clear()
   screenSharePairs.value.clear()
   participantIdentities.value = []
+  localIdentity.value = ''
+  canPublish.value = false
+  isWebinar.value = false
 }
 
 /**
@@ -561,6 +628,7 @@ export const useLiveKitSDK = () => {
     isCameraStarting,
     isScreenShareStarting,
     participantIdentities,
+    localIdentity,
     audioOutput,
     publishData,
     toggleMicTrack,
@@ -568,6 +636,8 @@ export const useLiveKitSDK = () => {
     screenShareTrackSidMap,
     speakerIdentities,
     isMicOn,
+    canPublish,
+    isWebinar,
     qallMitt
   }
 }

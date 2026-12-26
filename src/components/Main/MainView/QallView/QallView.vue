@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import type { User } from '@traptitech/traq'
 
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch
+} from 'vue'
 
 import { useEventListener } from '@vueuse/core'
 
@@ -36,6 +43,11 @@ const {
   publishData,
   toggleMicMute,
   qallMitt,
+  rooms,
+  canPublish,
+  isWebinar,
+  changeSpeakingPermission,
+  pendingSpeakingPermissionUserIds,
   isMicOn,
   isCameraOn,
   isScreenSharing,
@@ -43,6 +55,7 @@ const {
   isCameraStarting,
   isScreenShareStarting,
   participantIdentities,
+  localIdentity,
   isSubView
 } = useQall()
 
@@ -129,28 +142,54 @@ const handleGroup = () => {
 const showSoundBoard = ref(false)
 
 const filteredParticipants = computed(() => {
-  const entries: { user: User; trackInfo: TrackInfo }[] = []
+  const micTracks = new Map<string, TrackInfo>()
   for (const trackInfo of cardTracksMap.value.values()) {
     if (trackInfo.trackPublication?.kind !== 'audio') continue
-    const user = usersMap.value.get(trackInfo.userId)
-    if (!user) continue
-    entries.push({ user, trackInfo })
+    micTracks.set(trackInfo.identity, trackInfo)
   }
 
-  return groupByDevice(entries, e => e.trackInfo.identity).map(
-    ({ user, trackInfo }) => ({
-      user,
-      trackInfo,
-      deviceLabel: deviceLabelOf(
-        trackInfo.identity,
-        participantIdentities.value
-      )
+  const room = rooms.value.find(r => r.channel.id === callingChannel.value)
+  const entries: {
+    user: User
+    identity: string
+    trackInfo: TrackInfo | undefined
+    canPublish: boolean
+  }[] = []
+  for (const participant of room?.participants ?? []) {
+    entries.push({
+      user: participant.user,
+      identity: participant.identity,
+      trackInfo: micTracks.get(participant.identity),
+      canPublish: participant.canPublish
     })
-  )
+  }
+  const knownIdentities = new Set(entries.map(e => e.identity))
+  for (const [identity, trackInfo] of micTracks) {
+    if (knownIdentities.has(identity)) continue
+    const user = usersMap.value.get(trackInfo.userId)
+    if (!user) continue
+    entries.push({ user, identity, trackInfo, canPublish: true })
+  }
+
+  const identities = [
+    ...participantIdentities.value,
+    ...entries.map(entry => entry.identity)
+  ]
+  return groupByDevice(entries, entry => entry.identity).map(entry => ({
+    ...entry,
+    deviceLabel: deviceLabelOf(entry.identity, identities)
+  }))
 })
 
 const showCameraDetailSetting = ref(false)
 const showShareScreenSettingDetail = ref(false)
+// 発言権限がなくなったら、発言用のパネルは閉じる。付け直したときに開いたまま出てこないように
+watch(canPublish, can => {
+  if (can) return
+  showSoundBoard.value = false
+  showCameraDetailSetting.value = false
+  showShareScreenSettingDetail.value = false
+})
 
 const showDanmaku = ref(true)
 const toggleDanmaku = () => {
@@ -163,6 +202,7 @@ const toggleDanmaku = () => {
     <QallMessageView :channel-id="callingChannel" :typing-users="[]">
       <DanmakuContainer v-if="showDanmaku" />
       <div :class="$style.iconContainer">
+        <span v-if="isWebinar" :class="$style.webinarBadge">ウェビナー</span>
         <IconButton
           :icon-name="`comment${showDanmaku ? '' : '-off'}-outline`"
           icon-mdi
@@ -181,7 +221,10 @@ const toggleDanmaku = () => {
         <div :class="$style.controlBarContainer">
           <div :class="$style.controlBar">
             <div :class="$style.smallButtonGroup">
-              <ClickOutside @click-outside="showSoundBoard = false">
+              <ClickOutside
+                v-if="canPublish"
+                @click-outside="showSoundBoard = false"
+              >
                 <div>
                   <CallControlButtonSmall
                     icon="sound_detection_loud_sound"
@@ -198,7 +241,10 @@ const toggleDanmaku = () => {
               </div>
             </div>
             <div :class="$style.verticalBar" />
-            <div :class="$style.buttonWithDetail">
+            <p v-if="isWebinar && !canPublish" :class="$style.listenerNote">
+              ウェビナーのため視聴のみです（発言権限を持つ人が付与できます）
+            </p>
+            <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="screenShareIcon"
                 :is-on="isScreenShareActive"
@@ -213,7 +259,7 @@ const toggleDanmaku = () => {
               :open="showShareScreenSettingDetail"
               @close="showShareScreenSettingDetail = false"
             />
-            <div :class="$style.buttonWithDetail">
+            <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="cameraIcon"
                 :is-on="isCameraActive"
@@ -228,6 +274,7 @@ const toggleDanmaku = () => {
               @close="showCameraDetailSetting = false"
             />
             <CallControlButton
+              v-if="canPublish"
               :icon="micIcon"
               :is-on="isMicActive"
               :is-starting="isMicStarting"
@@ -248,10 +295,26 @@ const toggleDanmaku = () => {
                     <div :class="$style.participantsContent">
                       <ParticipantList
                         v-for="participant in filteredParticipants"
-                        :key="participant.trackInfo.identity"
+                        :key="participant.identity"
                         :participant="participant.user"
                         :track-info="participant.trackInfo"
+                        :is-local="participant.identity === localIdentity"
                         :device-label="participant.deviceLabel"
+                        :webinar="
+                          isWebinar
+                            ? {
+                                canPublish: participant.canPublish,
+                                canManage: canPublish,
+                                pending: pendingSpeakingPermissionUserIds.has(
+                                  participant.user.id
+                                )
+                              }
+                            : undefined
+                        "
+                        @change-speaking-permission="
+                          value =>
+                            changeSpeakingPermission(participant.user.id, value)
+                        "
                       />
                     </div>
                   </div>
@@ -278,6 +341,20 @@ const toggleDanmaku = () => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.listenerNote {
+  @include color-ui-secondary;
+  @include size-body2;
+  max-width: 20rem;
+}
+
+.webinarBadge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  @include background-secondary;
+  @include color-ui-primary;
+  @include size-caption;
 }
 
 .stackContainer {
@@ -355,6 +432,7 @@ const toggleDanmaku = () => {
   // カードより手前に出す
   z-index: 1;
   display: flex;
+  align-items: center;
   gap: 4px;
   position: absolute;
   top: 1rem;
