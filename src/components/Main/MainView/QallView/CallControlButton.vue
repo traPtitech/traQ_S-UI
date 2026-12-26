@@ -16,6 +16,10 @@ const props = defineProps({
     type: Boolean,
     required: true
   },
+  isStarting: {
+    type: Boolean,
+    default: false
+  },
   inverted: {
     type: Boolean,
     default: false
@@ -39,6 +43,7 @@ const buttonClass = computed(() => ({
 
 const iconClass = computed(() => ({
   [style.icon]: true,
+  [style.starting]: props.isStarting,
   [style.inverted]: props.inverted
 }))
 
@@ -52,13 +57,19 @@ function handleClick() {
 </script>
 
 <template>
-  <button :class="buttonClass" :style="buttonStyle" @click="handleClick">
+  <button
+    :class="buttonClass"
+    :style="buttonStyle"
+    :aria-busy="isStarting"
+    @click="handleClick"
+  >
     <AIcon v-if="icon" :name="icon" :mdi="mdi" :size="32" :class="iconClass" />
   </button>
 </template>
 
 <style lang="scss" module>
 .callControlButton {
+  flex-shrink: 0;
   width: 64px;
   height: 64px;
   border-radius: 50%;
@@ -88,5 +99,15 @@ function handleClick() {
 
 .inverted {
   filter: invert(1);
+}
+
+.starting {
+  animation: starting 1s ease-in-out infinite alternate;
+}
+
+@keyframes starting {
+  to {
+    opacity: 0.3;
+  }
 }
 </style>

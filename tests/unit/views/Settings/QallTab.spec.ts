@@ -1,0 +1,201 @@
+import { flushPromises, mount } from '@vue/test-utils'
+
+import boolAttr from '/@/bool-attr'
+import AToggle from '/@/components/UI/AToggle.vue'
+import FormButton from '/@/components/UI/FormButton.vue'
+import { useRtcSettings } from '/@/store/app/rtcSettings'
+import QallTab from '/@/views/Settings/QallTab.vue'
+
+const toast = vi.hoisted(() => ({ addErrorToast: vi.fn() }))
+// 許可を求めて断られる
+const ensureDeviceIds = vi.hoisted(() =>
+  vi.fn(async (): Promise<MediaDeviceInfo[] | undefined> => undefined)
+)
+vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
+vi.mock('/@/store/app/rtcSettings', async () => {
+  const { ref } = await import('vue')
+  const settings = {
+    masterVolume: ref(0.5),
+    audioInputDeviceId: ref(''),
+    audioOutputDeviceId: ref(''),
+    noiseSuppression: ref('browser'),
+    noiseGateThreshold: ref(-100),
+    isTtsEnabled: ref(false),
+    voiceName: ref(''),
+    voicePitch: ref(1),
+    voiceRate: ref(1.2),
+    voiceVolume: ref(1),
+    restoring: ref(false),
+    ensureDeviceIds,
+    selectAvailableAudioInput: () => false
+  }
+  return { useRtcSettings: () => settings }
+})
+
+const hiddenMicrophone = {
+  kind: 'audioinput',
+  deviceId: '',
+  label: ''
+} as MediaDeviceInfo
+
+describe('QallTab', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal('speechSynthesis', {
+      getVoices: () => [],
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined
+    })
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: Object.assign(new EventTarget(), {
+        enumerateDevices: vi.fn(async () => [hiddenMicrophone])
+      })
+    })
+  })
+
+  it('stops listening for voices when it is closed', () => {
+    const add = vi.spyOn(speechSynthesis, 'addEventListener')
+    const remove = vi.spyOn(speechSynthesis, 'removeEventListener')
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    expect(add).toHaveBeenCalledOnce()
+    expect(remove).not.toHaveBeenCalled()
+
+    wrapper.unmount()
+    expect(remove.mock.calls).toEqual(add.mock.calls)
+  })
+
+  it('opens on a browser that cannot read messages aloud', async () => {
+    vi.stubGlobal('speechSynthesis', undefined)
+    Reflect.deleteProperty(globalThis, 'speechSynthesis')
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('読み上げに対応していません')
+    expect(wrapper.findComponent(AToggle).exists()).toBe(false)
+  })
+
+  it('tells the user that changes are not saved until the settings are restored', async () => {
+    vi.useFakeTimers()
+    const { restoring } = useRtcSettings()
+    onTestFinished(() => {
+      vi.useRealTimers()
+      restoring.value = false
+    })
+    restoring.value = true
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    expect(wrapper.text()).not.toContain('保存されない')
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.text()).toContain('保存されない')
+
+    restoring.value = false
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('保存されない')
+  })
+
+  it('tells the user when the microphone is still not allowed', async () => {
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    await flushPromises()
+
+    const button = wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
+    button?.vm.$emit('click')
+    await flushPromises()
+
+    expect(button).toBeDefined()
+    expect(toast.addErrorToast).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the microphones listed while the microphone was open', async () => {
+    // 使っている間しか名前を返さないブラウザと同じく、止めたあとの一覧には名前がない
+    ensureDeviceIds.mockResolvedValueOnce([
+      { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }
+    ] as MediaDeviceInfo[])
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    await flushPromises()
+
+    const button = wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
+    button?.vm.$emit('click')
+    await flushPromises()
+
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Microphone')
+  })
+
+  it('shows the chosen microphone as unplugged instead of nothing', async () => {
+    const { audioInputDeviceId } = useRtcSettings()
+    audioInputDeviceId.value = 'headset'
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      { kind: 'audioinput', deviceId: 'built-in', label: 'Built-in' }
+    ] as MediaDeviceInfo[])
+    try {
+      const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+      await flushPromises()
+
+      const select = wrapper
+        .findAll('select')
+        .find(s => s.text().includes('Built-in'))
+      expect(select?.element.value).toBe('headset')
+      expect(select?.element.selectedOptions[0]?.text).toContain(
+        '接続されていません'
+      )
+    } finally {
+      audioInputDeviceId.value = ''
+    }
+  })
+
+  it('shows the default speaker, and the chosen one even while it is unplugged', async () => {
+    const speaker = (deviceId: string, label: string) =>
+      ({ kind: 'audiooutput', deviceId, label }) as MediaDeviceInfo
+    const microphone = {
+      kind: 'audioinput',
+      deviceId: 'mic',
+      label: 'Microphone'
+    } as MediaDeviceInfo
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        setSinkId() {
+          return undefined
+        }
+      }
+    )
+    const { audioOutputDeviceId } = useRtcSettings()
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    const connect = async (...devices: MediaDeviceInfo[]) => {
+      vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+        microphone,
+        ...devices
+      ])
+      navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+      await flushPromises()
+    }
+    const speakers = () =>
+      wrapper
+        .findAll('option')
+        .map(option => option.text())
+        .filter(text => /スピーカー|ヘッドセット/.test(text))
+
+    await connect(
+      speaker('default', '既定 - スピーカー'),
+      speaker('h', 'ヘッドセット')
+    )
+    expect(speakers()).toEqual(['既定のスピーカー', 'ヘッドセット'])
+
+    audioOutputDeviceId.value = 'h'
+    await connect()
+    expect(speakers()).toEqual([
+      '既定のスピーカー',
+      '選択中のスピーカー（接続されていません）'
+    ])
+    audioOutputDeviceId.value = ''
+  })
+})

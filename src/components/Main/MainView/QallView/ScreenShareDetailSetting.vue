@@ -8,16 +8,14 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'add'): void
   (e: 'close'): void
 }>()
 
-const { addScreenShareTrack } = useQall()
+const { addScreenShareTrack, isScreenShareStarting } = useQall()
 
-const handleScreenShare = () => {
-  addScreenShareTrack()
-  emit('add')
+const handleScreenShare = async () => {
   emit('close')
+  await addScreenShareTrack()
 }
 
 const handleClose = () => {
@@ -34,6 +32,7 @@ const handleClose = () => {
           <FormButton
             label="画面共有を追加"
             type="primary"
+            :disabled="isScreenShareStarting"
             @click="handleScreenShare"
           />
         </div>
@@ -46,10 +45,17 @@ const handleClose = () => {
 .popoverContainer {
   position: absolute;
   z-index: 50;
-  bottom: 0;
+  grid-row: 1 / -1;
+  bottom: 24px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  // ボタンの上に出すが、画面からはみ出さない
+  left: clamp(0px, 50% - 124px, 100% - 15rem);
 }
 
 .popoverContent {
+  overflow-y: auto;
   @include background-primary;
   @include color-ui-primary;
   padding: 24px;

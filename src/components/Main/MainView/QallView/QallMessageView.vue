@@ -8,7 +8,6 @@ import MessagesScroller, {
 import ScrollLoadingBar from '/@/components/Main/MainView/ScrollLoadingBar.vue'
 import IconButton from '/@/components/UI/IconButton.vue'
 import { unrefElement } from '/@/lib/dom/unrefElement'
-import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { useChannelsStore } from '/@/store/entities/channels'
 import type { ChannelId, UserId } from '/@/types/entity-ids'
 
@@ -38,31 +37,13 @@ const isArchived = computed(
   () => channelsMap.value.get(props.channelId)?.archived ?? false
 )
 
-const { unreadChannelsMap } = useSubscriptionStore()
-
-const resetIsReachedLatest = () => {
-  if (!unreadChannelsMap.value.get(props.channelId)) return
-}
-
-const showToNewMessageButton = ref(false)
 const toNewMessage = (behavior?: ScrollBehavior) => {
   const element = unrefElement(scrollerRef)
   if (!element) return
-  showToNewMessageButton.value = false
   element.scrollTo({
     top: element.scrollHeight,
     behavior: behavior
   })
-}
-
-const handleScroll = () => {
-  const element = unrefElement(scrollerRef)
-  if (!element || isLoading.value) return
-  const { scrollTop, scrollHeight, clientHeight } = element
-  showToNewMessageButton.value = scrollHeight - 2 * clientHeight > scrollTop
-  if (!isReachedLatest.value) {
-    showToNewMessageButton.value = true
-  }
 }
 </script>
 
@@ -97,8 +78,6 @@ const handleScroll = () => {
               :last-loading-direction="lastLoadingDirection"
               @request-load-former="onLoadFormerMessagesRequest"
               @request-load-latter="onLoadLatterMessagesRequest"
-              @scroll-passive="handleScroll"
-              @reset-is-reached-latest="resetIsReachedLatest"
             >
               <template
                 #default="{ messageId, onChangeHeight, onEntryMessageLoaded }"
@@ -152,6 +131,7 @@ const handleScroll = () => {
 
 .mainViewContainer {
   flex-grow: 1;
+  min-height: 0;
   position: relative;
 }
 
@@ -201,13 +181,6 @@ const handleScroll = () => {
   z-index: $z-index-message-loading;
 }
 
-.unreadSeparator {
-  color: $theme-accent-notification-default;
-}
-
-.dateSeparator {
-  @include color-ui-secondary;
-}
 .element {
   margin: 4px 0;
   contain: content;

@@ -97,5 +97,5 @@ export const checkStorageManagerSupport = () => {
 }
 
 export const checkAudioWorkletSupport = () => {
-  return !!AudioWorkletNode
+  return typeof AudioWorkletNode !== 'undefined'
 }

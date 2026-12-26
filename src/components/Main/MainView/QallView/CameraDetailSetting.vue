@@ -1,73 +1,37 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-
 import ClickOutside from '/@/components/UI/ClickOutside'
 import FormButton from '/@/components/UI/FormButton.vue'
+import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import { useQall } from '/@/composables/qall/useQall'
 
-const props = defineProps<{
+defineProps<{
   open: boolean
-  videoInputs: MediaDeviceInfo[]
 }>()
 
 const emit = defineEmits<{
-  (
-    e: 'save',
-    data: {
-      backgroundType: 'original' | 'blur' | 'file' | 'screen'
-      backgroundImage?: File
-      selectedVideoInput?: MediaDeviceInfo
-    }
-  ): void
-  (e: 'add'): void
   (e: 'close'): void
 }>()
 
-const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
-const backgroundImage = ref<File | undefined>()
-const selectedCamera = ref('')
-const selectedVideoInput = ref<MediaDeviceInfo>()
-
-const { addCameraTrack } = useQall()
-
-watch(selectedCamera, () => {
-  handleSave()
-})
-onMounted(() => {
-  if (props.videoInputs[0] !== undefined && props.videoInputs.length > 0) {
-    selectedCamera.value = props.videoInputs[0].deviceId
-    selectedVideoInput.value = props.videoInputs[0]
-  }
-})
+const {
+  videoInputs,
+  selectedCameraId,
+  backgroundType,
+  backgroundFile,
+  startCamera
+} = useCameraSettings()
+const { isCameraStarting } = useQall()
 
 const handleFileChange = (e: Event) => {
   const target = e.target as HTMLInputElement
   if (target.files?.[0]) {
-    backgroundImage.value = target.files[0]
-    handleSave()
+    backgroundFile.value = target.files[0]
+    emit('close')
   }
 }
 
-const handleSave = () => {
-  const selectedVideoInput = props.videoInputs.find(
-    d => d.deviceId === selectedCamera.value
-  )
-
-  emit('save', {
-    backgroundType: backgroundType.value,
-    backgroundImage: backgroundImage.value,
-    selectedVideoInput
-  })
-}
-
-const handleAddCameraTrack = () => {
-  addCameraTrack(
-    selectedVideoInput.value,
-    backgroundType.value,
-    backgroundImage.value
-  )
-  emit('add')
+const handleAddCameraTrack = async () => {
   emit('close')
+  await startCamera()
 }
 
 const handleClose = () => {
@@ -88,8 +52,9 @@ const handleClose = () => {
               >
               <select
                 id="camera-select"
-                v-model="selectedCamera"
+                v-model="selectedCameraId"
                 :class="$style.input"
+                @change="handleClose"
               >
                 <option value="" disabled>選択してください</option>
                 <option
@@ -162,8 +127,8 @@ const handleClose = () => {
                   @change="handleFileChange"
                 />
               </button>
-              <p v-if="backgroundImage" :class="$style.fileName">
-                選択中: {{ backgroundImage.name }}
+              <p v-if="backgroundFile" :class="$style.fileName">
+                選択中: {{ backgroundFile.name }}
               </p>
             </div>
           </div>
@@ -173,6 +138,7 @@ const handleClose = () => {
           <FormButton
             label="カメラを追加"
             type="primary"
+            :disabled="isCameraStarting"
             @click="handleAddCameraTrack"
           />
         </div>
@@ -185,10 +151,17 @@ const handleClose = () => {
 .popoverContainer {
   position: absolute;
   z-index: 50;
-  bottom: 0;
+  grid-row: 1 / -1;
+  bottom: 24px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  // ボタンの上に出すが、画面からはみ出さない
+  left: clamp(0px, 50% - 44px, 100% - 20rem);
 }
 
 .popoverContent {
+  overflow-y: auto;
   @include background-primary;
   @include color-ui-primary;
   padding: 24px;

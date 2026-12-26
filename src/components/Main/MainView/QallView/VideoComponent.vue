@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useUsersStore } from '/@/store/entities/users'
 
@@ -10,17 +12,11 @@ const { trackInfo } = defineProps<{
 
 const { usersMap } = useUsersStore()
 
-const user = usersMap.value.get(trackInfo.userName)
+const user = computed(() => usersMap.value.get(trackInfo.userId))
 </script>
 
 <template>
   <div :class="$style.UserCard">
-    <!-- <button
-      v-if="!trackInfo.isRemote && trackInfo.trackPublication"
-      @click="removeVideoTrack(trackInfo.trackPublication)"
-    >
-      Remove Video
-    </button> -->
     <VideoTrack :track-info="trackInfo" :class="$style.video" />
     <div :class="$style.NameLabel">
       {{ user?.name }}

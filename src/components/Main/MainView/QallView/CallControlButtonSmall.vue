@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { computed, useCssModule } from 'vue'
-
 import AIcon from '/@/components/UI/AIcon.vue'
 
 const props = defineProps({
@@ -15,19 +13,8 @@ const props = defineProps({
   mdi: {
     type: Boolean,
     default: false
-  },
-  inverted: {
-    type: Boolean,
-    default: false
   }
 })
-
-const style = useCssModule()
-
-const iconClass = computed(() => ({
-  [style.icon]: true,
-  [style.inverted]: props.inverted
-}))
 
 function handleClick() {
   props.onClick?.()
@@ -35,8 +22,14 @@ function handleClick() {
 </script>
 
 <template>
-  <button :class="style.callControlBtnSmall" @click="handleClick">
-    <AIcon v-if="icon" :name="icon" :mdi="mdi" :size="32" :class="iconClass" />
+  <button :class="$style.callControlBtnSmall" @click="handleClick">
+    <AIcon
+      v-if="icon"
+      :name="icon"
+      :mdi="mdi"
+      :size="32"
+      :class="$style.icon"
+    />
   </button>
 </template>
 
@@ -65,9 +58,5 @@ function handleClick() {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.inverted {
-  filter: invert(1);
 }
 </style>

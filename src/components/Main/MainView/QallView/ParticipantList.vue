@@ -1,66 +1,56 @@
 <script setup lang="ts">
 import type { User } from '@traptitech/traq'
 
-import { computed, ref, useCssModule, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
-import { useUserVolume } from '/@/store/app/userVolume'
+import { useQallVolume } from '/@/composables/qall/useQallVolume'
 
-const { participant, trackInfo } = defineProps<{
+const { participant, trackInfo, deviceLabel } = defineProps<{
   participant: User
   trackInfo: TrackInfo
+  deviceLabel?: string
 }>()
 
-const { getStore, setStore } = useUserVolume()
+const { getVolume, setVolume } = useQallVolume()
 
-const parseToFloat = (value: number | string): number => {
-  if (typeof value === 'number') return value
-  return parseFloat(value)
-}
+// 自分の音は鳴らさないので、音量は変えられない
+const isLocal = computed(() => !trackInfo.isRemote)
 
-const isMuted = ref(false)
-
-const style = useCssModule()
 const minValue = 0
 const maxValue = 2
-const volume = ref<number | string>(getStore(trackInfo.userName) ?? 1)
+const volume = ref<number | string>(getVolume(trackInfo))
 
 const sliderStyle = computed(() => {
-  const val = parseToFloat(volume.value)
+  const val = Number(volume.value)
   const percent = ((val - minValue) / (maxValue - minValue)) * 100
-  const startColor = isMuted.value ? '#6b7d8a' : '#005BAC'
   // TODO ここもSCSS変数でかける？
   return {
     background: `
       linear-gradient(to right,
-        ${startColor} 0%,
-        ${startColor} ${percent}%,
+        #005BAC 0%,
+        #005BAC ${percent}%,
         #ced6db ${percent}%,
         #ced6db 100%)
     `
   }
 })
 watch(
-  () => getStore(trackInfo.userName),
+  () => getVolume(trackInfo),
   v => {
-    if (v) {
+    if (Number(volume.value) !== v) {
       volume.value = v
     }
-  },
-  { deep: true }
+  }
 )
-watch(
-  () => volume.value,
-  v => {
-    setStore(trackInfo.userName, parseToFloat(v))
-  },
-  { deep: true, immediate: true }
-)
-const volumeSliderClass = computed(() => ({
-  [style.volumeSlider]: true,
-  [style.muted]: isMuted.value
-}))
+const onInput = (e: Event) => {
+  if (!(e.target instanceof HTMLInputElement)) return
+  volume.value = e.target.value
+  setVolume(trackInfo, Number(volume.value), {
+    perDevice: deviceLabel !== undefined
+  })
+}
 </script>
 
 <template>
@@ -68,24 +58,23 @@ const volumeSliderClass = computed(() => ({
     <div :class="$style.leftSide">
       <UserIcon :size="40" :user-id="participant.id" />
       <bdi :class="$style.userName">{{ participant.displayName }}</bdi>
+      <span v-if="isLocal || deviceLabel" :class="$style.deviceLabel">
+        {{ isLocal ? 'この端末' : deviceLabel }}
+      </span>
       <!-- TODO: Qall: ミュートを実装する -->
-      <!-- <button :class="$style.micIconButton">
-        <a-icon v-if="isMuted" name="microphone-off" mdi />
-      </button> -->
     </div>
     <div :class="$style.rightSide">
-      <!-- <button :class="$style.iconButton" @click="toggleMute(trackInfo)">
-        <a-icon v-if="isMuted" name="volume-off" :size="24" mdi />
-        <a-icon v-else name="volume-high" mdi :size="24" />
-      </button> -->
       <input
-        v-model="volume"
+        v-if="!isLocal"
+        :value="volume"
         type="range"
         :min="minValue"
         :max="maxValue"
         step="0.01"
         :style="sliderStyle"
-        :class="volumeSliderClass"
+        :class="$style.volumeSlider"
+        :title="deviceLabel ? 'この端末の音量 (通話中のみ)' : undefined"
+        @input="onInput"
       />
     </div>
   </div>
@@ -114,10 +103,10 @@ const volumeSliderClass = computed(() => ({
   margin-left: 12px;
 }
 
-.micIconButton {
-  margin-left: 4px;
-  color: black;
-  cursor: pointer;
+.deviceLabel {
+  margin-left: 8px;
+  @include color-ui-secondary;
+  @include size-caption;
 }
 
 .rightSide {
@@ -125,14 +114,6 @@ const volumeSliderClass = computed(() => ({
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.iconButton {
-  width: 40px;
-  height: 40px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
 }
 
 .volumeSlider {
@@ -192,20 +173,5 @@ const volumeSliderClass = computed(() => ({
     border-radius: 8px;
     cursor: pointer;
   }
-}
-
-.muted::-webkit-slider-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-.muted::-moz-range-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-.muted::-ms-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-
-.accountMinusButton {
-  cursor: pointer;
-  color: $theme-accent-error-default;
 }
 </style>

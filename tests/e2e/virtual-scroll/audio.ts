@@ -13,16 +13,24 @@ export const useLiveKitSDK = () => ({
   leaveRoom: unexpectedAudio,
   addScreenShareTrack: unexpectedAudio,
   addCameraTrack: unexpectedAudio,
-  removeVideoTrack: unexpectedAudio,
-  setLocalTrackMute: unexpectedAudio,
+  stopCamera: unexpectedAudio,
+  stopScreenShare: unexpectedAudio,
+  audioOutput: ref(undefined),
   publishData: unexpectedAudio,
   toggleMicTrack: unexpectedAudio,
   tracksMap: ref(new Map<string, unknown>()),
   screenShareTrackSidMap: ref(new Map<string, string>()),
-  screenShareTracks: ref<unknown[]>([]),
   speakerIdentities: ref(new Set<string>()),
   isMicOn: ref(true),
+  isCameraOn: ref(false),
+  isScreenSharing: ref(false),
+  isCameraStarting: ref(false),
+  isScreenShareStarting: ref(false),
+  participantIdentities: ref<string[]>([]),
   qallMitt: mitt()
 })
 
-export const useTts = () => ({ addQueue: unexpectedAudio })
+export const useTts = () => ({
+  addQueue: unexpectedAudio,
+  stop: unexpectedAudio
+})

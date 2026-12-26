@@ -7,12 +7,11 @@ import useIndexedDbValue, {
   key
 } from '/@/composables/storage/useIndexedDbValue'
 import { isObjectAndHasKey } from '/@/lib/basic/object'
-import type { NoiseSuppressionType } from '/@/lib/webrtc/LocalStreamManager'
+import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { getVuexData } from '/@/store/utils/migrateFromVuex'
 
 type State = {
-  isEnabled: boolean
   masterVolume: number
   audioInputDeviceId: string
   audioOutputDeviceId: string
@@ -23,28 +22,25 @@ type State = {
   voicePitch: number
   voiceRate: number
   voiceVolume: number
-  isMute: boolean
 }
 
 const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
   const initialValue: State = {
-    isEnabled: true,
     masterVolume: 0.5,
     audioInputDeviceId: '',
     audioOutputDeviceId: '',
-    noiseSuppression: 'none',
+    noiseSuppression: 'browser',
     noiseGateThreshold: -100,
     isTtsEnabled: false,
     voiceName: '',
     voicePitch: 1,
     voiceRate: 1.2,
-    voiceVolume: 1,
-    isMute: false
+    voiceVolume: 1
   }
 
-  const [state] = useIndexedDbValue(
+  const [state, restoring, restoringPromise] = useIndexedDbValue(
     'store/app/rtcSettings',
-    3,
+    5,
     {
       // migrate from vuex
       1: async getStore => {
@@ -71,10 +67,41 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         const setReq = store.put(state, key)
         await promisifyRequest(setReq)
       },
-
-      3: async getStore => {
+      // 3は、いまは使わないisMuteを足すだけだった
+      4: async getStore => {
         const store = getStore()
-        const setReq = store.put({ isMute: false }, key)
+        const getReq = store.get(key)
+        const state = await promisifyRequest<
+          { noiseSuppression?: string } | undefined
+        >(getReq)
+        if (!state || state.noiseSuppression !== 'none') return
+        const setReq = store.put({ ...state, noiseSuppression: 'browser' }, key)
+        await promisifyRequest(setReq)
+      },
+      5: async getStore => {
+        const store = getStore()
+        const getReq = store.get(key)
+        const state = await promisifyRequest<
+          | {
+              masterVolume?: unknown
+              isEnabled?: unknown
+              isMute?: unknown
+              noiseSuppression?: unknown
+            }
+          | undefined
+        >(getReq)
+        // isEnabledを消すのと同じ書き込みで半分にするので、別のタブや中断で二度走っても半分にしない
+        if (!state || !('isEnabled' in state)) return
+        delete state.isEnabled
+        delete state.isMute
+        if (typeof state.masterVolume === 'number') {
+          state.masterVolume = state.masterVolume / 2
+        }
+        // 版4の後に、古いタブが古い形のまま書き戻していることがある
+        if (state.noiseSuppression === 'none') {
+          state.noiseSuppression = 'browser'
+        }
+        const setReq = store.put(state, key)
         await promisifyRequest(setReq)
       }
     },
@@ -82,49 +109,48 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
   )
 
   /**
-   * 問題ないdeviceIdがセットされていることを確認する
-   * セットされていなかったらセットする
-   *
-   * @returns 問題ないものがセットされているかどうか
+   * マイクをまだ選んでいなければ、使えるものを選ぶ。
+   * 選んだマイクが外れていても、つなぎ直したときに使えるよう選び直さない
    */
-  const ensureDeviceIds = async () => {
-    if (!state.isEnabled) return false
-
-    // 許可を求める
-    try {
-      await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch {
-      return false
-    }
-
-    let devices: MediaDeviceInfo[]
-    try {
-      devices = await navigator.mediaDevices.enumerateDevices()
-    } catch {
-      return false
-    }
-    if (devices.length === 0 || devices[0]?.label === '') {
-      return false
-    }
-
-    const audioInputDevices = devices.filter(
-      device => device.kind === 'audioinput'
+  const selectAvailableAudioInput = (devices: MediaDeviceInfo[]) => {
+    if (state.audioInputDeviceId !== '') return
+    const available = devices.find(
+      device => device.kind === 'audioinput' && device.label !== ''
     )
-
-    const isAlreadySet = audioInputDevices.some(
-      d => d.deviceId === state.audioInputDeviceId
-    )
-    if (isAlreadySet) return true
-
-    // デフォルトをセットする
-    if (audioInputDevices[0]) {
-      state.audioInputDeviceId = audioInputDevices[0].deviceId
-      return true
-    }
-    return false
+    if (available) state.audioInputDeviceId = available.deviceId
   }
 
-  return { ...toRefs(state), ensureDeviceIds }
+  /**
+   * マイクを開いて機器の一覧を取り、まだ選んでいなければ使えるマイクを選ぶ
+   *
+   * @returns マイクを開いている間に取った一覧。取れなければundefined
+   */
+  const ensureDeviceIds = async () => {
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      return undefined
+    }
+    // 使っている間しか名前を返さないブラウザがあるので、止める前に一覧を取る
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      selectAvailableAudioInput(devices)
+      return devices
+    } catch {
+      return undefined
+    } finally {
+      stream.getTracks().forEach(track => track.stop())
+    }
+  }
+
+  return {
+    ...toRefs(state),
+    ensureDeviceIds,
+    selectAvailableAudioInput,
+    restoring,
+    restoringPromise
+  }
 })
 
 export const useRtcSettings = convertToRefsStore(useRtcSettingsPinia)

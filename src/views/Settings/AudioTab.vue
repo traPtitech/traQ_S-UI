@@ -7,7 +7,7 @@
         <input
           ref="fileInput"
           type="file"
-          accept="audio/*"
+          accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg"
           style="display: none"
           @change="handleFileSelect"
         />
@@ -17,6 +17,7 @@
           type="secondary"
           icon="plus"
           mdi
+          :disabled="isUploading"
           @click="openFileDialog"
         />
       </div>
@@ -35,7 +36,7 @@
         <AStamp v-if="stampId" :stamp-id="stampId" :size="32" />
         <div ref="stampPickerButton">
           <FormButton
-            label="アイコンスタンプを選択"
+            label="アイコンスタンプを選択 (任意)"
             type="secondary"
             icon="plus"
             mdi
@@ -45,7 +46,7 @@
         <FormButton
           label="アップロード"
           type="primary"
-          :disabled="!audioName"
+          :disabled="!audioName || isUploading"
           @click="handleUpload"
         />
       </div>
@@ -74,7 +75,9 @@
 // Qall関連のcomposableを利用
 import type { SoundboardItem } from '@traptitech/traq'
 
-import { onMounted, ref, useTemplateRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+
+import { isAxiosError } from 'axios'
 
 import AStamp from '/@/components/UI/AStamp.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
@@ -83,15 +86,23 @@ import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 // UI imports
 import { useToastStore } from '/@/store/ui/toast'
 
+/** サーバーが受け付ける名前の長さ */
+const soundNameMaxLength = 32
+
 // UI・状態
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const audioName = ref('')
+const isUploading = ref(false)
 
 // StampPicker関連
 const stampId = ref('')
 const stampPickerButton = useTemplateRef<HTMLButtonElement>('stampPickerButton')
-const { toggleStampPicker } = useStampPickerInvoker(
+const {
+  isThisOpen: isStampPickerOpen,
+  toggleStampPicker,
+  closeStampPicker
+} = useStampPickerInvoker(
   async stampData => {
     stampId.value = stampData.id
   },
@@ -99,6 +110,10 @@ const { toggleStampPicker } = useStampPickerInvoker(
   false,
   'bottom-left'
 )
+onBeforeUnmount(() => {
+  if (isStampPickerOpen.value) closeStampPicker()
+})
+
 const soundboardList = ref<SoundboardItem[]>([])
 
 // エラーメッセージなどUI表示
@@ -120,37 +135,50 @@ const handleFileSelect = (event: Event) => {
   if (!file) return
 
   selectedFile.value = file
-  audioName.value = file.name.replace(/\.[^/.]+$/, '')
+  audioName.value = Array.from(file.name.replace(/\.[^/.]+$/, ''))
+    .slice(0, soundNameMaxLength)
+    .join('')
 }
 
 /**
  * アップロードボタン押下時
  */
 const handleUpload = async () => {
+  if (isUploading.value) return
   if (!selectedFile.value) {
     addErrorToast('音声ファイルが指定されていません')
     return
   }
-  if (!audioName.value) {
+  const name = audioName.value.trim()
+  if (!name) {
     addErrorToast('音声名が指定されていません')
     return
   }
-  if (!stampId.value) {
-    addErrorToast('スタンプIDが指定されていません')
+  // サーバーと同じく、絵文字なども1文字と数える
+  if (Array.from(name).length > soundNameMaxLength) {
+    addErrorToast(`音声名は${soundNameMaxLength}文字以内にしてください`)
     return
   }
-
+  isUploading.value = true
   try {
     await apis.postSoundboard(
       selectedFile.value,
-      audioName.value,
-      stampId.value
-    ) // 必須フィールドを送信
+      name,
+      stampId.value || undefined
+    )
     addSuccessToast('アップロードが完了しました')
     await loadSoundboardList() // サウンド一覧を再取得
     resetUploadForm() // フォームリセット
   } catch (e) {
-    addErrorToast(`アップロードに失敗しました: ${String(e)}`)
+    // eslint-disable-next-line no-console
+    console.error('[Soundboard] failed to upload', e)
+    addErrorToast(
+      isAxiosError(e) && e.response?.status === 400
+        ? 'アップロードできない音声です (30秒以内の mp3 / wav / ogg に対応しています)'
+        : 'アップロードに失敗しました'
+    )
+  } finally {
+    isUploading.value = false
   }
 }
 
@@ -171,7 +199,9 @@ const loadSoundboardList = async () => {
     const list = (await apis.getSoundboardList()).data
     soundboardList.value = list
   } catch (e) {
-    addErrorToast(`サウンド一覧の取得に失敗しました: ${String(e)}`)
+    // eslint-disable-next-line no-console
+    console.error('[Soundboard] failed to load the list', e)
+    addErrorToast('サウンド一覧の取得に失敗しました')
   }
 }
 

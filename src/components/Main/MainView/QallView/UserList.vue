@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, useTemplateRef, watchEffect } from 'vue'
+import { onUnmounted, useTemplateRef, watchEffect } from 'vue'
 
 import VideoComponent from '/@/components/Main/MainView/QallView/VideoComponent.vue'
 import { useQall } from '/@/composables/qall/useQall'
@@ -8,15 +8,13 @@ import ScreenShareComponent from './ScreenShareComponent.vue'
 import UserCard from './UserCard.vue'
 import UserSurplusCard from './UserSurplusCard.vue'
 
-const { tracksMap, screenShareTrackSidMap, screenShareTracks, selectedTrack } =
-  useQall()
-
-const videoInputs = ref<MediaDeviceInfo[]>([])
-onMounted(async () => {
-  const devices = await navigator.mediaDevices.enumerateDevices()
-  videoInputs.value = devices.filter(d => d.kind === 'videoinput')
-})
-const selectedSid = ref<string>()
+const {
+  tracksMap,
+  cardTracksMap,
+  screenShareTrackSidMap,
+  selectedSid,
+  selectedTrack
+} = useQall()
 
 const largeCard = useTemplateRef<HTMLDivElement>('largeCard')
 const largeCardParent = useTemplateRef<HTMLDivElement>('largeCardParent')
@@ -57,8 +55,7 @@ watchEffect(() => {
 })
 
 onUnmounted(() => {
-  if (!largeCardParent.value) return
-  resizeObserver.unobserve(largeCardParent.value)
+  resizeObserver.disconnect()
 })
 </script>
 
@@ -70,7 +67,11 @@ onUnmounted(() => {
   >
     <div :class="$style.flexContainer">
       <div ref="largeCardParent" :class="$style.largeCardParent">
-        <div ref="largeCard" :class="$style.largeCard">
+        <div
+          ref="largeCard"
+          :class="$style.largeCard"
+          @click="selectedSid = undefined"
+        >
           <VideoComponent
             v-if="
               selectedTrack.trackPublication?.kind === 'video' &&
@@ -87,12 +88,7 @@ onUnmounted(() => {
             not-mute
           />
           <UserCard
-            v-else-if="
-              selectedTrack.trackPublication?.kind === 'audio' &&
-              !screenShareTrackSidMap
-                .values()
-                ?.some?.(valueSid => valueSid === selectedSid)
-            "
+            v-else-if="selectedTrack.trackPublication?.kind === 'audio'"
             :track-info="selectedTrack"
           />
         </div>
@@ -100,14 +96,10 @@ onUnmounted(() => {
 
       <div :class="$style.subViewContainer">
         <template
-          v-for="([sid, track], index) in tracksMap.entries()"
+          v-for="([sid, track], index) in cardTracksMap.entries()"
           :key="sid"
         >
-          <div
-            v-if="index < 5"
-            :class="$style.card"
-            @click="[selectedTrack, selectedSid] = [track, sid]"
-          >
+          <div v-if="index < 5" :class="$style.card" @click="selectedSid = sid">
             <VideoComponent
               v-if="
                 track.trackPublication?.kind === 'video' &&
@@ -123,20 +115,17 @@ onUnmounted(() => {
               "
             />
             <UserCard
-              v-else-if="
-                track.trackPublication?.kind === 'audio' &&
-                !screenShareTracks.some?.(([_, valueSid]) => valueSid === sid)
-              "
+              v-else-if="track.trackPublication?.kind === 'audio'"
               :track-info="track"
             />
           </div>
         </template>
-        <div v-if="tracksMap.size > 5" :class="$style.card">
+        <div v-if="cardTracksMap.size > 5" :class="$style.card">
           <UserSurplusCard
-            :number="tracksMap.size - 5"
+            :number="cardTracksMap.size - 5"
             @switch="
               () => {
-                selectedTrack = undefined
+                selectedSid = undefined
               }
             "
           />
@@ -146,21 +135,21 @@ onUnmounted(() => {
   </div>
 
   <div v-else :class="$style.gridContainer">
-    <template v-for="[sid, track] in tracksMap.entries()" :key="sid">
+    <template v-for="[sid, track] in cardTracksMap.entries()" :key="sid">
       <div
         v-if="
           track.trackPublication?.kind === 'video' &&
           !screenShareTrackSidMap.has(sid)
         "
         :class="$style.smallCard"
-        @click="[selectedTrack, selectedSid] = [track, sid]"
+        @click="selectedSid = sid"
       >
         <VideoComponent :track-info="track" />
       </div>
       <div
         v-else-if="track.trackPublication?.kind === 'video'"
         :class="$style.smallCard"
-        @click="[selectedTrack, selectedSid] = [track, sid]"
+        @click="selectedSid = sid"
       >
         <ScreenShareComponent
           :track-info="track"
@@ -170,12 +159,9 @@ onUnmounted(() => {
         />
       </div>
       <div
-        v-else-if="
-          track.trackPublication?.kind === 'audio' &&
-          !screenShareTracks.some?.(([_, valueSid]) => valueSid === sid)
-        "
+        v-else-if="track.trackPublication?.kind === 'audio'"
         :class="$style.smallCard"
-        @click="[selectedTrack, selectedSid] = [track, sid]"
+        @click="selectedSid = sid"
       >
         <UserCard :track-info="track" />
       </div>
@@ -184,6 +170,7 @@ onUnmounted(() => {
 </template>
 <style lang="scss" module>
 .parentContainer {
+  min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -194,6 +181,7 @@ onUnmounted(() => {
 }
 
 .flexContainer {
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -203,6 +191,7 @@ onUnmounted(() => {
 
 .largeCardParent {
   flex-grow: 1;
+  min-height: 0;
   max-width: 100%;
   max-height: 100%;
   width: 100%;
@@ -215,13 +204,16 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   margin: 0 auto;
+  cursor: pointer;
 }
 
 .subViewContainer {
-  flex-grow: 0;
+  flex-shrink: 0;
   height: 108px;
   display: flex;
-  justify-content: center;
+  // 並びきらないときは、端のカードまでスクロールできるようにする
+  justify-content: safe center;
+  overflow-x: auto;
   align-items: center;
   gap: 4px;
   width: 100%;
@@ -229,20 +221,26 @@ onUnmounted(() => {
 
 .gridContainer {
   display: grid;
-  grid-template-columns: repeat(5, 192px);
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   grid-auto-rows: 108px;
   gap: 8px;
   overflow-y: auto;
-  max-height: calc(100vh - 200px);
+  min-height: 0;
+  width: 100%;
+  // 192pxのカードを5枚まで
+  max-width: 992px;
   margin: 0 auto;
 }
 
 .smallCard {
   height: 108px;
-  width: 192px;
+  max-width: 192px;
+  cursor: pointer;
 }
 
 .card {
+  flex-shrink: 0;
+  cursor: pointer;
   height: 108px;
   width: 192px;
 }

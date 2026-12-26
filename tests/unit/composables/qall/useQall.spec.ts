@@ -1,0 +1,257 @@
+import { ref } from 'vue'
+
+import mitt from 'mitt'
+
+import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+
+const sdk = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
+vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
+  useLiveKitSDK: () => sdk.value
+}))
+vi.mock('/@/composables/qall/useQallVolume', () => ({
+  clearParticipantVolumes: vi.fn()
+}))
+const settings = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
+vi.mock('/@/store/app/rtcSettings', () => ({ useRtcSettings: () => settings }))
+const volumes = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
+vi.mock('/@/store/app/userVolume', () => ({ useUserVolume: () => volumes }))
+const tts = vi.hoisted(() => ({ addQueue: vi.fn(), stop: vi.fn() }))
+vi.mock('/@/store/app/tts', () => ({ useTts: () => tts }))
+const myId = vi.hoisted(() => ({ value: undefined as string | undefined }))
+vi.mock('/@/store/domain/me', () => ({ useMeStore: () => ({ myId }) }))
+const rooms = vi.hoisted(() => ({ value: [] as unknown[] }))
+vi.mock('/@/store/domain/rooms', () => ({ useRoomsStore: () => ({ rooms }) }))
+vi.mock('/@/store/entities/messages', () => ({
+  messageMitt: { on: vi.fn() }
+}))
+vi.mock('/@/store/entities/users', () => ({ useUsersStore: () => ({}) }))
+const { addErrorToast, addInfoToast, addToast } = vi.hoisted(() => ({
+  addErrorToast: vi.fn(),
+  addInfoToast: vi.fn(),
+  addToast: vi.fn()
+}))
+vi.mock('/@/store/ui/toast', () => ({
+  useToastStore: () => ({ addErrorToast, addInfoToast, addToast })
+}))
+
+describe('useQall', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    myId.value = 'me'
+    settings.restoringPromise = Promise.resolve()
+    volumes.restoringPromise = Promise.resolve()
+  })
+
+  it('follows the enlarged track instead of holding an old one', async () => {
+    const tracksMap = ref(new Map<string, TrackInfo>())
+    sdk.value = { tracksMap, qallMitt: mitt() }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { selectedSid, selectedTrack } = useQall()
+    const before = { identity: 'before' } as TrackInfo
+    const after = { identity: 'after' } as TrackInfo
+
+    tracksMap.value.set('TR_v', before)
+    selectedSid.value = 'TR_v'
+    expect(selectedTrack.value).toEqual(before)
+
+    // 再接続で受け取り直すと、同じSIDで別のトラックになる
+    tracksMap.value.delete('TR_v')
+    expect(selectedTrack.value).toBeUndefined()
+    tracksMap.value.set('TR_v', after)
+    expect(selectedTrack.value).toEqual(after)
+  })
+
+  it('counts a person once even when they join from two devices', async () => {
+    sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt() }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const participants = ['alice', 'bob', 'alice'].map(id => ({ user: { id } }))
+    rooms.value = [{ channel: { id: 'channel' }, participants }]
+
+    const { getParticipantUserIds } = useQall()
+
+    expect(getParticipantUserIds('channel')).toEqual(['alice', 'bob'])
+    expect(getParticipantUserIds('other')).toEqual([])
+  })
+
+  it('shows cards for people, not for effects or the sound of a share', async () => {
+    const info = (identity: string, kind: string, source = '') =>
+      ({ identity, trackPublication: { kind, source } }) as unknown as TrackInfo
+    const tracksMap = ref(
+      new Map([
+        ['TR_effect', info('soundboard-1', 'audio')],
+        ['TR_mic', info('alice', 'audio', 'microphone')],
+        ['TR_share', info('alice', 'video', 'screen_share')],
+        ['TR_shareAudio', info('alice', 'audio', 'screen_share_audio')],
+        ['TR_oldShareAudio', info('alice', 'audio', 'unknown')]
+      ])
+    )
+    sdk.value = {
+      tracksMap,
+      screenShareTrackSidMap: ref(new Map([['TR_share', 'TR_oldShareAudio']])),
+      qallMitt: mitt()
+    }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { cardTracksMap, isScreenShareAudio } = useQall()
+
+    expect([...cardTracksMap.value.keys()]).toEqual(['TR_mic', 'TR_share'])
+    expect(
+      [...tracksMap.value]
+        .filter(([sid, track]) => isScreenShareAudio(sid, track as TrackInfo))
+        .map(([sid]) => sid)
+    ).toEqual(['TR_shareAudio', 'TR_oldShareAudio'])
+  })
+
+  it('can join again while the last call is still ending', async () => {
+    const joinRoom = vi.fn(async () => true)
+    const leaveRoom = vi.fn(() => new Promise(() => undefined))
+    sdk.value = {
+      tracksMap: ref(new Map()),
+      qallMitt: mitt(),
+      joinRoom,
+      leaveRoom
+    }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { joinQall, callingChannel } = useQall()
+    await joinQall('a')
+    void joinQall('a')
+    expect(leaveRoom).toHaveBeenCalledTimes(1)
+    expect(callingChannel.value).toBe('')
+
+    await joinQall('b')
+    expect(joinRoom).toHaveBeenLastCalledWith('b', false)
+    expect(callingChannel.value).toBe('b')
+  })
+
+  it.each([
+    ['leaving', false],
+    ['being disconnected', true]
+  ])('stops reading the messages when %s', async (_, isDisconnected) => {
+    const qallMitt = mitt<{ disconnected: void }>()
+    sdk.value = {
+      tracksMap: ref(new Map()),
+      qallMitt,
+      joinRoom: async () => true,
+      leaveRoom: () => new Promise(() => undefined)
+    }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { joinQall, leaveQall, callingChannel } = useQall()
+    await joinQall('a')
+    expect(tts.stop).not.toHaveBeenCalled()
+
+    if (isDisconnected) qallMitt.emit('disconnected')
+    else void leaveQall()
+    expect(callingChannel.value).toBe('')
+    expect(tts.stop).toHaveBeenCalledOnce()
+  })
+
+  it('can join after a try made before the user was loaded', async () => {
+    const joinRoom = vi.fn(async () => true)
+    sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { joinQall } = useQall()
+    myId.value = undefined
+    await joinQall('a')
+    expect(addErrorToast).toHaveBeenCalledExactlyOnceWith('接続に失敗しました')
+
+    myId.value = 'me'
+    await joinQall('a')
+    expect(joinRoom).toHaveBeenCalledTimes(1)
+  })
+
+  describe('while the settings are not restored', () => {
+    const setUp = async () => {
+      const joinRoom = vi.fn(async () => true)
+      sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
+      const { useQall } = await import('/@/composables/qall/useQall')
+      return { joinRoom, ...useQall() }
+    }
+
+    it.each([
+      ['settings', settings],
+      ['volumes of the participants', volumes]
+    ])('joins only after the %s are restored', async (_, store) => {
+      let restore: () => void = () => undefined
+      store.restoringPromise = new Promise(resolve => {
+        restore = resolve
+      })
+      const { joinQall, joinRoom, callingChannel } = await setUp()
+      const joining = joinQall('a')
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(joinRoom).not.toHaveBeenCalled()
+
+      restore()
+      await joining
+      expect(callingChannel.value).toBe('a')
+      expect(addToast).not.toHaveBeenCalled()
+    })
+
+    it('tells the user when another tab keeps them from being restored', async () => {
+      vi.useFakeTimers()
+      onTestFinished(() => void vi.useRealTimers())
+      settings.restoringPromise = new Promise(() => undefined)
+      const { joinQall, joinRoom, callingChannel } = await setUp()
+      const joining = joinQall('a')
+      await vi.runAllTimersAsync()
+      await joining
+
+      expect(joinRoom).not.toHaveBeenCalled()
+      expect(callingChannel.value).toBe('')
+      expect(addToast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ type: 'error' })
+      )
+
+      settings.restoringPromise = Promise.resolve()
+      await joinQall('a')
+      expect(callingChannel.value).toBe('a')
+    })
+
+    it.each([
+      ['settings', settings, volumes],
+      ['volumes of the participants', volumes, settings]
+    ])(
+      'waits for the rest when the %s cannot be read',
+      async (_, broken, pending) => {
+        vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+        broken.restoringPromise = Promise.reject(new Error('broken'))
+        let restore: () => void = () => undefined
+        pending.restoringPromise = new Promise(resolve => {
+          restore = resolve
+        })
+        const { joinQall, joinRoom, callingChannel } = await setUp()
+        const joining = joinQall('a')
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(joinRoom).not.toHaveBeenCalled()
+
+        restore()
+        await joining
+        expect(callingChannel.value).toBe('a')
+        expect(addInfoToast).toHaveBeenCalledOnce()
+      }
+    )
+
+    it('does not join when one cannot be read and the other never ends', async () => {
+      vi.useFakeTimers()
+      onTestFinished(() => void vi.useRealTimers())
+      settings.restoringPromise = Promise.reject(new Error('broken'))
+      volumes.restoringPromise = new Promise(() => undefined)
+      const { joinQall, joinRoom } = await setUp()
+      const joining = joinQall('a')
+      await vi.runAllTimersAsync()
+      await joining
+
+      expect(joinRoom).not.toHaveBeenCalled()
+      expect(addToast).toHaveBeenCalledOnce()
+    })
+
+    it('joins with the initial settings when they cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+      settings.restoringPromise = Promise.reject(new Error('broken'))
+      const { joinQall, callingChannel } = await setUp()
+      await joinQall('a')
+
+      expect(callingChannel.value).toBe('a')
+      expect(addInfoToast).toHaveBeenCalledOnce()
+    })
+  })
+})
