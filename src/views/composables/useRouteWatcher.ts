@@ -101,6 +101,12 @@ const useRouteWatcher = () => {
       entryMessageId: messageQuery.value
     })
 
+    if (channelsMap.value.has(id)) {
+      router.replace({
+        path: channelIdToLink(id) as string
+      })
+    }
+
     state.view = 'main'
   }
 
