@@ -2,8 +2,9 @@ import { useRouter } from 'vue-router'
 
 import { useOpenLink } from '/@/composables/useOpenLink'
 import { embeddingOrigin } from '/@/lib/apis'
+import { getFirstParam } from '/@/lib/basic/url'
 import { toggleSpoiler } from '/@/lib/markdown/spoiler'
-import { RouteName } from '/@/router'
+import { RouteName, openFileModal } from '/@/router'
 
 type HTMLElementTargetMouseEvent = MouseEvent & { target: HTMLElement }
 
@@ -60,6 +61,18 @@ const useMarkdownInternalHandler = (beforeNavigate?: () => Promise<void>) => {
         return
       }
     }
+    // `/files/:id` は現在の画面の上でファイルモーダルとして開く
+    const fileId =
+      resolved.name === RouteName.File
+        ? getFirstParam(resolved.params['id'])
+        : undefined
+    const currentRoute = router.currentRoute.value
+
+    if (fileId) {
+      openFileModal(router, currentRoute, fileId)
+      return
+    }
+
     router.push(linkPath)
   }
 

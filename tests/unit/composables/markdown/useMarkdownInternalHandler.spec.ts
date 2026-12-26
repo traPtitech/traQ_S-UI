@@ -2,21 +2,45 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import useMarkdownInternalHandler from '../../../../src/composables/markdown/useMarkdownInternalHandler'
 
-const { push } = vi.hoisted(() => ({ push: vi.fn() }))
+const { push, resolve, openFileModal, currentRoute, router } = vi.hoisted(
+  () => {
+    const push = vi.fn()
+    const resolve = vi.fn()
+    const currentRoute = {
+      value: {
+        name: 'channel',
+        path: '/channels/test',
+        query: { message: 'message-id' },
+        hash: '#hash'
+      }
+    }
+    return {
+      push,
+      resolve,
+      openFileModal: vi.fn(),
+      currentRoute,
+      router: { push, resolve, currentRoute }
+    }
+  }
+)
 vi.mock('vue-router', () => ({
-  useRouter: () => ({
-    push,
-    resolve: () => ({ matched: [{ name: 'channel' }] })
-  })
+  useRouter: () => router
 }))
-vi.mock('/@/router', () => ({ RouteName: { NotFound: 'not-found' } }))
+vi.mock('/@/router', () => ({
+  RouteName: { NotFound: 'not-found', File: 'File', Index: 'index' },
+  // 開き方の分岐は modalFileQuery.spec.ts でテスト済み
+  openFileModal
+}))
 vi.mock('/@/lib/apis', () => ({ embeddingOrigin: 'https://example.com' }))
 
-const clickLink = (onClick: (event: MouseEvent) => void) => {
+const clickLink = (
+  onClick: (event: MouseEvent) => void,
+  href = 'https://example.com/channels/test'
+) => {
   const body = document.createElement('div')
   body.className = 'markdown-body'
   const anchor = document.createElement('a')
-  anchor.href = 'https://example.com/channels/test'
+  anchor.href = href
   anchor.target = '_blank'
   body.append(anchor)
   body.addEventListener('click', onClick)
@@ -30,8 +54,64 @@ const clickLink = (onClick: (event: MouseEvent) => void) => {
 
 describe('useMarkdownInternalHandler', () => {
   beforeEach(() => {
+    currentRoute.value = {
+      name: 'channel',
+      path: '/channels/test',
+      query: { message: 'message-id' },
+      hash: '#hash'
+    }
     push.mockClear()
+    openFileModal.mockReset()
+    resolve.mockReset()
+    resolve.mockReturnValue({ matched: [{ name: 'channel' }] })
   })
+
+  it('opens /files/:id links as a file modal on the current screen', () => {
+    resolve.mockReturnValue({
+      name: 'File',
+      params: { id: 'file-id' },
+      matched: [{ name: 'File' }]
+    })
+    const { onClick } = useMarkdownInternalHandler()
+    const event = clickLink(onClick, 'https://example.com/files/file-id')
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(openFileModal).toHaveBeenCalledWith(
+      router,
+      currentRoute.value,
+      'file-id'
+    )
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['message', '/messages/message-id'],
+    ['index', '/']
+  ])(
+    'opens /files/:id links via openFileModal on the %s route',
+    (name, path) => {
+      currentRoute.value = {
+        name,
+        path,
+        query: { message: 'message-id' },
+        hash: ''
+      }
+      resolve.mockReturnValue({
+        name: 'File',
+        params: { id: 'file-id' },
+        matched: [{ name: 'File' }]
+      })
+      const { onClick } = useMarkdownInternalHandler()
+      clickLink(onClick, 'https://example.com/files/file-id')
+
+      expect(openFileModal).toHaveBeenCalledWith(
+        router,
+        currentRoute.value,
+        'file-id'
+      )
+      expect(push).not.toHaveBeenCalled()
+    }
+  )
 
   it('navigates without a beforeNavigate callback', () => {
     const { onClick } = useMarkdownInternalHandler()
