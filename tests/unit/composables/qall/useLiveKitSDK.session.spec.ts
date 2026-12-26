@@ -2006,6 +2006,36 @@ describe('useLiveKitSDK sessions', () => {
     })
   })
 
+  it('leaves the attributes that are not of a screen share alone', async () => {
+    await join('a')
+    const { localParticipant } = room(0)
+    localParticipant.attributes = { mode: 'test', TR_old: 'TR_oldAudio' }
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+    localParticipant.trackPublications.delete(video.sid ?? '')
+    video.sid = 'TR_republished'
+    localParticipant.trackPublications.set(video.sid, {
+      trackSid: video.sid,
+      track: video,
+      kind: 'video',
+      source: video.source
+    })
+
+    room(0).emit(RoomEvent.Reconnected)
+
+    await vi.waitFor(() =>
+      expect(localParticipant.attributes).toEqual({
+        mode: 'test',
+        [video.sid ?? '']: audio.sid
+      })
+    )
+  })
+
   it('does not show a track that was gone before the connection came back', async () => {
     await join('a')
     const other = { identity: 'other_device', attributes: {} }

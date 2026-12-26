@@ -6,6 +6,11 @@ import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
 import { isPublished, publishVideoMedia, withdrawTracks } from './localTracks'
+import {
+  clearScreenSharePair,
+  getScreenSharePairs,
+  sendScreenSharePair
+} from './screenShareAttributes'
 
 const { addErrorToast } = useToastStore()
 
@@ -28,19 +33,16 @@ export const resendScreenShareAttribute = async (
   const videoSid = video.sid
   const audioSid = audio.sid
   if (!videoSid || !audioSid) return
-  if (participant.attributes[videoSid] === audioSid) return
-  const staleKeys = Object.keys(participant.attributes).filter(
-    key =>
-      participant.attributes[key] && !participant.trackPublications.has(key)
-  )
+  const pairs = getScreenSharePairs(participant)
+  if (pairs.some(([v, a]) => v === videoSid && a === audioSid)) return
+  const endedVideoSids = pairs
+    .map(([sid]) => sid)
+    .filter(sid => !participant.trackPublications.has(sid))
   try {
-    await participant.setAttributes({
-      ...Object.fromEntries(staleKeys.map(key => [key, ''])),
-      [videoSid]: audioSid
-    })
+    await sendScreenSharePair(participant, videoSid, audioSid, endedVideoSids)
     if (target.isClosed) return
     if (target.screenShares.get(video) !== audio) {
-      await participant.setAttributes({ [videoSid]: '' })
+      await clearScreenSharePair(participant, videoSid)
     }
   } catch (e) {
     // eslint-disable-next-line no-console
@@ -61,12 +63,12 @@ const publishScreenShare = async (
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
-  const abort = async (attributeToClear?: string) => {
+  const abort = async (pairedVideoSid?: string) => {
     localTracks.forEach(t => target.stopVideoTrack(t))
     await withdrawTracks(
       localParticipant,
       publishedTracks,
-      attributeToClear
+      pairedVideoSid
     ).catch(e => {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to withdraw the screen share', e)
@@ -74,7 +76,7 @@ const publishScreenShare = async (
     return false
   }
   // 時間切れで失敗しても、サーバーには届いていることがある
-  let sentAttribute: string | undefined
+  let sentVideoSid: string | undefined
 
   try {
     for (const t of localTracks) {
@@ -89,13 +91,13 @@ const publishScreenShare = async (
     const videoSid = videoTrack?.sid
     const audioSid = audioTrack?.sid
     if (audioTrack && audioSid && videoSid) {
-      sentAttribute = videoSid
-      await localParticipant.setAttributes({ [videoSid]: audioSid })
+      sentVideoSid = videoSid
+      await sendScreenSharePair(localParticipant, videoSid, audioSid)
       if (shouldAbort()) return await abort(videoSid)
     }
     return true
   } catch (e) {
-    await abort(sentAttribute)
+    await abort(sentVideoSid)
     throw e
   }
 }

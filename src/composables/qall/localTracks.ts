@@ -10,6 +10,10 @@ import { AudioPresets, Track } from 'livekit-client'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession, VideoKind } from './callSession'
+import {
+  clearScreenSharePair,
+  hasScreenSharePair
+} from './screenShareAttributes'
 
 const { addErrorToast } = useToastStore()
 
@@ -52,13 +56,14 @@ const WITHDRAWAL_WAIT_MS = 3000
 export const withdrawTracks = async (
   participant: LocalParticipant,
   tracks: LocalTrack[],
-  attributeToClear?: string
+  /** 音声との対応も消す画面共有の、映像のSID */
+  pairedVideoSid?: string
 ) => {
   const withdrawals = Promise.allSettled(
     tracks.map(t => participant.unpublishTrack(t, true))
   )
   let clearing: Promise<unknown> = Promise.resolve()
-  if (attributeToClear) {
+  if (pairedVideoSid) {
     // 先に消すと、相手には取り下げが届くまで共有の音声が別の参加者に見える
     let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
@@ -68,7 +73,7 @@ export const withdrawTracks = async (
       })
     ])
     clearTimeout(timer)
-    clearing = participant.setAttributes({ [attributeToClear]: '' })
+    clearing = clearScreenSharePair(participant, pairedVideoSid)
   }
   const results = await Promise.allSettled([withdrawals, clearing])
   const failure = [
@@ -127,7 +132,7 @@ const unpublishVideo = async (
   await withdrawTracks(
     localParticipant,
     target.stopVideoTrack(track),
-    localParticipant.attributes[videoSid] ? videoSid : undefined
+    hasScreenSharePair(localParticipant, videoSid) ? videoSid : undefined
   )
 }
 
