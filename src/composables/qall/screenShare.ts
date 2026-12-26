@@ -1,11 +1,16 @@
 import type { LocalTrack } from 'livekit-client'
-import { Track, createLocalScreenTracks } from 'livekit-client'
+import { Track, TrackEvent, createLocalScreenTracks } from 'livekit-client'
 
 import { isScreenPickerClosed } from '/@/lib/qall/screenPicker'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
 import { isPublished, publishVideoMedia, withdrawTracks } from './localTracks'
+import {
+  clearScreenSharePair,
+  getScreenSharePairs,
+  sendScreenSharePair
+} from './screenShareAttributes'
 
 const { addErrorToast } = useToastStore()
 
@@ -28,25 +33,25 @@ export const resendScreenShareAttribute = async (
   const videoSid = video.sid
   const audioSid = audio.sid
   if (!videoSid || !audioSid) return
-  if (participant.attributes[videoSid] === audioSid) return
-  const staleKeys = Object.keys(participant.attributes).filter(
-    key =>
-      participant.attributes[key] && !participant.trackPublications.has(key)
-  )
+  const pairs = getScreenSharePairs(participant)
+  if (pairs.some(([v, a]) => v === videoSid && a === audioSid)) return
+  const endedVideoSids = pairs
+    .map(([sid]) => sid)
+    .filter(sid => !participant.trackPublications.has(sid))
   try {
-    await participant.setAttributes({
-      ...Object.fromEntries(staleKeys.map(key => [key, ''])),
-      [videoSid]: audioSid
-    })
+    await sendScreenSharePair(participant, videoSid, audioSid, endedVideoSids)
     if (target.isClosed) return
     if (target.screenShares.get(video) !== audio) {
-      await participant.setAttributes({ [videoSid]: '' })
+      await clearScreenSharePair(participant, videoSid)
     }
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to resend the screen share attribute', e)
   }
 }
+
+const getVideoTrack = (tracks: LocalTrack[]) =>
+  tracks.find(t => t.kind === Track.Kind.Video)
 
 const publishScreenShare = async (
   target: CallSession,
@@ -55,18 +60,18 @@ const publishScreenShare = async (
 ) => {
   const { localParticipant } = target.room
   const publishedTracks: LocalTrack[] = []
-  const videoTrack = localTracks.find(t => t.kind === Track.Kind.Video)
+  const videoTrack = getVideoTrack(localTracks)
   const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
   const shouldAbort = () =>
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
-  const abort = async (attributeToClear?: string) => {
+  const abort = async (pairedVideoSid?: string) => {
     localTracks.forEach(t => target.stopVideoTrack(t))
     await withdrawTracks(
       localParticipant,
       publishedTracks,
-      attributeToClear
+      pairedVideoSid
     ).catch(e => {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to withdraw the screen share', e)
@@ -74,7 +79,7 @@ const publishScreenShare = async (
     return false
   }
   // 時間切れで失敗しても、サーバーには届いていることがある
-  let sentAttribute: string | undefined
+  let sentVideoSid: string | undefined
 
   try {
     for (const t of localTracks) {
@@ -89,13 +94,13 @@ const publishScreenShare = async (
     const videoSid = videoTrack?.sid
     const audioSid = audioTrack?.sid
     if (audioTrack && audioSid && videoSid) {
-      sentAttribute = videoSid
-      await localParticipant.setAttributes({ [videoSid]: audioSid })
+      sentVideoSid = videoSid
+      await sendScreenSharePair(localParticipant, videoSid, audioSid)
       if (shouldAbort()) return await abort(videoSid)
     }
     return true
   } catch (e) {
-    await abort(sentAttribute)
+    await abort(sentVideoSid)
     throw e
   }
 }
@@ -107,6 +112,10 @@ export const startScreenShare = async (
   let localTracks: LocalTrack[] = []
   const stop = () => localTracks.forEach(t => t.stop())
   const { isCancelled, finish } = target.start('screenShare', stop)
+  // ほかの映像の公開を待つ間にブラウザから共有を止められたら、開始をやめる
+  const cancel = () => {
+    if (!isCancelled()) target.cancelStarts('screenShare')
+  }
   try {
     try {
       localTracks = await createLocalScreenTracks({
@@ -126,6 +135,7 @@ export const startScreenShare = async (
       stop()
       return false
     }
+    getVideoTrack(localTracks)?.once(TrackEvent.Ended, cancel)
     return await target.runVideoOperation(() =>
       publishScreenShare(target, localTracks, isCancelled)
     )
@@ -137,6 +147,7 @@ export const startScreenShare = async (
     addErrorToast('スクリーン共有に失敗しました')
     return false
   } finally {
+    getVideoTrack(localTracks)?.off(TrackEvent.Ended, cancel)
     finish()
   }
 }

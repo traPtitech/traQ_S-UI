@@ -31,12 +31,17 @@ import {
   withdrawTracks
 } from './localTracks'
 import {
+  readMicrophoneSettings,
   recoverMicrophone,
   releaseMicrophone,
   startMicrophone,
   toggleMicrophone
 } from './microphone'
 import { resendScreenShareAttribute, startScreenShare } from './screenShare'
+import {
+  getScreenSharePairs,
+  hasScreenSharePair
+} from './screenShareAttributes'
 
 type QallEventMap = {
   pushStamp: string
@@ -98,11 +103,7 @@ const updateParticipants = () => {
   participantIdentities.value = participants
     .map(p => p.identity)
     .filter(identity => identity !== '' && !isSoundboardIdentity(identity))
-  screenSharePairs.value = new Map(
-    participants
-      .flatMap(p => Object.entries(p.attributes))
-      .filter(([, audioSid]) => audioSid !== '')
-  )
+  screenSharePairs.value = new Map(participants.flatMap(getScreenSharePairs))
 }
 
 function handleTrackSubscribed(
@@ -149,7 +150,7 @@ function handleLocalTrackUnpublished(
     withdrawTracks(
       participant,
       rest,
-      participant.attributes[videoSid] ? videoSid : undefined
+      hasScreenSharePair(participant, videoSid) ? videoSid : undefined
     ).catch(e => {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to withdraw the screen share audio', e)
@@ -365,7 +366,8 @@ const joinRoom = async (
     new AudioOutput(
       () => rtcSettings.audioOutputDeviceId.value,
       notifySpeakerProblem
-    )
+    ),
+    readMicrophoneSettings()
   )
   const newRoom = newSession.room
   void replaceSession(newSession, { silent: true })

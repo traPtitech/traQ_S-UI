@@ -107,6 +107,33 @@ describe('AudioTrack', () => {
     expect(ramp.mock.lastCall?.[0]).toBe(0.25)
   })
 
+  it('plays through the element where Web Audio is not available', async () => {
+    vi.stubGlobal('AudioContext', undefined)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    onTestFinished(() => warn.mockRestore())
+    const { masterVolume } = useRtcSettings()
+    masterVolume.value = 0.25
+    onTestFinished(() => {
+      masterVolume.value = 0.5
+    })
+    const { wrapper, track } = mountTrack()
+    const { element } = wrapper.find('audio')
+    expect(track.attach).toHaveBeenCalledExactlyOnceWith(element)
+    expect(element.muted).toBe(false)
+    expect(element.volume).toBe(0.5)
+    expect(output.start).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ volume: 0.5 })
+    expect(element.volume).toBe(0.25)
+    // 要素の音量は1を超えられない
+    masterVolume.value = 1
+    await wrapper.setProps({ volume: 2 })
+    expect(element.volume).toBe(1)
+
+    wrapper.unmount()
+    expect(track.detach).toHaveBeenCalledExactlyOnceWith(element)
+  })
+
   it('detaches the element it attached even after the track is gone from the publication', () => {
     const { wrapper, track, publication } = mountTrack()
     const { element } = wrapper.find('audio')

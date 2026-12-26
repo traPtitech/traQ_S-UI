@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 
 import ParticipantList from '/@/components/Main/MainView/QallView/ParticipantList.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import type { DevicePosition } from '/@/lib/qall/identity'
 
 const setVolume = vi.hoisted(() => vi.fn())
 vi.mock('/@/composables/qall/useQallVolume', () => ({
@@ -14,7 +15,7 @@ const trackInfo = { userId: 'user', identity: 'user_device' } as TrackInfo
 const mountRow = (props: {
   isLocal?: boolean
   trackInfo?: TrackInfo
-  deviceLabel?: string
+  device?: DevicePosition
 }) =>
   shallowMount(ParticipantList, {
     props: {
@@ -29,18 +30,22 @@ describe('ParticipantList', () => {
     ['with a microphone', trackInfo],
     ['without a microphone', undefined]
   ])('shows this device %s and no volume that does nothing', (_, trackInfo) => {
-    const row = mountRow({ isLocal: true, trackInfo, deviceLabel: '端末1' })
-    expect(row.text()).toContain('この端末')
+    const row = mountRow({
+      isLocal: true,
+      trackInfo,
+      device: { number: 1, count: 2 }
+    })
+    expect(row.text()).toBe('Userこの端末')
     expect(row.find('input[type="range"]').exists()).toBe(false)
   })
 
   it.each([
-    ['only that device of several', '端末1', true],
-    ['the person on one device', undefined, false]
-  ])('changes the volume of %s', async (_, deviceLabel, perDevice) => {
+    ['only that device of several', { number: 2, count: 2 }, '端末2', true],
+    ['the person on one device', { number: 1, count: 1 }, '', false]
+  ])('changes the volume of %s', async (_, device, label, perDevice) => {
     setVolume.mockClear()
-    const row = mountRow({ trackInfo, deviceLabel })
-    expect(row.text()).toBe(`User${deviceLabel ?? ''}`)
+    const row = mountRow({ trackInfo, device })
+    expect(row.text()).toBe(`User${label}`)
 
     await row.get('input[type="range"]').setValue('0.5')
 

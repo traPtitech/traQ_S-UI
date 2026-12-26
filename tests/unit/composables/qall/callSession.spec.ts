@@ -17,7 +17,8 @@ const createSession = (room: Room) =>
     new AudioOutput(
       () => '',
       () => undefined
-    )
+    ),
+    { deviceId: '', noiseSuppression: 'browser', noiseGateThreshold: -100 }
   )
 
 const createTrack = () => ({ stop: vi.fn() })
