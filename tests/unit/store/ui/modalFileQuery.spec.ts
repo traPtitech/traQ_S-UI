@@ -7,6 +7,7 @@ import router, {
   RouteName,
   constructFileModalLocation,
   getFileQueryId,
+  getForwardFileModalId,
   isFileModalRoute
 } from '/@/router'
 import { useModalStore } from '/@/store/ui/modal'
@@ -466,6 +467,53 @@ describe('ファイルモーダル (?file=クエリ)', () => {
         fileId
       )
     ).toBe(`/files/${fileId}`)
+  })
+
+  test('forward判定はrouter.resolveでguardと同じルート判定になる', () => {
+    // 現在位置より先の履歴エントリへのpopstateを再現する
+    const forwardEvent = (current: string) =>
+      new PopStateEvent('popstate', {
+        state: { current, position: Number.MAX_SAFE_INTEGER }
+      })
+
+    // 末尾スラッシュなしの /channels もChannelルートとして扱う
+    expect(
+      getForwardFileModalId(
+        forwardEvent(`/channels?file=${fileId}`),
+        undefined,
+        router
+      )
+    ).toBe(fileId)
+    expect(
+      getForwardFileModalId(
+        forwardEvent(`${channelPath}?file=${fileId}`),
+        undefined,
+        router
+      )
+    ).toBe(fileId)
+    // NotFoundになるパスは前方一致でも対象外
+    expect(
+      getForwardFileModalId(
+        forwardEvent(`/users/a/b?file=${fileId}`),
+        undefined,
+        router
+      )
+    ).toBeUndefined()
+    expect(
+      getForwardFileModalId(
+        forwardEvent(`/clip-folders/a/b?file=${fileId}`),
+        undefined,
+        router
+      )
+    ).toBeUndefined()
+    // 同名クエリは最初の値を取る
+    expect(
+      getForwardFileModalId(
+        forwardEvent(`${channelPath}?file=${fileId}&file=${otherFileId}`),
+        undefined,
+        router
+      )
+    ).toBe(fileId)
   })
 
   test('?file= (空文字列) はファイル指定なしとして扱う', () => {

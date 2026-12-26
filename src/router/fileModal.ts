@@ -128,24 +128,24 @@ const isForwardHistoryEntry = (
  * モーダルストアが、キャンセルされて元の位置へ戻るまでの間に
  * 一瞬だけモーダルを開かないよう同期をスキップするために使う。
  * `event.state.current` はbaseを除いた遷移先のfullPathなので、
- * パスとクエリもそこから読む (同名クエリは `getFileQueryId` と同じく
- * 最初の値を取る)。ファイルモーダルを表示しないルート
- * (Settings等) へのforwardはguardでキャンセルされないため対象外。
+ * `router.resolve` で解決し、guard (`beforeEach`) と同じ
+ * `isFileModalRoute` / `getFileQueryId` で判定する
+ * (パス前方一致だと `/users/a/b` のようなNotFoundや、
+ * 末尾スラッシュなしの `/channels` でguardと食い違う)。
+ * ファイルモーダルを表示しないルート (Settings等) へのforwardは
+ * guardでキャンセルされないため対象外。
  */
 export const getForwardFileModalId = (
   event: PopStateEvent,
-  currentFileId: string | undefined
+  currentFileId: string | undefined,
+  targetRouter: Pick<Router, 'resolve'>
 ) => {
   const current = event.state?.current as string | undefined
   if (!current) return undefined
-  const [path, queryString = ''] = current.split('#')[0]?.split('?') ?? []
-  const isFileModalPath =
-    path?.startsWith('/channels/') ||
-    path?.startsWith('/users/') ||
-    path?.startsWith('/clip-folders/')
-  const fileId = new URLSearchParams(queryString).get(fileQueryKey) ?? undefined
+  const resolved = targetRouter.resolve(current)
+  const fileId = getFileQueryId(resolved.query)
   if (
-    !isFileModalPath ||
+    !isFileModalRoute(resolved.name) ||
     !fileId ||
     fileId === currentFileId ||
     !isForwardHistoryEntry(

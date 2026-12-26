@@ -81,12 +81,24 @@ const useRouteWatcher = () => {
     isInitialView: true
   })
 
+  /**
+   * 画面遷移処理の世代カウンタ。`onScreenRouteChange` が走るたびに進み、
+   * 各ハンドラは `await` 後に自分の世代が最新かを確認する。
+   * `?file=` の存在確認 (`onFileQueryChange`) が先に終わって
+   * `/files/:id` へ置き換えた場合など、後から完了した古いハンドラが
+   * NotFound画面を上書きしないようにするため。
+   */
+  let screenRouteGeneration = 0
+
   // リダイレクトを行うハンドラは `true` を返し、呼び出し側は
-  // 初回表示判定などをリダイレクト先の処理に任せて早期returnする
-  const onRouteChangedToIndex = async () => {
+  // 初回表示判定などをリダイレクト先の処理に任せて早期returnする。
+  // 世代が古くなったハンドラも `true` を返して後続処理を止める
+  const onRouteChangedToIndex = async (isStale: () => boolean) => {
+    const startupChannelPath = await getStartupChannelPath()
+    if (isStale()) return true
     await router
       .replace({
-        path: constructChannelPath(await getStartupChannelPath()),
+        path: constructChannelPath(startupChannelPath),
         query: route.query
       })
       // 同じ場所に移動しようとした際のエラーを消す
@@ -94,9 +106,10 @@ const useRouteWatcher = () => {
     return true
   }
 
-  const onRouteChangedToChannel = async () => {
+  const onRouteChangedToChannel = async (isStale: () => boolean) => {
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
+    if (isStale()) return true
 
     if (channelTree.value.children.length === 0) {
       // まだチャンネルツリーが構築されていない
@@ -116,9 +129,11 @@ const useRouteWatcher = () => {
     })()
 
     if (!id) {
+      const startupChannelPath = await getStartupChannelPath()
+      if (isStale()) return true
       await router
         .replace({
-          path: constructChannelPath(await getStartupChannelPath()),
+          path: constructChannelPath(startupChannelPath),
           query: route.query
         })
         .catch(() => undefined)
@@ -133,17 +148,19 @@ const useRouteWatcher = () => {
     state.view = 'main'
   }
 
-  const onRouteChangedToUser = async () => {
+  const onRouteChangedToUser = async (isStale: () => boolean) => {
     try {
       const user = await fetchUserByName({
         userName: state.currentRouteParam,
         cacheStrategy: 'useCache'
       })
+      if (isStale()) return true
       if (!user) throw new Error('user not found')
 
       const dmChannelId =
         userIdToDmChannelIdMap.value.get(user.id) ??
         (await fetchUserDMChannel(user.id))
+      if (isStale()) return true
 
       if (!dmChannelId) throw new Error('failed to fetch DM channel ID')
 
@@ -154,18 +171,20 @@ const useRouteWatcher = () => {
       })
       state.view = 'main'
     } catch {
+      if (isStale()) return true
       state.view = 'not-found'
       return
     }
   }
 
-  const onRouteChangedToClipFolders = async () => {
+  const onRouteChangedToClipFolders = async (isStale: () => boolean) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const id = state.idParam!
     const clipFolder = await fetchClipFolder({
       clipFolderId: id,
       cacheStrategy: 'useCache'
     })
+    if (isStale()) return true
     if (!clipFolder) {
       state.view = 'not-found'
       return
@@ -180,7 +199,7 @@ const useRouteWatcher = () => {
    * `file` クエリの監視側が開く。
    * リダイレクトに成功したら `true` を返す。
    */
-  const onRouteChangedToFile = async () => {
+  const onRouteChangedToFile = async (isStale: () => boolean) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = state.idParam!
     // await中にユーザーが別の画面へ移動していたら、
@@ -188,6 +207,7 @@ const useRouteWatcher = () => {
     // (新しいルートを上書きしたりnot-foundにしたりしない)。
     // `true`を返して呼び出し側の後続処理も止める。
     const isStaleFileRoute = () =>
+      isStale() ||
       route.name !== RouteName.File ||
       getFirstParam(route.params['id']) !== fileId
 
@@ -243,9 +263,10 @@ const useRouteWatcher = () => {
     return true
   }
 
-  const onRouteChangedToMessage = async () => {
+  const onRouteChangedToMessage = async (isStale: () => boolean) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const message = await fetchMessage({ messageId: state.idParam! })
+    if (isStale()) return true
     if (!message?.channelId) {
       // チャンネルがなかった
       state.view = 'not-found'
@@ -256,6 +277,7 @@ const useRouteWatcher = () => {
 
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
+    if (isStale()) return true
     if (channelTree.value.children.length === 0) {
       return
     }
@@ -275,6 +297,7 @@ const useRouteWatcher = () => {
       const dmChannel = dmChannelsMap.value.get(channelId)!
       // ユーザーIDからユーザー名への変換に必要
       await usersMapInitialFetchPromise
+      if (isStale()) return true
       const user = usersMap.value.get(dmChannel.userId)
       await router
         .replace({
@@ -316,31 +339,39 @@ const useRouteWatcher = () => {
       return
     }
 
+    const generation = ++screenRouteGeneration
+    const isStale = () => generation !== screenRouteGeneration
+
     let redirected: boolean | undefined
     switch (routeName) {
       case RouteName.Index:
-        redirected = await onRouteChangedToIndex()
+        redirected = await onRouteChangedToIndex(isStale)
         break
       case RouteName.Channel:
-        redirected = await onRouteChangedToChannel()
+        redirected = await onRouteChangedToChannel(isStale)
         break
       case RouteName.User:
-        await onRouteChangedToUser()
+        redirected = await onRouteChangedToUser(isStale)
         break
       case RouteName.ClipFolders:
-        await onRouteChangedToClipFolders()
+        redirected = await onRouteChangedToClipFolders(isStale)
         break
       case RouteName.File:
-        redirected = await onRouteChangedToFile()
+        redirected = await onRouteChangedToFile(isStale)
         break
       case RouteName.Message:
-        redirected = await onRouteChangedToMessage()
+        redirected = await onRouteChangedToMessage(isStale)
         break
       default:
         // MainPage以外のルート (Login等) では初回表示判定を進めない。
         // 未ログインで `?file=` 付きURLを開いて /login へ飛んだ場合も、
         // ログイン後に戻った先で初回表示として扱えるようにする
         return
+    }
+
+    if (isStale()) {
+      // 後続の画面遷移が始まっているので、初回判定や同期はそちらに任せる
+      return
     }
 
     if (redirected) {
@@ -400,9 +431,6 @@ const useRouteWatcher = () => {
       syncFileModal(undefined)
       return
     }
-    if (state.isInitialView) {
-      isOnInitialModalRoute.value = true
-    }
     // 存在しないファイルでモーダルの暗転背景が一瞬出て無言で閉じる
     // ことがないよう、メタデータの取得が済んでからモーダルを開く
     const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
@@ -418,6 +446,9 @@ const useRouteWatcher = () => {
       return
     }
     validatedFileId = fileId
+    if (state.isInitialView) {
+      isOnInitialModalRoute.value = true
+    }
     syncFileModal(fileId)
   }
 

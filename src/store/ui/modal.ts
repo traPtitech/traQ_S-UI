@@ -25,7 +25,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     // 判定と履歴positionの追跡はルーター側に集約されている。
     // 現在の `?file=` は遷移完了前のルートから読む。
     const currentFileId = getFileQueryId(router.currentRoute.value.query)
-    const forwardFileId = getForwardFileModalId(event, currentFileId)
+    const forwardFileId = getForwardFileModalId(event, currentFileId, router)
     if (
       forwardFileId !== undefined &&
       !modalState.value.some(
