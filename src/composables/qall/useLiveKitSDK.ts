@@ -30,6 +30,7 @@ import {
   withdrawTracks
 } from './localTracks'
 import {
+  readMicrophoneSettings,
   recoverMicrophone,
   startMicrophone,
   toggleMicrophone
@@ -312,7 +313,8 @@ const joinRoom = async (
     new AudioOutput(
       () => rtcSettings.audioOutputDeviceId.value,
       notifySpeakerProblem
-    )
+    ),
+    readMicrophoneSettings()
   )
   const newRoom = newSession.room
   void replaceSession(newSession, { silent: true })

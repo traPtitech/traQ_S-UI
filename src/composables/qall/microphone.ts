@@ -8,6 +8,7 @@ import {
 } from 'livekit-client'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
+import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
@@ -24,19 +25,31 @@ const publishOptions = {
   dtx: false
 }
 
+export type MicrophoneSettings = Readonly<{
+  deviceId: string
+  noiseSuppression: NoiseSuppressionType
+  noiseGateThreshold: number
+}>
+
+export const readMicrophoneSettings = (): MicrophoneSettings => ({
+  deviceId: rtcSettings.audioInputDeviceId.value,
+  noiseSuppression: rtcSettings.noiseSuppression.value,
+  noiseGateThreshold: rtcSettings.noiseGateThreshold.value
+})
+
 /** 選んだマイクがなければ既定のマイクを取る。要らなくなっていたら取り直さない */
 const getMicrophoneStream = async (
+  deviceId: string,
   browserSuppression: boolean,
   isWanted: () => boolean
 ) => {
-  const constraints = (deviceId: string): MediaTrackConstraints => ({
-    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+  const constraints = (exactId: string): MediaTrackConstraints => ({
+    ...(exactId ? { deviceId: { exact: exactId } } : {}),
     autoGainControl: true,
     echoCancellation: true,
     noiseSuppression: browserSuppression
   })
 
-  const deviceId = rtcSettings.audioInputDeviceId.value
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: constraints(deviceId)
@@ -103,6 +116,11 @@ export class Microphone {
   private usesBrowserSuppression = false
   private handleUnplugged?: () => void
   private readonly muted = ref(false)
+  private readonly settings: MicrophoneSettings
+
+  constructor(settings: MicrophoneSettings) {
+    this.settings = settings
+  }
 
   get isMuted() {
     return this.muted.value
@@ -121,10 +139,9 @@ export class Microphone {
    * マイクを取り、加工を通したトラックを用意する。途中で止められたらundefined
    */
   async open() {
-    const { noiseSuppression, noiseGateThreshold } = rtcSettings
-    const suppressor = noiseSuppression.value
+    const { noiseSuppression: suppressor, noiseGateThreshold } = this.settings
     const usesSuppressor = suppressor === 'rnnoise' || suppressor === 'speex'
-    const usesNoiseGate = noiseGateThreshold.value > -100
+    const usesNoiseGate = noiseGateThreshold > -100
     const canProcess = checkAudioWorkletSupport()
 
     const context = new AudioContext()
@@ -135,7 +152,7 @@ export class Microphone {
         : undefined
     const noiseGateNode =
       canProcess && usesNoiseGate
-        ? await createNoiseGate(context, noiseGateThreshold.value)
+        ? await createNoiseGate(context, noiseGateThreshold)
         : undefined
     if (this.isStopped) return undefined
 
@@ -184,6 +201,7 @@ export class Microphone {
     const discard = () => stream?.getTracks().forEach(track => track.stop())
     try {
       const acquired = await getMicrophoneStream(
+        this.settings.deviceId,
         this.usesBrowserSuppression,
         isWanted
       )
@@ -282,7 +300,7 @@ const switchMicrophone = async (microphone: Microphone) => {
 
 export const startMicrophone = async (target: CallSession) => {
   const { localParticipant } = target.room
-  const microphone = new Microphone()
+  const microphone = new Microphone(target.microphoneSettings)
   const { isCancelled, finish } = target.start('microphone', () => {
     microphone.stop()
     target.audioOutput.settleMicrophone()

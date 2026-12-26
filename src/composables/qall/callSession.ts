@@ -6,7 +6,7 @@ import type { AudioOutput } from '/@/lib/qall/audioOutput'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 
 import type { Camera } from './camera'
-import type { Microphone } from './microphone'
+import type { Microphone, MicrophoneSettings } from './microphone'
 
 export type VideoKind = 'camera' | 'screenShare'
 export type StartKind = VideoKind | 'microphone'
@@ -25,6 +25,8 @@ const END_SOUND_TIMEOUT_MS = 5000
 export class CallSession {
   readonly room: Room
   readonly audioOutput: AudioOutput
+  /** 参加したときの設定。通話中に変えても、次の通話まで使わない */
+  readonly microphoneSettings: MicrophoneSettings
   mixer?: AudioStreamMixer
   mixerContext?: AudioContext
   /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
@@ -62,9 +64,14 @@ export class CallSession {
   private videoQueue: Promise<unknown> = Promise.resolve()
   private closed = false
 
-  constructor(room: Room, audioOutput: AudioOutput) {
+  constructor(
+    room: Room,
+    audioOutput: AudioOutput,
+    microphoneSettings: MicrophoneSettings
+  ) {
     this.room = room
     this.audioOutput = audioOutput
+    this.microphoneSettings = microphoneSettings
   }
 
   get isClosed() {

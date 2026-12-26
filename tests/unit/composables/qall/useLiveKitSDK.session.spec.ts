@@ -718,6 +718,73 @@ describe('useLiveKitSDK sessions', () => {
     expect(at(second.getAudioTracks(), 0).stopped).toBe(true)
   })
 
+  describe('when the microphone settings are changed during the call', () => {
+    const suppressorNode = { connect: vi.fn() }
+    const gate = { connect: vi.fn() }
+    const joinWithSettings = async (joining: () => Promise<unknown>) => {
+      worklet.supported = true
+      worklet.createRnnoiseNode.mockResolvedValue(suppressorNode)
+      worklet.createNoiseGateNode.mockResolvedValue(gate)
+      rtcSettings.audioInputDeviceId.value = 'mic-a'
+      rtcSettings.noiseSuppression.value = 'rnnoise'
+      rtcSettings.noiseGateThreshold.value = -50
+      await joining()
+      rtcSettings.audioInputDeviceId.value = 'mic-b'
+      rtcSettings.noiseSuppression.value = 'browser'
+      rtcSettings.noiseGateThreshold.value = -10
+      getUserMedia.mockClear()
+      worklet.createNoiseGateNode.mockClear()
+    }
+    const requested = () =>
+      getUserMedia.mock.calls.map(([{ audio }]) => [
+        audio.deviceId,
+        audio.noiseSuppression
+      ])
+    afterEach(() => {
+      rtcSettings.audioInputDeviceId.value = ''
+    })
+
+    it('replaces an unplugged microphone with the settings of the join', async () => {
+      const first = microphone()
+      getUserMedia.mockResolvedValueOnce(first)
+      await joinWithSettings(() => join('a'))
+
+      at(first.getAudioTracks(), 0).end()
+
+      await vi.waitFor(() => expect(addInfoToast).toHaveBeenCalledTimes(1))
+      expect(requested()).toEqual([[{ exact: 'mic-a' }, false]])
+    })
+
+    it('prepares a cancelled microphone again with the settings of the join', async () => {
+      getUserMedia.mockImplementationOnce(
+        async () => new Promise(() => undefined)
+      )
+      await joinWithSettings(() => join('a'))
+      await sdk.toggleMicTrack()
+      expect(sdk.isMicStarting.value).toBe(false)
+
+      await sdk.toggleMicTrack()
+
+      expect(sdk.isMicOn.value).toBe(true)
+      expect(requested()).toEqual([[{ exact: 'mic-a' }, false]])
+      expect(worklet.createNoiseGateNode).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        -50
+      )
+    })
+
+    it('uses the changed settings in the next call', async () => {
+      await joinWithSettings(() => join('a'))
+      await join('b')
+
+      expect(requested()).toEqual([[{ exact: 'mic-b' }, true]])
+      expect(worklet.createNoiseGateNode).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        -10
+      )
+    })
+  })
+
   it('shows the microphone as off when no other microphone is left', async () => {
     const first = microphone()
     getUserMedia
