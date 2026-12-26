@@ -5,6 +5,7 @@ import {
   channelIdToPathString,
   channelIdToSimpleChannelPath
 } from '/@/lib/channel'
+import { rootChannelId } from '/@/lib/channelTree'
 import type { ChannelLike } from '/@/lib/channelTree'
 import type { ChannelId } from '/@/types/entity-ids'
 
@@ -298,7 +299,7 @@ const channelMap = new Map<ChannelId, ChannelLike>([
     {
       id: 'e45a34fe-2d2b-1f41-83fd-3d345fdd9df0',
       name: 'general',
-      parentId: null,
+      parentId: rootChannelId,
       children: [
         '0dd14681-c0ad-1ba2-2ff3-a4ad90f773d1',
         '27a2ec88-d2d2-8b16-4e48-87577be2cdd3'
@@ -394,7 +395,7 @@ const channelMap = new Map<ChannelId, ChannelLike>([
     {
       id: '43f92228-719a-901d-00df-40c32a042fd9',
       name: 'a',
-      parentId: null,
+      parentId: rootChannelId,
       children: [
         '680a82fc-3a97-62bc-c977-8ac14f9049d3',
         'd80eeee8-9ec8-1063-f47b-2c54813725b1'
@@ -457,7 +458,7 @@ const channelMap = new Map<ChannelId, ChannelLike>([
     {
       id: '12d1455f-ec59-36f0-7609-799cfa5fc68f',
       name: 'b',
-      parentId: null,
+      parentId: rootChannelId,
       children: ['fb1cecc8-8cbc-33c3-d895-c724fcbf7039'],
       archived: false
     }

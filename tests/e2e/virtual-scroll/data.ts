@@ -1,4 +1,7 @@
-import type { Channel, UserGroup } from '@traptitech/traq'
+import type { UserGroup } from '@traptitech/traq'
+
+import type { NormalizedChannel } from '/@/lib/channelTree'
+import { rootChannelId } from '/@/lib/channelTree'
 
 import type { ChannelFixture } from './harness'
 
@@ -33,10 +36,13 @@ export const topics = [
   longTopic
 ]
 
-const channel = (id: string, overrides: Partial<Channel> = {}): Channel => ({
+const channel = (
+  id: string,
+  overrides: Partial<NormalizedChannel> = {}
+): NormalizedChannel => ({
   id,
   name: id,
-  parentId: null,
+  parentId: rootChannelId,
   children: [],
   archived: false,
   force: false,
@@ -50,7 +56,7 @@ export const createChannels = ({
   topics: withTopics = true,
   leadingCount = 0,
   trailingCount = 300
-}: ChannelFixture): Channel[] => {
+}: ChannelFixture): NormalizedChannel[] => {
   if (scenario === 'flat') {
     return Array.from({ length: count }, (_, i) =>
       channel(flatId(i), {

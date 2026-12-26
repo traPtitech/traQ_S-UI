@@ -1,3 +1,4 @@
+import { rootChannelId } from '/@/lib/channelTree'
 import type { ChannelLike, ChannelTree } from '/@/lib/channelTree'
 import { constructTree, constructTreeFromIds } from '/@/lib/channelTree'
 import type { ChannelId } from '/@/types/entity-ids'
@@ -67,14 +68,14 @@ const channelEntities = new Map<ChannelId, ChannelLike>(
     {
       id: '',
       name: '',
-      parentId: null,
+      parentId: rootChannelId,
       archived: false,
       children: ['1', '2', '3', '4', '5']
     },
     {
       id: '1',
       name: '1',
-      parentId: null,
+      parentId: rootChannelId,
       archived: true,
       children: ['11', '12']
     },
@@ -123,7 +124,7 @@ const channelEntities = new Map<ChannelId, ChannelLike>(
     {
       id: '2',
       name: '2',
-      parentId: null,
+      parentId: rootChannelId,
       archived: false,
       children: ['21', '22']
     },
@@ -144,7 +145,7 @@ const channelEntities = new Map<ChannelId, ChannelLike>(
     {
       id: '3',
       name: '3',
-      parentId: null,
+      parentId: rootChannelId,
       archived: false,
       children: ['31', '32']
     },
@@ -165,7 +166,7 @@ const channelEntities = new Map<ChannelId, ChannelLike>(
     {
       id: '4',
       name: '4',
-      parentId: null,
+      parentId: rootChannelId,
       archived: false,
       children: ['41']
     },
@@ -186,7 +187,7 @@ const channelEntities = new Map<ChannelId, ChannelLike>(
     {
       id: '5',
       name: '5',
-      parentId: null,
+      parentId: rootChannelId,
       archived: false,
       children: ['51']
     },

@@ -1,10 +1,10 @@
-import type { Channel } from '@traptitech/traq'
-
 import { nextTick } from 'vue'
 
 import { createPinia, setActivePinia } from 'pinia'
 import { vi } from 'vitest'
 
+import { rootChannelId } from '/@/lib/channelTree'
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 import type {
   MessageInputState,
@@ -120,10 +120,10 @@ const messageInputState = (text: string): MessageInputState => ({
   attachments: []
 })
 
-const channel = ({ archived }: { archived: boolean }): Channel => ({
+const channel = ({ archived }: { archived: boolean }): NormalizedChannel => ({
   id: channelId,
   name: 'general',
-  parentId: null,
+  parentId: rootChannelId,
   archived,
   force: false,
   topic: '',

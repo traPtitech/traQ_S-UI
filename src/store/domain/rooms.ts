@@ -1,5 +1,4 @@
 import type {
-  Channel,
   QallRoomStateChangedEventRoomStatesInner,
   QallRoomWithParticipants,
   User
@@ -11,6 +10,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import { wsListener } from '/@/lib/websocket'
 
 import { useChannelsStore } from '../entities/channels'
@@ -24,7 +24,7 @@ type Participant = {
   attributes: { [key: string]: string }
 }
 type Room = {
-  channel: Channel
+  channel: NormalizedChannel
   participants: Participant[]
   isWebinar: boolean
 }
