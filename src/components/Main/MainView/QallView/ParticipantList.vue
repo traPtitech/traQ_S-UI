@@ -6,17 +6,25 @@ import { computed, ref, watch } from 'vue'
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
+import type { DevicePosition } from '/@/lib/qall/identity'
 
-const { participant, trackInfo, deviceLabel } = defineProps<{
+const { participant, trackInfo, device } = defineProps<{
   participant: User
   trackInfo: TrackInfo
-  deviceLabel?: string
+  device?: DevicePosition
 }>()
 
 const { getVolume, setVolume } = useQallVolume()
 
 // 自分の音は鳴らさないので、音量は変えられない
 const isLocal = computed(() => !trackInfo.isRemote)
+const hasOtherDevices = computed(() => (device?.count ?? 1) > 1)
+const deviceLabel = computed(() => {
+  if (isLocal.value) return 'この端末'
+  return hasOtherDevices.value ? `端末${device?.number}` : undefined
+})
+/** 1台だけなら、次の通話でも使えるようその人の音量として保存する */
+const isVolumePerDevice = hasOtherDevices
 
 const minValue = 0
 const maxValue = 2
@@ -48,7 +56,7 @@ const onInput = (e: Event) => {
   if (!(e.target instanceof HTMLInputElement)) return
   volume.value = e.target.value
   setVolume(trackInfo, Number(volume.value), {
-    perDevice: deviceLabel !== undefined
+    perDevice: isVolumePerDevice.value
   })
 }
 </script>
@@ -58,8 +66,8 @@ const onInput = (e: Event) => {
     <div :class="$style.leftSide">
       <UserIcon :size="40" :user-id="participant.id" />
       <bdi :class="$style.userName">{{ participant.displayName }}</bdi>
-      <span v-if="isLocal || deviceLabel" :class="$style.deviceLabel">
-        {{ isLocal ? 'この端末' : deviceLabel }}
+      <span v-if="deviceLabel" :class="$style.deviceLabel">
+        {{ deviceLabel }}
       </span>
       <!-- TODO: Qall: ミュートを実装する -->
     </div>
@@ -73,7 +81,7 @@ const onInput = (e: Event) => {
         step="0.01"
         :style="sliderStyle"
         :class="$style.volumeSlider"
-        :title="deviceLabel ? 'この端末の音量 (通話中のみ)' : undefined"
+        :title="isVolumePerDevice ? 'この端末の音量 (通話中のみ)' : undefined"
         @input="onInput"
       />
     </div>

@@ -3,16 +3,23 @@ export const userIdFromIdentity = (identity: string) => identity.slice(0, -37)
 export const isSoundboardIdentity = (identity: string) =>
   identity.startsWith('soundboard-')
 
-export const deviceLabelOf = (
-  identity: string,
-  participantIdentities: readonly string[]
-) => {
-  const userId = userIdFromIdentity(identity)
-  const devices = [...new Set([...participantIdentities, identity])]
-    .filter(other => userIdFromIdentity(other) === userId)
-    .toSorted()
-  if (devices.length <= 1) return undefined
-  return `端末${devices.indexOf(identity) + 1}`
+/** 同じ人の端末のうち何番目か。番号はIdentityの順に1から振る */
+export type DevicePosition = { number: number; count: number }
+
+/** Identityごとの、同じ人の端末の中での番号と台数 */
+export const getDevicePositions = (identities: readonly string[]) => {
+  const byUser = new Map<string, string[]>()
+  for (const identity of [...new Set(identities)].toSorted()) {
+    const userId = userIdFromIdentity(identity)
+    byUser.set(userId, [...(byUser.get(userId) ?? []), identity])
+  }
+  const positions = new Map<string, DevicePosition>()
+  for (const devices of byUser.values()) {
+    devices.forEach((identity, i) =>
+      positions.set(identity, { number: i + 1, count: devices.length })
+    )
+  }
+  return positions
 }
 
 /** 同じ人の端末をまとめて、端末番号の順に並べる。人は先に出てきた順 */

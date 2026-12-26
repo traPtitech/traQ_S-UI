@@ -10,7 +10,7 @@ import IconButton from '/@/components/UI/IconButton.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import { deviceLabelOf, groupByDevice } from '/@/lib/qall/identity'
+import { getDevicePositions, groupByDevice } from '/@/lib/qall/identity'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 import { useToastStore } from '/@/store/ui/toast'
@@ -137,16 +137,15 @@ const filteredParticipants = computed(() => {
     entries.push({ user, trackInfo })
   }
 
-  return groupByDevice(entries, e => e.trackInfo.identity).map(
-    ({ user, trackInfo }) => ({
-      user,
-      trackInfo,
-      deviceLabel: deviceLabelOf(
-        trackInfo.identity,
-        participantIdentities.value
-      )
-    })
-  )
+  // マイクを使っていない端末も数える
+  const positions = getDevicePositions([
+    ...participantIdentities.value,
+    ...entries.map(e => e.trackInfo.identity)
+  ])
+  return groupByDevice(entries, e => e.trackInfo.identity).map(entry => ({
+    ...entry,
+    device: positions.get(entry.trackInfo.identity)
+  }))
 })
 
 const showCameraDetailSetting = ref(false)
@@ -251,7 +250,7 @@ const toggleDanmaku = () => {
                         :key="participant.trackInfo.identity"
                         :participant="participant.user"
                         :track-info="participant.trackInfo"
-                        :device-label="participant.deviceLabel"
+                        :device="participant.device"
                       />
                     </div>
                   </div>
