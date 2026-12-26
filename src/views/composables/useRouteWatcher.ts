@@ -52,20 +52,11 @@ const useRouteWatcher = () => {
   const messageQuery = useMessageQuery()
   const fileQuery = useFileQuery()
 
-  /**
-   * 現在のルートで表示対象となる `?file=` の値。
-   * リダイレクト先が表示を所有するルート (Index / Message / File) や
-   * MainPage 以外のルート (Settings 等) では `undefined` になり、
-   * `/files/A?file=B` で B が先に開いたり、keep-alive で残った
-   * MainPage の監視で設定画面の上にモーダルが開いたりしない。
-   * ルート名とクエリを1つのcomputedにまとめることで、
-   * 両方が同時に変わっても同期は1回だけ発火する。
-   */
+  // ルート名とクエリを1つの computed にまとめ、同期の発火を1回にする
   const activeFileQuery = computed(() =>
     isFileModalRoute(route.name) ? fileQuery.value : undefined
   )
 
-  /** 存在確認が済んだファイルID (画面遷移側の同期可否判定に使う) */
   let validatedFileId: string | undefined
 
   const state = reactive({
@@ -80,22 +71,15 @@ const useRouteWatcher = () => {
     isInitialView: true
   })
 
-  /**
-   * 画面遷移処理の世代カウンタ。`onScreenRouteChange` が走るたびに進み、
-   * 各ハンドラは `await` 後に自分の世代が最新かを確認する。
-   * `?file=` の存在確認 (`onFileQueryChange`) が先に終わって
-   * `/files/:id` へ置き換えた場合など、後から完了した古いハンドラが
-   * NotFound画面を上書きしないようにするため。
-   */
+  // 後から完了した古いハンドラが画面を上書きしないよう世代で判定する。
+  // リダイレクトを行うハンドラは `true` を返し、初回表示判定などを
+  // リダイレクト先に任せる
   let screenRouteGeneration = 0
 
-  // リダイレクトを行うハンドラは `true` を返し、呼び出し側は
-  // 初回表示判定などをリダイレクト先の処理に任せて早期returnする。
-  // 世代が古くなったハンドラはそのままreturnし、後続処理は
-  // `switch` 直後の `isStale()` チェックで止める
   const onRouteChangedToIndex = async (isStale: () => boolean) => {
     const startupChannelPath = await getStartupChannelPath()
     if (isStale()) return
+
     await router
       .replace({
         path: constructChannelPath(startupChannelPath),
@@ -103,6 +87,7 @@ const useRouteWatcher = () => {
       })
       // 同じ場所に移動しようとした際のエラーを消す
       .catch(() => undefined)
+
     return true
   }
 
@@ -131,12 +116,14 @@ const useRouteWatcher = () => {
     if (!id) {
       const startupChannelPath = await getStartupChannelPath()
       if (isStale()) return
+
       await router
         .replace({
           path: constructChannelPath(startupChannelPath),
           query: route.query
         })
         .catch(() => undefined)
+
       return true
     }
 
@@ -155,6 +142,7 @@ const useRouteWatcher = () => {
         cacheStrategy: 'useCache'
       })
       if (isStale()) return
+
       if (!user) throw new Error('user not found')
 
       const dmChannelId =
@@ -172,6 +160,7 @@ const useRouteWatcher = () => {
       state.view = 'main'
     } catch {
       if (isStale()) return
+
       state.view = 'not-found'
       return
     }
@@ -185,6 +174,7 @@ const useRouteWatcher = () => {
       cacheStrategy: 'useCache'
     })
     if (isStale()) return
+
     if (!clipFolder) {
       state.view = 'not-found'
       return
@@ -193,34 +183,23 @@ const useRouteWatcher = () => {
     state.view = 'main'
   }
 
-  /**
-   * `/files/:id` は対象チャンネル (なければ起動時チャンネル) の
-   * `?file={UUID}` へリダイレクトする。モーダル自体は
-   * `file` クエリの監視側が開く。
-   * リダイレクトに成功したら `true` を返す。
-   */
+  // `/files/:id` は対象チャンネルの `?file={UUID}` へリダイレクトする
   const onRouteChangedToFile = async (isStale: () => boolean) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = state.idParam!
-    // await中にユーザーが別の画面へ移動していたら、
-    // このコールバックは古い遷移のものなので何もしない
-    // (新しいルートを上書きしたりnot-foundにしたりしない)
     const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
     if (isStale()) return
 
     if (!file) {
-      // ファイルがなかった
       state.view = 'not-found'
       return
     }
 
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
-
     if (isStale()) return
 
     if (channelTree.value.children.length === 0) {
-      // まだチャンネルツリーが構築されていない
       return
     }
 
@@ -236,7 +215,6 @@ const useRouteWatcher = () => {
     )
     const path = link ?? constructChannelPath(await getStartupChannelPath())
 
-    // 全てのawaitが終わった直後、replaceの直前に再確認する
     if (isStale()) return
 
     await router
@@ -246,8 +224,9 @@ const useRouteWatcher = () => {
         hash: route.hash
       })
       .catch(() => undefined)
-    // state.viewはリダイレクト先のハンドラに任せる
-    // (DMではユーザー取得を待つ間にMainViewがマウントされてしまうため)
+
+    // state.view はリダイレクト先に任せる
+    // (DM ではユーザー取得を待つ間に MainView がマウントされてしまうため)
     return true
   }
 
@@ -255,6 +234,7 @@ const useRouteWatcher = () => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const message = await fetchMessage({ messageId: state.idParam! })
     if (isStale()) return
+
     if (!message?.channelId) {
       // チャンネルがなかった
       state.view = 'not-found'
@@ -266,6 +246,7 @@ const useRouteWatcher = () => {
     // チャンネルIDをチャンネルパスに変換するのに必要
     await bothChannelsMapInitialFetchPromise
     if (isStale()) return
+
     if (channelTree.value.children.length === 0) {
       return
     }
@@ -286,6 +267,7 @@ const useRouteWatcher = () => {
       // ユーザーIDからユーザー名への変換に必要
       await usersMapInitialFetchPromise
       if (isStale()) return
+
       const user = usersMap.value.get(dmChannel.userId)
       await router
         .replace({
@@ -310,10 +292,7 @@ const useRouteWatcher = () => {
     messageQuery: string | undefined
   ]
 
-  /**
-   * 画面遷移の監視。`?file=` の着脱ではチャンネル再読み込み等が
-   * 走らないよう、クエリは `message` のみに絞る。
-   */
+  // `?file=` の着脱で再読み込みが走らないよう、クエリは `message` のみに絞る
   const onScreenRouteChange = async (
     [routeName, routeParam, message]: ScreenRoute,
     [prevRouteName, prevRouteParam, prevMessage]: ScreenRoute
@@ -331,6 +310,7 @@ const useRouteWatcher = () => {
     const isStale = () => generation !== screenRouteGeneration
 
     let redirected: boolean | undefined
+
     switch (routeName) {
       case RouteName.Index:
         redirected = await onRouteChangedToIndex(isStale)
@@ -351,83 +331,61 @@ const useRouteWatcher = () => {
         redirected = await onRouteChangedToMessage(isStale)
         break
       default:
-        // MainPage以外のルート (Login等) では初回表示判定を進めない。
-        // 未ログインで `?file=` 付きURLを開いて /login へ飛んだ場合も、
-        // ログイン後に戻った先で初回表示として扱えるようにする
+        // MainPage 以外では初回表示判定を進めない
+        // (ログイン後に戻った先で初回表示として扱えるようにする)
         return
     }
 
     if (isStale()) {
-      // 後続の画面遷移が始まっているので、初回判定や同期はそちらに任せる
       return
     }
 
     if (redirected) {
-      // 初回判定はリダイレクト先に任せる
       return
     }
 
     if (state.isInitialView) {
       if (!activeFileQuery.value) {
-        // 初回表示かつモーダルを表示する必要がない状態なので、stateをクリア
         clearModalState()
       }
       state.isInitialView = false
     }
-    // 最終ルート確定後に同期し直す。無効チャンネル + `?file=` の
-    // 初回表示では、先に同期した `history.state.modalState` が
-    // リダイレクトの `router.replace` で消える一方、ルート名も
-    // `?file=` も変わらないため `activeFileQuery` のwatchは
-    // 再発火しない。ここで書き戻すことで履歴との同期を保つ
-    // (既に同期済みの場合は `syncFileModal` 側で何もしない)。
-    // 存在確認が済んでいないファイルはここでは開かず、
-    // `onFileQueryChange` の確認完了後に同期する
-    // (存在しないファイルでモーダルが一瞬開くのを防ぐ)
+
+    // リダイレクトの replace で `modalState` が消えても watch は
+    // 再発火しないため、ここで同期し直す。存在確認が済んでいない
+    // ファイルは `onFileQueryChange` の確認完了後に同期する
     if (!activeFileQuery.value || activeFileQuery.value === validatedFileId) {
       syncFileModal(activeFileQuery.value)
     }
+
     closeNav()
   }
 
-  // ログイン確認完了 (`triggerRouteParamChange` 呼び出し) までは
-  // 両 `watch` のコールバックを無視する。未ログインで `?file=` 付き
-  // URLを開くと MainPage が keep-alive 配下に残ったまま /login へ
-  // 遷移し、ログイン後に戻った際 watch と trigger の二重実行で
-  // 同期が二重に走ってしまうため
+  // ログイン確認までは watch を無視する (未ログインで開いた場合に
+  // keep-alive 配下の MainPage と二重に同期が走るのを防ぐ)。
+  // 初回同期も `immediate: true` にはせず trigger 側で行う
+  // (401 で `?file=` が消えるのを防ぐ)
   let isInitialized = false
 
-  /**
-   * `?file={UUID}` クエリとファイルモーダルの表示を同期する。
-   * 画面遷移とは独立に監視するが、初回同期はログイン確認前に
-   * 走らないよう `immediate: true` にはせず、
-   * ログイン確認後に呼ばれる `triggerRouteParamChange` で行う
-   * (未ログインで開いた場合に401で `?file=` が消え、
-   * ログイン後のリダイレクト先から失われるのを防ぐ)。
-   */
   const onFileQueryChange = async (fileId: string | undefined) => {
     if (!fileId) {
       syncFileModal(undefined)
       return
     }
-    // 存在しないファイルでモーダルの暗転背景が一瞬出て無言で閉じる
-    // ことがないよう、メタデータの取得が済んでからモーダルを開く
+
+    // 存在しないファイルでモーダルが一瞬開かないよう、取得後に開く
     const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
     if (activeFileQuery.value !== fileId) {
-      // 取得中に別の画面・ファイルへ移動していたら何もしない
       return
     }
+
     if (!file) {
-      // ファイルがなかった場合は `/files/:id` へ置き換えて
-      // NotFound画面を表示する。開く際の遷移 (`openFileModal` の
-      // replace / push) で現在の履歴エントリは既に `?file=` 付きに
-      // なっているため、ここでpushすると存在しないファイルの
-      // エントリが余分に残ってしまう。replaceで上書きするので、
-      // replaceで開いた場合は元のチャンネルのエントリ自体が
-      // `/files/:id` に置き換わり、pushで開いた場合は
-      // 「戻る」で元のチャンネルへ戻れる
+      // 現在のエントリは既に `?file=` 付きのため、push せず replace で
+      // NotFound 画面へ置き換える
       await router.replace(constructFilesPath(fileId)).catch(() => undefined)
       return
     }
+
     validatedFileId = fileId
     syncFileModal(fileId)
   }
@@ -441,17 +399,20 @@ const useRouteWatcher = () => {
       ] as const,
     (route, prevRoute) => {
       if (!isInitialized) return
+
       onScreenRouteChange(route, prevRoute)
     }
   )
 
   watch(activeFileQuery, fileId => {
     if (!isInitialized) return
+
     onFileQueryChange(fileId)
   })
 
   const triggerRouteParamChange = () => {
     isInitialized = true
+
     onFileQueryChange(activeFileQuery.value)
     onScreenRouteChange(
       [state.currentRouteName, state.currentRouteParam, messageQuery.value],

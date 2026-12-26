@@ -18,17 +18,13 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   const currentState = computed(() => modalState.value.at(-1))
 
   window.addEventListener('popstate', event => {
-    // 保持すべき「進む」先がある場合にreplaceで開いた
-    // ファイルモーダルを開いた状態で「戻る」を押した場合は、
-    // ルーターのguardが遷移を捕捉してモーダルだけを閉じるため、
-    // その間の一瞬だけ表示が切り替わらないよう同期をスキップする。
-    // 判定と履歴positionの追跡はルーター側に集約されている。
-    // 現在のルートは遷移完了前のものから読む。
+    // replace で開いたモーダルからの「戻る」は guard が捕捉して閉じるため、
+    // その間だけ表示が切り替わらないよう同期をスキップする
     const currentRoute = router.currentRoute.value
     if (isBackInterceptedFileModalPopState(event, currentRoute, router)) {
-      // guardが元の履歴位置へ戻すので、戻った先のpopstateで同期する
       return
     }
+
     // history.stateとstoreの同期をとる
     if (event.state?.modalState) {
       modalState.value = event.state.modalState
@@ -48,14 +44,12 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     history.replaceState(
       {
         ...history.state,
-        // historyのstateにはproxyされたobjectは入らないのでtoRawする。
-        // 呼び出し側が `modalState.value` のfilter/slice/spreadで
-        // 組み立てた配列では各要素がproxyのまま残るため、
-        // 配列だけでなく要素もtoRawする
+        // history の state には proxy が入らないため、要素も toRaw する
         modalState: newModalState.map(state => toRaw(state))
       },
       ''
     )
+
     modalState.value = history.state.modalState
   }
 
@@ -63,19 +57,10 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     setModalState([])
   }
 
-  /**
-   * `?file={UUID}` クエリとファイルモーダルの表示を同期する。
-   * モーダル状態は現在の履歴エントリの `history.state` に載せる。
-   * 保持すべきforward historyがある場合は現在の履歴エントリの
-   * 置き換え (`router.replace`) で開き、「戻る」はルーターのguardが
-   * 捕捉してクエリを取り除くため、前の画面へ移動せず
-   * モーダルだけが閉じ、forward historyも残る。
-   * 保持すべきforward historyがない場合は `router.push` で開く
-   * (`openFileModal` 参照)。
-   */
   const syncFileModal = (fileId: FileId | undefined) => {
     const historyModalState = history.state?.modalState as
       ModalState[] | undefined
+
     if (!fileId) {
       if (
         modalState.value.some(state => state.type === 'file') ||
@@ -91,12 +76,8 @@ const useModalStorePinia = defineStore('ui/modal', () => {
         state => state.type === 'file' && state.id === fileId
       )
     ) {
-      // リダイレクトの `router.replace` が新しい `history.state` を
-      // 書き込んで `modalState` を落とした場合 (無効チャンネル +
-      // `?file=` の初回表示など) は、store側に残っている状態を
-      // 現在の履歴エントリへ書き戻す。書き戻さないと、入れ子
-      // モーダルを開いて「戻る」を押した際にファイルモーダルまで
-      // 閉じて `?file=` だけがURLに残ってしまう
+      // リダイレクトの replace が `modalState` を落とした場合は書き戻す
+      // (入れ子モーダルを「戻る」で閉じた際に `?file=` だけ残るのを防ぐ)
       if (
         !historyModalState?.some(
           state => state.type === 'file' && state.id === fileId
@@ -108,9 +89,8 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     }
 
     const fileModalState: ModalState = { type: 'file', id: fileId }
-    // スタックの下段に別のファイルモーダルが残っていても
-    // 二重に積まないよう、既存のファイルモーダルを除いて積む
-    // (スタック上のファイルモーダルは高々1つ)
+
+    // ファイルモーダルは高々1つに保つ
     setModalState([
       ...modalState.value.filter(state => state.type !== 'file'),
       fileModalState
@@ -124,8 +104,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     history.pushState(
       {
         ...history.state,
-        // historyのstateにはproxyされたobjectは入らないのでtoRawする。
-        // 既存要素もproxyのまま残らないよう要素ごとにtoRawする
+        // history の state には proxy が入らないため、要素も toRaw する
         modalState: [
           ...modalState.value.map(state => toRaw(state)),
           toRaw(newModalState)
@@ -133,6 +112,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
       },
       ''
     )
+
     modalState.value = history.state.modalState
   }
 
@@ -140,7 +120,6 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * モーダルを開き、現在の`history.state`を置き換える
    */
   const replaceModal = (newModalState: ModalState) => {
-    // 要素のtoRawはsetModalState側でまとめて行う
     setModalState([...modalState.value.slice(0, -1), newModalState])
   }
 
@@ -149,11 +128,8 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    */
   const popOrCloseModal = async () => {
     if (
-      // ファイルモーダルを履歴エントリの置き換えで開いた場合は、
-      // 履歴を戻らずクエリを取り除いて閉じる
-      // (戻ると前の画面へ移動してしまう)。
-      // `router.push` で開いた場合 (`isFileModalPushed`) は
-      // 履歴を1つ戻るだけで自然に閉じられる
+      // replace で開いた場合は履歴を戻ると前の画面へ移動してしまうため、
+      // クエリを取り除いて閉じる。push で開いた場合は履歴を戻って閉じる
       currentState.value?.type === 'file' &&
       !isFileModalPushed()
     ) {
@@ -173,31 +149,23 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     await new Promise(resolve => {
       window.addEventListener('popstate', resolve, { once: true })
     })
+
     // どのハンドラーが最後に発火するか保証されていないので一応待つ
     await wait(0)
   }
 
   /**
-   * モーダルを閉じ、現在の画面のURLからモーダル用のクエリを取り除く
-   *
-   * ファイルモーダルを履歴エントリの置き換えで開いた場合は、
-   * 閉じるときも履歴を戻らず `?file=` を取り除くreplaceで閉じる
-   * (`?file={UUID}`付きURLを直に開いた場合も同様。
-   * `router.push` で開いた場合は `popModal` で閉じる)。
-   * 現在のパスと他のクエリは維持するので、チャンネル・DM・
-   * クリップフォルダのいずれの上でも閉じられ、
-   * forward historyも破棄されない。
-   * 注意: ファイルモーダル以外のモーダルは履歴にstateが乗っているため、
-   * このメソッドで閉じるとhistoryとの同期を破壊する。
-   * 直接開いた画面のモーダルを閉じる等以外で呼ばない
+   * モーダルを閉じ、現在の画面のURLからモーダル用のクエリを取り除く。
+   * 注意: ファイルモーダル以外のモーダルは履歴に state が乗っているため、
+   * このメソッドで閉じると history との同期を破壊する
    */
   const closeModal = async () => {
     setModalState(modalState.value.slice(0, -1))
 
     const currentRoute = router.currentRoute.value
+
     if (getFileQueryId(currentRoute.query)) {
-      // 完了前に後続の遷移 (モーダル内リンクのpush等) が走ると
-      // キャンセルされて `?file=` が残るため、必ずawaitする
+      // 後続の遷移でキャンセルされ `?file=` が残らないよう await する
       await router
         .replace(constructCloseFileModalLocation(currentRoute))
         .catch(() => undefined)
@@ -209,15 +177,15 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    */
   const clearModal = async () => {
     isClearingModal.value = true
+
     try {
-      // ファイルモーダルは開き方によりreplace/履歴戻りのどちらでも
-      // 閉じるため、
-      // スタックの並びによらず最上段から1つずつ閉じる
+      // 開き方により閉じ方が異なるため、最上段から1つずつ閉じる
       while (modalState.value.length > 0) {
         const length = modalState.value.length
         await popOrCloseModal()
+
         if (modalState.value.length >= length) {
-          // 同期のずれ等で閉じられなかった場合は無限ループを避けて止める
+          // 閉じられなかった場合は無限ループを避けて止める
           break
         }
       }

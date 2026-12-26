@@ -28,9 +28,7 @@ vi.mock('vue-router', () => ({
 }))
 vi.mock('/@/router', () => ({
   RouteName: { NotFound: 'not-found', File: 'File', Index: 'index' },
-  // replaceで開くかpushで遷移するかの分岐自体は
-  // modalFileQuery.spec.ts で直接テストされているため、
-  // ここでは openFileModal に渡されることだけを見る
+  // 開き方の分岐は modalFileQuery.spec.ts でテスト済み
   openFileModal
 }))
 vi.mock('/@/lib/apis', () => ({ embeddingOrigin: 'https://example.com' }))

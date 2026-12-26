@@ -10,26 +10,17 @@ const useFileLink = (props: { fileId: FileId }) => {
   const route = useRoute()
   const router = useRouter()
   const { shouldOpenWithRouter } = useOpenLink()
-  /**
-   * hrefとしては `/files/:id` を維持する (新規タブ等で直接開けるように)。
-   * `router.resolve` を通して `BASE_URL` が `/` 以外の環境でも
-   * baseパス付きのhrefにする
-   */
+  // href は `/files/:id` のままにし、`BASE_URL` が `/` 以外でも
+  // base パス付きになるよう `router.resolve` を通す
   const fileLink = computed(
     () => router.resolve(constructFilesPath(props.fileId)).href
   )
 
-  /**
-   * 通常クリック時は `?file={UUID}` を付けて背景の画面の上で
-   * モーダルを開く。保持すべきforward historyがある場合のみ
-   * `openFileModal` がreplaceで開き、それ以外はpushで開く。
-   * モーダルを表示できないルートでは
-   * `/files/:id` へ遷移する。修飾キー付きクリック等はhref通りの遷移に任せる。
-   */
   const onFileLinkClick = (event: MouseEvent) => {
     if (event.defaultPrevented || !shouldOpenWithRouter(event)) {
       return
     }
+
     event.preventDefault()
     openFileModal(router, route, props.fileId)
   }

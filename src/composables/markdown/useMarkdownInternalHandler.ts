@@ -61,19 +61,18 @@ const useMarkdownInternalHandler = (beforeNavigate?: () => Promise<void>) => {
         return
       }
     }
-    // `/files/:id` は投稿元チャンネルへ移動せず、現在の画面の上で
-    // `?file={UUID}` としてファイルモーダルを開く
-    // (保持すべきforward historyがある場合のみreplaceで開く。
-    // モーダルを表示できないルートでは `/files/:id` のまま遷移する)
+    // `/files/:id` は現在の画面の上でファイルモーダルとして開く
     const fileId =
       resolved.name === RouteName.File
         ? getFirstParam(resolved.params['id'])
         : undefined
     const currentRoute = router.currentRoute.value
+
     if (fileId) {
       openFileModal(router, currentRoute, fileId)
       return
     }
+
     router.push(linkPath)
   }
 
