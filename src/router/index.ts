@@ -4,7 +4,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { getServerRequestUrl } from '/@/lib/apis'
 import { sessionStorageRedirectKey } from '/@/lib/dom/storage'
 
-import { installFileModalForwardGuard } from './fileModal'
+import { installFileModalHistoryGuard } from './fileModal'
 import { groupManagerRoute } from './groups'
 import { redirectRoutes } from './redirects'
 import {
@@ -18,13 +18,16 @@ import {
 import { settingsRoutes } from './settings'
 
 export {
+  constructCloseFileModalLocation,
   constructFileModalLocation,
   fileQueryKey,
+  getBackInterceptedFileModalId,
   getFileQueryId,
   getForwardFileModalId,
   isFileModalRoute,
   modalHistorySequenceKey,
-  nextModalHistorySequence
+  nextModalHistorySequence,
+  openFileModal
 } from './fileModal'
 export {
   RouteName,
@@ -135,7 +138,7 @@ router.beforeEach((to, _from) => {
   }
   return true
 })
-installFileModalForwardGuard(router)
+installFileModalHistoryGuard(router)
 
 // 外部認証を利用してログインして戻ってきたときに、
 // 見ようとしていたページにリダイレクトする

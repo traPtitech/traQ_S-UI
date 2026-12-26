@@ -2,12 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import useMarkdownInternalHandler from '../../../../src/composables/markdown/useMarkdownInternalHandler'
 
-const { push, resolve, constructFileModalLocation, currentRoute } = vi.hoisted(
-  () => ({
-    push: vi.fn(),
-    resolve: vi.fn(),
-    constructFileModalLocation: vi.fn(),
-    currentRoute: {
+const { push, resolve, openFileModal, currentRoute, router } = vi.hoisted(
+  () => {
+    const push = vi.fn()
+    const resolve = vi.fn()
+    const currentRoute = {
       value: {
         name: 'channel',
         path: '/channels/test',
@@ -15,20 +14,24 @@ const { push, resolve, constructFileModalLocation, currentRoute } = vi.hoisted(
         hash: '#hash'
       }
     }
-  })
+    return {
+      push,
+      resolve,
+      openFileModal: vi.fn(),
+      currentRoute,
+      router: { push, resolve, currentRoute }
+    }
+  }
 )
 vi.mock('vue-router', () => ({
-  useRouter: () => ({
-    push,
-    resolve,
-    currentRoute
-  })
+  useRouter: () => router
 }))
 vi.mock('/@/router', () => ({
   RouteName: { NotFound: 'not-found', File: 'File', Index: 'index' },
-  // 分岐自体は modalFileQuery.spec.ts で直接テストされているため、
-  // ここでは戻り値がそのまま router.push に渡されることだけを見る
-  constructFileModalLocation
+  // replaceで開くかpushで遷移するかの分岐自体は
+  // modalFileQuery.spec.ts で直接テストされているため、
+  // ここでは openFileModal に渡されることだけを見る
+  openFileModal
 }))
 vi.mock('/@/lib/apis', () => ({ embeddingOrigin: 'https://example.com' }))
 
@@ -60,18 +63,12 @@ describe('useMarkdownInternalHandler', () => {
       hash: '#hash'
     }
     push.mockClear()
-    constructFileModalLocation.mockReset()
+    openFileModal.mockReset()
     resolve.mockReset()
     resolve.mockReturnValue({ matched: [{ name: 'channel' }] })
   })
 
-  it('passes the constructFileModalLocation result to router.push for /files/:id links', () => {
-    const location = {
-      path: '/channels/test',
-      query: { message: 'message-id', file: 'file-id' },
-      hash: '#hash'
-    }
-    constructFileModalLocation.mockReturnValue(location)
+  it('opens /files/:id links as a file modal on the current screen', () => {
     resolve.mockReturnValue({
       name: 'File',
       params: { id: 'file-id' },
@@ -81,20 +78,20 @@ describe('useMarkdownInternalHandler', () => {
     const event = clickLink(onClick, 'https://example.com/files/file-id')
 
     expect(event.defaultPrevented).toBe(true)
-    expect(constructFileModalLocation).toHaveBeenCalledWith(
+    expect(openFileModal).toHaveBeenCalledWith(
+      router,
       currentRoute.value,
       'file-id'
     )
-    expect(push).toHaveBeenCalledWith(location)
+    expect(push).not.toHaveBeenCalled()
   })
 
   it.each([
     ['message', '/messages/message-id'],
     ['index', '/']
   ])(
-    'passes the constructFileModalLocation result to router.push on the %s route',
+    'opens /files/:id links via openFileModal on the %s route',
     (name, path) => {
-      constructFileModalLocation.mockReturnValue('/files/file-id')
       currentRoute.value = {
         name,
         path,
@@ -109,11 +106,12 @@ describe('useMarkdownInternalHandler', () => {
       const { onClick } = useMarkdownInternalHandler()
       clickLink(onClick, 'https://example.com/files/file-id')
 
-      expect(constructFileModalLocation).toHaveBeenCalledWith(
+      expect(openFileModal).toHaveBeenCalledWith(
+        router,
         currentRoute.value,
         'file-id'
       )
-      expect(push).toHaveBeenCalledWith('/files/file-id')
+      expect(push).not.toHaveBeenCalled()
     }
   )
 

@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { useOpenLink } from '/@/composables/useOpenLink'
 import { buildFilePath } from '/@/lib/apis'
-import { constructFileModalLocation, constructFilesPath } from '/@/router'
+import { constructFilesPath, openFileModal } from '/@/router'
 import type { FileId } from '/@/types/entity-ids'
 
 const useFileLink = (props: { fileId: FileId }) => {
@@ -21,15 +21,16 @@ const useFileLink = (props: { fileId: FileId }) => {
 
   /**
    * 通常クリック時は `?file={UUID}` を付けて背景の画面の上で
-   * モーダルを開く。モーダルを表示できないルートでは `/files/:id` へ
-   * 遷移する。修飾キー付きクリック等はhref通りの遷移に任せる。
+   * モーダルを開く。開閉で閲覧履歴のforward historyを破棄しないよう
+   * `openFileModal` がreplaceで開く。モーダルを表示できないルートでは
+   * `/files/:id` へ遷移する。修飾キー付きクリック等はhref通りの遷移に任せる。
    */
   const onFileLinkClick = (event: MouseEvent) => {
     if (event.defaultPrevented || !shouldOpenWithRouter(event)) {
       return
     }
     event.preventDefault()
-    router.push(constructFileModalLocation(route, props.fileId))
+    openFileModal(router, route, props.fileId)
   }
 
   const onFileDownloadLinkClick = () => {

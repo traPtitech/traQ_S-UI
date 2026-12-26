@@ -4,7 +4,8 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import { wait } from '/@/lib/basic/timer'
 import router, {
-  fileQueryKey,
+  constructCloseFileModalLocation,
+  getBackInterceptedFileModalId,
   getFileQueryId,
   getForwardFileModalId,
   modalHistorySequenceKey,
@@ -19,16 +20,22 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   const currentState = computed(() => modalState.value.at(-1))
 
   window.addEventListener('popstate', event => {
-    // 「進む」で `?file=` 付きエントリへ進もうとした場合は
-    // ルーターのguardが遷移をキャンセルして元の位置へ戻すため、
-    // その間の一瞬だけモーダルが開かないよう同期をスキップする。
+    // 「進む」で `?file=` 付きエントリへ進もうとした場合と、
+    // ファイルモーダルを開いた状態で「戻る」を押した場合は、
+    // ルーターのguardが遷移をキャンセル・捕捉してモーダルだけを
+    // 開閉するため、その間の一瞬だけ表示が切り替わらないよう
+    // 同期をスキップする。
     // 判定と履歴positionの追跡はルーター側に集約されている。
-    // 現在の `?file=` は遷移完了前のルートから読む。
-    const currentFileId = getFileQueryId(router.currentRoute.value.query)
-    const forwardFileId = getForwardFileModalId(event, currentFileId, router)
-    if (forwardFileId !== undefined) {
-      // guardがキャンセルして元の履歴位置へ戻すので、
-      // 戻った先のpopstateで同期する
+    // 現在のルートは遷移完了前のものから読む。
+    const currentRoute = router.currentRoute.value
+    const currentFileId = getFileQueryId(currentRoute.query)
+    if (
+      getForwardFileModalId(event, currentFileId, router) !== undefined ||
+      getBackInterceptedFileModalId(event, currentRoute, router) !== undefined
+    ) {
+      // guardが元の履歴位置へ戻すので、戻った先のpopstateで同期する
+      // (同一positionへの「戻る」はreplaceリダイレクトで閉じるため
+      // popstateは来ず、ルート変更側の同期で閉じる)
       return
     }
     // history.stateとstoreの同期をとる
@@ -76,8 +83,10 @@ const useModalStorePinia = defineStore('ui/modal', () => {
 
   /**
    * `?file={UUID}` クエリとファイルモーダルの表示を同期する。
-   * 現在の履歴エントリの `history.state` にモーダル状態を載せるため、
-   * 「戻る」でクエリごと前のエントリへ戻ればモーダルも閉じる。
+   * 開閉は現在の履歴エントリの置き換え (`router.replace`) で行い、
+   * モーダル状態はそのエントリの `history.state` に載せる。
+   * 「戻る」はルーターのguardが捕捉してクエリを取り除くため、
+   * 前の画面へ移動せずモーダルだけが閉じ、forward historyも残る。
    */
   const syncFileModal = (fileId: FileId | undefined) => {
     const historyModalState = history.state?.modalState as
@@ -157,7 +166,13 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * モーダルを閉じ、場合によって適切な処理をする
    */
   const popOrCloseModal = async () => {
-    if (isOnInitialModalRoute.value && modalState.value.length === 1) {
+    if (
+      // ファイルモーダルは履歴エントリを置き換えて開いているため、
+      // 履歴を戻らずクエリを取り除いて閉じる
+      // (戻ると前の画面へ移動してしまう)
+      currentState.value?.type === 'file' ||
+      (isOnInitialModalRoute.value && modalState.value.length === 1)
+    ) {
       await closeModal()
     } else {
       await popModal()
@@ -181,23 +196,25 @@ const useModalStorePinia = defineStore('ui/modal', () => {
   /**
    * モーダルを閉じ、現在の画面のURLからモーダル用のクエリを取り除く
    *
-   * これ以上戻るとtraQの外に出る時用のメソッド
-   * (例: `?file={UUID}`付きURLを直に開いた場合)。
+   * ファイルモーダルは履歴エントリを置き換えて開いているため、
+   * 閉じるときも履歴を戻らず `?file=` を取り除くreplaceで閉じる
+   * (`?file={UUID}`付きURLを直に開いた場合も同様)。
    * 現在のパスと他のクエリは維持するので、チャンネル・DM・
-   * クリップフォルダのいずれの上でも閉じられる。
-   * 注意: このメソッドをhistoryにstateが乗っている状態で呼ぶとhistoryとの同期を破壊するため、直接開いたファイル画面を閉じる等以外で呼ばない
+   * クリップフォルダのいずれの上でも閉じられ、
+   * forward historyも破棄されない。
+   * 注意: ファイルモーダル以外のモーダルは履歴にstateが乗っているため、
+   * このメソッドで閉じるとhistoryとの同期を破壊する。
+   * 直接開いた画面のモーダルを閉じる等以外で呼ばない
    */
   const closeModal = async () => {
     setModalState(modalState.value.slice(0, -1))
 
     const currentRoute = router.currentRoute.value
     if (getFileQueryId(currentRoute.query)) {
-      const query = { ...currentRoute.query }
-      delete query[fileQueryKey]
       // 完了前に後続の遷移 (モーダル内リンクのpush等) が走ると
       // キャンセルされて `?file=` が残るため、必ずawaitする
       await router
-        .replace({ path: currentRoute.path, query, hash: currentRoute.hash })
+        .replace(constructCloseFileModalLocation(currentRoute))
         .catch(() => undefined)
     }
   }
@@ -206,16 +223,17 @@ const useModalStorePinia = defineStore('ui/modal', () => {
    * 全てのモーダルを閉じる
    */
   const clearModal = async () => {
-    const length = modalState.value.length
     isClearingModal.value = true
     try {
-      for (let i = 0; i < length; i++) {
-        if (isOnInitialModalRoute.value && i === length - 1) {
-          await closeModal()
-          continue
+      // ファイルモーダルはreplaceで、それ以外は履歴を戻って閉じるため、
+      // スタックの並びによらず最上段から1つずつ閉じる
+      while (modalState.value.length > 0) {
+        const length = modalState.value.length
+        await popOrCloseModal()
+        if (modalState.value.length >= length) {
+          // 同期のずれ等で閉じられなかった場合は無限ループを避けて止める
+          break
         }
-
-        await popModal()
       }
     } finally {
       isClearingModal.value = false
