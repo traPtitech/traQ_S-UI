@@ -93,6 +93,22 @@ const fake = vi.hoisted(() => {
       this.addEventListener(type, listener)
       return this
     }
+    once(type: string, listener: () => void) {
+      const wrapped = () => {
+        this.off(type, listener)
+        listener()
+      }
+      this.onceListeners.set(listener, wrapped)
+      return this.on(type, wrapped)
+    }
+    private readonly onceListeners = new Map<() => void, () => void>()
+    off(type: string, listener: () => void) {
+      this.removeEventListener(
+        type,
+        this.onceListeners.get(listener) ?? listener
+      )
+      return this
+    }
     setMuted(muted: boolean) {
       this.isMuted = muted
       this.listeners
@@ -1314,15 +1330,19 @@ describe('useLiveKitSDK sessions', () => {
       vi.stubGlobal('AudioContext', fake.FakeAudioContext)
     })
 
-    it('gives the camera back when it ended before the camera was allowed', async () => {
+    it('does not wait for the camera permission', async () => {
       const { camera, screen, permission, starting } = await prepare()
       screen.end()
-      permission.resolve()
 
       await expect(starting).resolves.toBe(false)
-      expect(camera.stopped).toBe(true)
       expect(sdk.isCameraStarting.value).toBe(false)
       expect(toast.addErrorToast.mock.calls).toEqual([[lostMessage]])
+
+      // 後から許可されたカメラは、使わずに止める
+      permission.resolve()
+      await vi.waitFor(() => expect(camera.stopped).toBe(true))
+      expect(fake.FakeProcessor.instances).toEqual([])
+      expect(publishedCameras()).toEqual([])
     })
 
     it('gives the camera back when it ends before the background is ready', async () => {
@@ -1457,6 +1477,43 @@ describe('useLiveKitSDK sessions', () => {
     expect(fake.log).toContain(
       `room1.setAttributes ${JSON.stringify({ [video.sid ?? '']: '' })}`
     )
+  })
+
+  it('gives up a screen share ended while another video is being published', async () => {
+    await join('a')
+    const publishing = defer()
+    const { localParticipant } = room(0)
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      await publishing.promise
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return await publish(track)
+    })
+    getUserMedia.mockResolvedValue({
+      getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+    })
+    const startingCamera = sdk.addCameraTrack()
+    await vi.waitFor(() =>
+      expect(localParticipant.publishTrack).toHaveBeenCalledTimes(2)
+    )
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    const sharing = sdk.addScreenShareTrack()
+    await settle()
+
+    video.end()
+
+    expect(audio.stopped).toBe(true)
+    expect(sdk.isScreenShareStarting.value).toBe(false)
+    publishing.resolve()
+    await expect(startingCamera).resolves.toBe(true)
+    await expect(sharing).resolves.toBe(false)
+    expect(localParticipant.publishTrack).toHaveBeenCalledTimes(2)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
   it('releases the media of a camera that is on when leaving', async () => {

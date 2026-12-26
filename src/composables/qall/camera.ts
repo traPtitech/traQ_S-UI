@@ -78,19 +78,26 @@ export class Camera {
         this.screen = await pickScreen()
         if (this.stopIfLate() || !this.screen) return undefined
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: options.device?.deviceId }
-      })
-      const source = stream.getVideoTracks()[0]
-      this.source = source
-      if (this.stopIfLate()) return undefined
-      if (!source) throw new Error('Failed to get video track')
-
+      const source = await this.waitUnlessLost(
+        navigator.mediaDevices
+          .getUserMedia({ video: { deviceId: options.device?.deviceId } })
+          .then(stream => this.adoptSource(stream))
+      )
+      if (!source) return undefined
       return await this.waitUnlessLost(this.process(source, options))
     } catch (e) {
       this.stop()
       throw e
     }
+  }
+
+  /** 取れたカメラを持つ。待つ間に止められていたら、その場で止めてundefined */
+  private adoptSource(stream: MediaStream) {
+    const source = stream.getVideoTracks()[0]
+    this.source = source
+    if (this.stopIfLate()) return undefined
+    if (!source) throw new Error('Failed to get video track')
+    return source
   }
 
   /** 背景を加工したトラックを用意する。途中で止められたらundefined */

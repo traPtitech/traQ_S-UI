@@ -1,5 +1,5 @@
 import type { LocalTrack } from 'livekit-client'
-import { Track, createLocalScreenTracks } from 'livekit-client'
+import { Track, TrackEvent, createLocalScreenTracks } from 'livekit-client'
 
 import { isScreenPickerClosed } from '/@/lib/qall/screenPicker'
 import { useToastStore } from '/@/store/ui/toast'
@@ -50,6 +50,9 @@ export const resendScreenShareAttribute = async (
   }
 }
 
+const getVideoTrack = (tracks: LocalTrack[]) =>
+  tracks.find(t => t.kind === Track.Kind.Video)
+
 const publishScreenShare = async (
   target: CallSession,
   localTracks: LocalTrack[],
@@ -57,7 +60,7 @@ const publishScreenShare = async (
 ) => {
   const { localParticipant } = target.room
   const publishedTracks: LocalTrack[] = []
-  const videoTrack = localTracks.find(t => t.kind === Track.Kind.Video)
+  const videoTrack = getVideoTrack(localTracks)
   const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
   const shouldAbort = () =>
     isCancelled() ||
@@ -109,6 +112,10 @@ export const startScreenShare = async (
   let localTracks: LocalTrack[] = []
   const stop = () => localTracks.forEach(t => t.stop())
   const { isCancelled, finish } = target.start('screenShare', stop)
+  // ほかの映像の公開を待つ間にブラウザから共有を止められたら、開始をやめる
+  const cancel = () => {
+    if (!isCancelled()) target.cancelStarts('screenShare')
+  }
   try {
     try {
       localTracks = await createLocalScreenTracks({
@@ -128,6 +135,7 @@ export const startScreenShare = async (
       stop()
       return false
     }
+    getVideoTrack(localTracks)?.once(TrackEvent.Ended, cancel)
     return await target.runVideoOperation(() =>
       publishScreenShare(target, localTracks, isCancelled)
     )
@@ -139,6 +147,7 @@ export const startScreenShare = async (
     addErrorToast('スクリーン共有に失敗しました')
     return false
   } finally {
+    getVideoTrack(localTracks)?.off(TrackEvent.Ended, cancel)
     finish()
   }
 }
