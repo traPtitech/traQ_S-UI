@@ -207,9 +207,9 @@ const useRouteWatcher = () => {
     // このコールバックは古い遷移のものなので何もしない
     // (新しいルートを上書きしたりnot-foundにしたりしない)
     const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    if (isStale()) return
 
     if (!file) {
-      if (isStale()) return
       // ファイルがなかった
       state.view = 'not-found'
       return

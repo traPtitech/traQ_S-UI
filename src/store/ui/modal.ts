@@ -26,12 +26,7 @@ const useModalStorePinia = defineStore('ui/modal', () => {
     // 現在の `?file=` は遷移完了前のルートから読む。
     const currentFileId = getFileQueryId(router.currentRoute.value.query)
     const forwardFileId = getForwardFileModalId(event, currentFileId, router)
-    if (
-      forwardFileId !== undefined &&
-      !modalState.value.some(
-        state => state.type === 'file' && state.id === forwardFileId
-      )
-    ) {
+    if (forwardFileId !== undefined) {
       // guardがキャンセルして元の履歴位置へ戻すので、
       // 戻った先のpopstateで同期する
       return
