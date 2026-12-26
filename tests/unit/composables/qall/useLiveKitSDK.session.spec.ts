@@ -1608,6 +1608,22 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isMicOn.value).toBe(true)
   })
 
+  it('sends sound again after the browser stopped the microphone', async () => {
+    await join('a')
+    const context = at(microphoneContexts(), 0)
+    // 電話などで止められると、操作するまで動かせない
+    context.state = 'interrupted'
+
+    document.dispatchEvent(new Event('pointerup'))
+    await vi.waitFor(() => expect(context.state).toBe('running'))
+
+    context.state = 'interrupted'
+    await sdk.leaveRoom({ silent: true })
+    document.dispatchEvent(new Event('pointerup'))
+    await settle()
+    expect(context.state).toBe('interrupted')
+  })
+
   it('shows the microphone as it is when muting fails', async () => {
     await join('a')
     const micPublication = Array.from(
