@@ -22,7 +22,8 @@ const useFileLink = (props: { fileId: FileId }) => {
   /**
    * 通常クリック時は `?file={UUID}` を付けて背景の画面の上で
    * モーダルを開く。開閉で閲覧履歴のforward historyを破棄しないよう
-   * `openFileModal` がreplaceで開く。モーダルを表示できないルートでは
+   * `openFileModal` が原則replaceで開く (保持すべきforward historyが
+   * ない場合はpush)。モーダルを表示できないルートでは
    * `/files/:id` へ遷移する。修飾キー付きクリック等はhref通りの遷移に任せる。
    */
   const onFileLinkClick = (event: MouseEvent) => {

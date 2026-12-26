@@ -24,6 +24,7 @@ export {
   getBackInterceptedFileModalId,
   getFileQueryId,
   getForwardFileModalId,
+  isFileModalPushed,
   isFileModalRoute,
   modalHistorySequenceKey,
   nextModalHistorySequence,

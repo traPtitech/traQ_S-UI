@@ -8,6 +8,7 @@ import router, {
   constructFileModalLocation,
   getFileQueryId,
   getForwardFileModalId,
+  isFileModalPushed,
   isFileModalRoute,
   openFileModal
 } from '/@/router'
@@ -103,12 +104,11 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     })
   }
 
-  /** 現在の画面の上でファイルモーダルを開く (replaceで開く実経路) */
+  /** 現在の画面の上でファイルモーダルを開く (実経路) */
   const openFile = (id: string = fileId) =>
     openFileModal(router, router.currentRoute.value, id)
 
   beforeEach(async () => {
-    modalStore.isOnInitialModalRoute.value = false
     await router.push(channelPath).catch(() => undefined)
     modalStore.clearModalState()
     await waitForExpectation(() => {
@@ -303,10 +303,11 @@ describe('ファイルモーダル (?file=クエリ)', () => {
   })
 
   test('入れ子モーダルの上で開いて「戻る」ではファイルだけ閉じる', async () => {
-    // 同一positionのエントリ (入れ子モーダル) の上で開く場合
+    // 他モーダルが開いている場合はpushで開き、positionが進む
     await router.push('/channels/prev')
     await router.push(channelPath)
     modalStore.pushModal({ type: 'user', id: 'user-id' })
+    const historyPosition = window.history.state.position as number
     await openFile()
     await waitForExpectation(() => {
       expect(modalStore.currentState.value).toEqual({
@@ -314,6 +315,8 @@ describe('ファイルモーダル (?file=クエリ)', () => {
         id: fileId
       })
     })
+    expect(window.history.state.position).toBe(historyPosition + 1)
+    expect(isFileModalPushed()).toBe(true)
 
     await traverseHistory(() => window.history.back())
     await waitForExpectation(() => {
@@ -331,8 +334,142 @@ describe('ファイルモーダル (?file=クエリ)', () => {
       expect(window.history.state.current).toBe(channelPath)
     })
 
+    // 下の履歴エントリが汚染されていないため、
+    // ユーザーモーダルを閉じても前のチャンネルへ移動しない
     await modalStore.clearModal()
     await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toBeUndefined()
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+    })
+  })
+
+  test('入れ子モーダルの上で開いてUI操作で閉じると入れ子モーダルへ戻る', async () => {
+    await router.push('/channels/prev')
+    await router.push(channelPath)
+    modalStore.pushModal({ type: 'user', id: 'user-id' })
+    await openFile()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+      expect(isFileModalPushed()).toBe(true)
+    })
+
+    await modalStore.popOrCloseModal()
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value?.type).toBe('user')
+    })
+
+    await modalStore.clearModal()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toBeUndefined()
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+    })
+  })
+
+  test('前後の履歴がない場合はpushで開き、「戻る」とUI操作で閉じる', async () => {
+    // 新規タブ / PWA起動直後 / 外部サイト遷移直後を再現する
+    // (Vue Routerのhistory.stateのback/forwardがどちらもnull)
+    window.history.replaceState(
+      { ...window.history.state, back: null, forward: null },
+      ''
+    )
+    const historyPosition = window.history.state.position as number
+    await openFile()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: fileId
+      })
+    })
+    // 「戻る」で閉じられるよう履歴エントリが積まれる
+    expect(window.history.state.position).toBe(historyPosition + 1)
+    expect(isFileModalPushed()).toBe(true)
+
+    // 別ファイルへの切り替えはreplaceのままで目印を引き継ぐ
+    await openFile(otherFileId)
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value).toEqual({
+        type: 'file',
+        id: otherFileId
+      })
+    })
+    expect(window.history.state.position).toBe(historyPosition + 1)
+    expect(isFileModalPushed()).toBe(true)
+
+    // 「戻る」で前の画面へ移動せず閉じる
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
+
+    // 閉じた後の「進む」では再表示されない
+    await expectForwardCancelled()
+
+    // UI操作 (popOrCloseModal) でも履歴を戻って閉じる
+    window.history.replaceState(
+      { ...window.history.state, back: null, forward: null },
+      ''
+    )
+    await openFile()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+      expect(isFileModalPushed()).toBe(true)
+    })
+    await modalStore.popOrCloseModal()
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
+      expect(modalStore.currentState.value).toBeUndefined()
+    })
+    await expectForwardCancelled()
+  })
+
+  test('「戻る」捕捉中に別ナビが割り込んでも次の「戻る」で閉じる', async () => {
+    await router.push('/channels/prev')
+    await router.push(channelPath)
+    await openFile()
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
+
+    // 「戻る」捕捉 (復帰待ち登録) の直後に別のナビゲーションを
+    // 割り込ませ、競合する遷移をキャンセルさせる
+    let delaySlowRoute = true
+    const removeGuard = router.beforeEach(to => {
+      if (delaySlowRoute && to.query['slow'] !== undefined) {
+        delaySlowRoute = false
+        return new Promise<boolean>(resolve =>
+          setTimeout(() => resolve(true), 50)
+        )
+      }
+      return true
+    })
+    try {
+      // popstate配送とguardの捕捉 (復帰待ち登録) を待ってから割り込む
+      await traverseHistory(() => window.history.back())
+      // 同じURLへのforce遷移なら「戻る」捕捉に引っかからずに割り込める
+      const slowNavigation = router
+        .push({
+          path: channelPath,
+          query: { file: fileId, slow: '1' },
+          force: true
+        })
+        .catch(() => undefined)
+      await router
+        .push({ path: channelPath, query: { file: fileId }, force: true })
+        .catch(() => undefined)
+      await slowNavigation
+    } finally {
+      removeGuard()
+    }
+    await waitForExpectation(() => {
+      expect(modalStore.currentState.value?.type).toBe('file')
+    })
+
+    // 復帰待ちが残っていなければ、次の「戻る」で閉じられる
+    await traverseHistory(() => window.history.back())
+    await waitForExpectation(() => {
+      expect(router.currentRoute.value.fullPath).toBe(channelPath)
       expect(modalStore.currentState.value).toBeUndefined()
     })
   })
@@ -361,7 +498,6 @@ describe('ファイルモーダル (?file=クエリ)', () => {
         id: fileId
       })
     })
-    modalStore.isOnInitialModalRoute.value = true
 
     await modalStore.popOrCloseModal()
     await waitForExpectation(() => {
@@ -378,7 +514,6 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     await waitForExpectation(() => {
       expect(modalStore.currentState.value?.type).toBe('file')
     })
-    modalStore.isOnInitialModalRoute.value = true
     modalStore.pushModal({ type: 'user', id: 'user-id' })
 
     await traverseHistory(() => window.history.back())
@@ -403,7 +538,6 @@ describe('ファイルモーダル (?file=クエリ)', () => {
     await waitForExpectation(() => {
       expect(modalStore.currentState.value?.type).toBe('file')
     })
-    modalStore.isOnInitialModalRoute.value = true
     modalStore.pushModal({ type: 'user', id: 'user-id' })
 
     // ユーザーモーダル内リンク (await clearModal() → router.push) 相当

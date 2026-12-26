@@ -1,4 +1,5 @@
 import type { LocationQuery, Router } from 'vue-router'
+import { NavigationFailureType, isNavigationFailure } from 'vue-router'
 
 import { getFirstQuery } from '/@/lib/basic/url'
 
@@ -31,21 +32,24 @@ export const isFileModalRoute = (
   )
 }
 
+type FileModalRouteLocation = {
+  name?: string | symbol | null
+  path: string
+  query: LocationQuery
+  hash: string
+}
+
 /**
  * ファイルを開く遷移先を組み立てる。`?file=` でモーダルを表示できる
  * ルートでは現在のパス・既存クエリ・ハッシュを維持して `?file={UUID}` を
  * 付け、それ以外のルート (not-found 等) では `/files/:id` へ遷移する
  * (付けてもモーダルが開かないため)。
- * 開閉は閲覧履歴に影響させないため、表示できるルートでは
- * `openFileModal` がこの遷移先へ `router.replace` する。
+ * 開閉は閲覧履歴に影響させないため、表示できるルートでは原則
+ * `openFileModal` がこの遷移先へ `router.replace` する
+ * (保持すべきforward historyがない場合のみ `router.push` する)。
  */
 export const constructFileModalLocation = (
-  currentRoute: {
-    name?: string | symbol | null
-    path: string
-    query: LocationQuery
-    hash: string
-  },
+  currentRoute: FileModalRouteLocation,
   fileId: string
 ) =>
   isFileModalRoute(currentRoute.name)
@@ -56,20 +60,52 @@ export const constructFileModalLocation = (
       }
     : constructFilesPath(fileId)
 
-type FileModalRouteLocation = {
-  name?: string | symbol | null
-  path: string
-  query: LocationQuery
-  hash: string
-}
+/**
+ * `router.push` で開いたファイルモーダルの履歴エントリに載せる目印。
+ * このエントリでは「戻る」もUI操作での閉じ方も履歴を1つ戻るだけで
+ * 自然に閉じられるため、guardの「戻る」捕捉や `router.replace` での
+ * 閉じ方を使わない。
+ */
+export const fileModalPushedKey = 'fileModalPushed'
+
+export const isFileModalPushed = (state: unknown = window.history.state) =>
+  (state as Record<string, unknown> | null)?.[fileModalPushedKey] === true
 
 /**
- * ファイルモーダルを開く。表示できるルートでは現在の履歴エントリを
+ * 現在の履歴エントリが `router.push` で開いたファイルモーダルかどうか。
+ * 「戻る」捕捉の判定時点では `history.state` が遷移先エントリのものに
+ * なっているため、遷移元エントリの目印はここで追跡する
+ * (`installFileModalHistoryGuard` の `afterEach` で更新する)。
+ */
+let lastEntryFileModalPushed = isFileModalPushed()
+
+/**
+ * `openFileModal` の `router.push` が完了したら、遷移先エントリへ
+ * 目印を載せるための保留フラグ (`afterEach` で消費する)。
+ */
+let pendingFileModalPush = false
+
+/**
+ * ファイルモーダルを開く。表示できるルートでは原則、現在の履歴エントリを
  * `?file={UUID}` 付きへ置き換える (`router.replace`) ため、
  * 「進む」側の閲覧履歴 (forward history) は破棄されない。
  * 閉じるときもクエリを取り除く `router.replace` で元のURLへ戻し、
  * 開いている間の「戻る」は guard が捕捉してモーダルだけを閉じる
  * (`installFileModalHistoryGuard`)。
+ *
+ * ただし保持すべきforward historyが存在しない以下の場合は
+ * `router.push` で開き、履歴エントリに目印 (`fileModalPushedKey`) を載せる。
+ * 「戻る」でもUI操作 (`popModal`) でも履歴を1つ戻って自然に閉じられ、
+ * 閉じた後の「進む」はforward guardでブロックされる。
+ * - 新規タブ / PWA起動直後 / 外部サイト遷移直後
+ *   (`history.state` の `back` も `forward` もない)。
+ *   `replace` だと「戻る」が無効のままになったり外部サイトへ
+ *   離脱してしまったりする
+ * - 既に他のモーダル (`pushModal`) が開いている。
+ *   `pushModal` の時点でforward historyは存在せず、`router.push` で
+ *   Vue Routerの `position` が進むため、同一 `position` のエントリへの
+ *   「戻る」向けの特別扱いが不要になる
+ *
  * 表示できないルートでは通常の画面遷移として `/files/:id` へ進む。
  */
 export const openFileModal = (
@@ -78,9 +114,26 @@ export const openFileModal = (
   fileId: string
 ) => {
   const location = constructFileModalLocation(currentRoute, fileId)
-  return isFileModalRoute(currentRoute.name)
-    ? targetRouter.replace(location)
-    : targetRouter.push(location)
+  if (!isFileModalRoute(currentRoute.name)) {
+    return targetRouter.push(location)
+  }
+  const state = window.history.state as {
+    back?: string | null
+    forward?: string | null
+    modalState?: { type?: string }[]
+  } | null
+  const topModalType = state?.modalState?.at(-1)?.type
+  // 既にファイルモーダルが開いている場合の切り替えは
+  // 現在のエントリの置き換えでよい (目印は `afterEach` で引き継ぐ)
+  const shouldPush =
+    !getFileQueryId(currentRoute.query) &&
+    topModalType !== 'file' &&
+    (topModalType !== undefined || (!state?.back && !state?.forward))
+  if (!shouldPush) {
+    return targetRouter.replace(location)
+  }
+  pendingFileModalPush = true
+  return targetRouter.push(location)
 }
 
 /** ファイルモーダルを閉じる遷移先 (現在のURLから `?file=` だけを取り除く) */
@@ -121,9 +174,13 @@ let lastHistoryPosition = getHistoryPosition() ?? 0
 let lastHistorySequence = getHistorySequence() ?? 0
 let nextHistorySequence = lastHistorySequence
 
-const stampHistorySequence = (sequence: number) => {
+const stampHistorySequence = (sequence: number, fileModalPushed = false) => {
   window.history.replaceState(
-    { ...window.history.state, [modalHistorySequenceKey]: sequence },
+    {
+      ...window.history.state,
+      [modalHistorySequenceKey]: sequence,
+      ...(fileModalPushed ? { [fileModalPushedKey]: true } : {})
+    },
     ''
   )
   lastHistoryPosition = getHistoryPosition() ?? lastHistoryPosition
@@ -178,16 +235,22 @@ const isBackwardHistoryEntry = (
  * 対象ルート・`fileId` 比較・forward判定を共有する。
  */
 const resolveBlockedForwardFileId = (
-  to: { name?: string | symbol | null; query: LocationQuery },
+  to: { name?: string | symbol | null; query: LocationQuery; fullPath: string },
   currentFileId: string | undefined,
   position: number | undefined,
-  sequence: number | undefined
+  sequence: number | undefined,
+  stateCurrentFullPath: string | undefined
 ) => {
   const fileId = getFileQueryId(to.query)
   if (
     !isFileModalRoute(to.name) ||
     !fileId ||
     fileId === currentFileId ||
+    // popstateでは `history.state.current` が遷移先を指す。
+    // push/replaceでは遷移元を指したままなので、
+    // 遷移先と一致しない場合は履歴遷移ではない
+    // (pop遷移の完了前に割り込んだ遷移を誤って捕捉しないため)
+    to.fullPath !== stateCurrentFullPath ||
     !isForwardHistoryEntry(position, sequence)
   ) {
     return undefined
@@ -201,26 +264,38 @@ const resolveBlockedForwardFileId = (
  * `?file=` 付きエントリの前後は閲覧履歴のエントリであり、
  * そのまま戻るとモーダルを閉じる代わりに前の画面へ移動してしまう。
  * guardはこの遷移を捕捉してモーダルだけを閉じる。
- * 入れ子モーダルを閉じる「戻る」(同一URLのエントリへ戻る) は対象外。
+ * 入れ子モーダルを閉じる「戻る」(同一URLのエントリへ戻る) と、
+ * `router.push` で開いたエントリからの「戻る」(自然に閉じる) は対象外。
  * push/replaceでは `history.state` が遷移元のままなので
  * backwardにはならず、リンククリック等の画面遷移は捕捉されない。
  */
+type FileModalFromLocation = {
+  name?: string | symbol | null
+  query: LocationQuery
+  fullPath: string
+}
+
 const resolveBackInterceptedFileId = (
   to: { fullPath: string },
-  from: {
-    name?: string | symbol | null
-    query: LocationQuery
-    fullPath: string
-  },
+  from: FileModalFromLocation,
   position: number | undefined,
-  sequence: number | undefined
+  sequence: number | undefined,
+  stateCurrentFullPath: string | undefined
 ) => {
   const fileId = isFileModalRoute(from.name)
     ? getFileQueryId(from.query)
     : undefined
   if (
     !fileId ||
+    // `router.push` で開いたエントリでは「戻る」で自然に閉じるため捕捉しない
+    lastEntryFileModalPushed ||
     to.fullPath === from.fullPath ||
+    // popstateでは `history.state.current` が遷移先を指す。
+    // push/replaceでは遷移元を指したままなので、
+    // 遷移先と一致しない場合は履歴遷移ではない
+    // (入れ子モーダルを「戻る」で閉じた直後のcloseModalのreplace等を
+    // 同一positionへの「戻る」と誤認しないため)
+    to.fullPath !== stateCurrentFullPath ||
     !isBackwardHistoryEntry(position, sequence)
   ) {
     return undefined
@@ -248,11 +323,13 @@ export const getForwardFileModalId = (
 ) => {
   const current = event.state?.current as string | undefined
   if (!current) return undefined
+  const to = targetRouter.resolve(current)
   return resolveBlockedForwardFileId(
-    targetRouter.resolve(current),
+    to,
     currentFileId,
     getHistoryPosition(event.state),
-    getHistorySequence(event.state)
+    getHistorySequence(event.state),
+    to.fullPath
   )
 }
 
@@ -265,20 +342,18 @@ export const getForwardFileModalId = (
  */
 export const getBackInterceptedFileModalId = (
   event: PopStateEvent,
-  currentRoute: {
-    name?: string | symbol | null
-    query: LocationQuery
-    fullPath: string
-  },
+  currentRoute: FileModalFromLocation,
   targetRouter: Pick<Router, 'resolve'>
 ) => {
   const current = event.state?.current as string | undefined
   if (!current) return undefined
+  const to = targetRouter.resolve(current)
   return resolveBackInterceptedFileId(
-    targetRouter.resolve(current),
+    to,
     currentRoute,
     getHistoryPosition(event.state),
-    getHistorySequence(event.state)
+    getHistorySequence(event.state),
+    to.fullPath
   )
 }
 
@@ -286,7 +361,7 @@ export const getBackInterceptedFileModalId = (
  * ファイルモーダルの開閉が閲覧履歴に影響しないよう、履歴遷移を
  * 捕捉するguardを登録する。
  *
- * 開閉自体は `router.replace` で行う (`openFileModal` と
+ * 開閉自体は原則 `router.replace` で行う (`openFileModal` と
  * モーダルストアの `closeModal`) ため、forward historyは破棄されない。
  * その代わり、開いている間の「戻る」は前の画面への移動ではなく
  * モーダルを閉じる操作として捕捉する:
@@ -294,6 +369,8 @@ export const getBackInterceptedFileModalId = (
  * 戻ったことを確認してから `?file=` を取り除くreplaceで閉じる。
  * 「進む」側のエントリには触れないので、その後の「進む」で
  * 元のforward先へ移動できる。
+ * `router.push` で開いたエントリ (`openFileModal` のフォールバック) では
+ * 「戻る」で自然に閉じるため捕捉しない。
  *
  * あわせて、ブラウザの「進む」で閉じたファイルモーダルが再び
  * 開かないよう、`?file=`付きエントリへのforward遷移自体を
@@ -310,14 +387,20 @@ export const installFileModalHistoryGuard = (targetRouter: Router) => {
   lastHistoryPosition = getHistoryPosition() ?? lastHistoryPosition
   lastHistorySequence = getHistorySequence() ?? lastHistorySequence
   nextHistorySequence = Math.max(nextHistorySequence, lastHistorySequence)
+  lastEntryFileModalPushed = isFileModalPushed()
 
   // 初期エントリにもカウンタを載せておく
   if (getHistorySequence() === undefined) {
     stampHistorySequence(lastHistorySequence)
   }
 
-  // 「戻る」捕捉後の復帰待ちが二重に登録されないようにする
-  let isCloseAfterRestorePending = false
+  /**
+   * 「戻る」捕捉後の復帰待ち。復帰popstateが来ないまま
+   * 別のナビゲーションに割り込まれた場合に備え、
+   * リスナー解除とフラグリセットをまとめて行えるようにする。
+   */
+  let pendingCloseAfterRestore:
+    { fromFullPath: string; cancel: () => void } | undefined
   /**
    * キャンセルした「戻る」が元の履歴位置へ戻るpopstateを待ち、
    * 戻ったエントリに対して `?file=` を取り除くreplaceで閉じる。
@@ -329,11 +412,10 @@ export const installFileModalHistoryGuard = (targetRouter: Router) => {
     fromFullPath: string,
     closeLocation: ReturnType<typeof constructCloseFileModalLocation>
   ) => {
-    if (isCloseAfterRestorePending) return
-    isCloseAfterRestorePending = true
+    if (pendingCloseAfterRestore) return
     const onPopState = (event: PopStateEvent) => {
+      pendingCloseAfterRestore = undefined
       window.removeEventListener('popstate', onPopState)
-      isCloseAfterRestorePending = false
       const current = event.state?.current as string | undefined
       // 直接表示のエントリではエンコード表記がfullPathと異なる場合が
       // あるため、解決後のfullPathで比較する
@@ -346,41 +428,40 @@ export const installFileModalHistoryGuard = (targetRouter: Router) => {
         targetRouter.replace(closeLocation).catch(() => undefined)
       })
     }
+    pendingCloseAfterRestore = {
+      fromFullPath,
+      cancel: () => {
+        pendingCloseAfterRestore = undefined
+        window.removeEventListener('popstate', onPopState)
+      }
+    }
     window.addEventListener('popstate', onPopState)
   }
-
-  // 同一positionのエントリへの「戻る」をreplaceリダイレクトで
-  // 閉じる際、そのリダイレクト遷移自体を再捕捉しないための目印
-  let pendingRedirectCloseFullPath: string | undefined
 
   targetRouter.beforeEach((to, from) => {
     // 初回遷移 (直接表示) は対象外
     if (from.matched.length === 0) return true
 
-    if (pendingRedirectCloseFullPath === to.fullPath) {
-      pendingRedirectCloseFullPath = undefined
-      return true
-    }
-
     const position = getHistoryPosition()
     const sequence = getHistorySequence()
+    const stateCurrent = window.history.state?.current as string | undefined
+    const stateCurrentFullPath = stateCurrent
+      ? targetRouter.resolve(stateCurrent).fullPath
+      : undefined
 
-    if (resolveBackInterceptedFileId(to, from, position, sequence)) {
-      const closeLocation = constructCloseFileModalLocation(from)
-      if (position === lastHistoryPosition) {
-        // 同一positionのエントリへの「戻る」(入れ子モーダルの上に
-        // ファイルを開いた場合等) は、キャンセルしてもVue Routerが
-        // 元の位置へ戻さず、逆方向へ1つ戻してしまう
-        // (deltaが0のpopでは方向を判別できないため)。
-        // 代わりに「戻る」先のエントリを閉じた状態のURLへ
-        // replaceリダイレクトしてモーダルだけを閉じる。
-        // この場合forward側に `?file=` 付きエントリが残るが、
-        // 「進む」では下のforwardキャンセルで再表示されない
-        pendingRedirectCloseFullPath =
-          targetRouter.resolve(closeLocation).fullPath
-        return { ...closeLocation, replace: true, force: true }
-      }
-      scheduleCloseAfterRestore(from.fullPath, closeLocation)
+    if (
+      resolveBackInterceptedFileId(
+        to,
+        from,
+        position,
+        sequence,
+        stateCurrentFullPath
+      )
+    ) {
+      scheduleCloseAfterRestore(
+        from.fullPath,
+        constructCloseFileModalLocation(from)
+      )
       return false
     }
 
@@ -389,7 +470,8 @@ export const installFileModalHistoryGuard = (targetRouter: Router) => {
         to,
         getFileQueryId(from.query),
         position,
-        sequence
+        sequence,
+        stateCurrentFullPath
       )
     ) {
       return false
@@ -398,17 +480,51 @@ export const installFileModalHistoryGuard = (targetRouter: Router) => {
   })
 
   targetRouter.afterEach((to, _from, failure) => {
-    if (pendingRedirectCloseFullPath === to.fullPath) {
-      pendingRedirectCloseFullPath = undefined
+    if (failure) {
+      // 「戻る」捕捉で `return false` した直後、Vue Routerが元の
+      // 履歴位置へ戻す前に別のナビゲーションが割り込んで
+      // `cancelled` になると、復帰popstateが来ずリスナーと
+      // フラグが残って次の「戻る」捕捉が無視されてしまうため、
+      // キャンセル時にも復帰待ちを解除する
+      // (捕捉自体の `aborted` では解除しない)
+      if (isNavigationFailure(failure, NavigationFailureType.cancelled)) {
+        pendingCloseAfterRestore?.cancel()
+      }
+      pendingFileModalPush = false
+      return
     }
-    if (failure) return
+    // 復帰待ちの間に別の画面への遷移が完了した場合も、
+    // 復帰popstateで古いエントリを書き換えないよう解除する
+    if (
+      pendingCloseAfterRestore &&
+      to.fullPath !== pendingCloseAfterRestore.fromFullPath
+    ) {
+      pendingCloseAfterRestore.cancel()
+    }
     const position = getHistoryPosition() ?? lastHistoryPosition
     const sequence = getHistorySequence()
+    // `router.push` で開いたファイルモーダルの目印。
+    // push完了時は保留フラグから、replace (別ファイルへの切り替えや
+    // リダイレクト) では置き換え前のエントリから引き継ぎ、
+    // popstateで到達した既存エントリではそのエントリの目印を読む
+    const fileModalPushed =
+      pendingFileModalPush ||
+      isFileModalPushed() ||
+      (position === lastHistoryPosition &&
+        lastEntryFileModalPushed &&
+        isFileModalRoute(to.name) &&
+        !!getFileQueryId(to.query))
+    pendingFileModalPush = false
+    lastEntryFileModalPushed = fileModalPushed
     if (sequence !== undefined) {
       // popstateで到達した既存エントリ
       lastHistoryPosition = position
       lastHistorySequence = sequence
       nextHistorySequence = Math.max(nextHistorySequence, sequence)
+      if (fileModalPushed && !isFileModalPushed()) {
+        // replaceで目印だけ落ちたエントリへ書き戻す
+        stampHistorySequence(sequence, true)
+      }
       return
     }
     // Vue Routerのpush/replaceが `history.state` を書き直して
@@ -418,7 +534,8 @@ export const installFileModalHistoryGuard = (targetRouter: Router) => {
     stampHistorySequence(
       position > lastHistoryPosition
         ? ++nextHistorySequence
-        : lastHistorySequence
+        : lastHistorySequence,
+      fileModalPushed
     )
   })
 }

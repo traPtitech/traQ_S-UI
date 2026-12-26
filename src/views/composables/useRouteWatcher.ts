@@ -36,8 +36,7 @@ const useRouteWatcher = () => {
   const { fetchMessage, fetchFileMetaData } = useMessagesStore()
   const { channelPathStringToId, channelIdToLink } = useChannelPath()
   const { closeNav } = useNavigationController()
-  const { isOnInitialModalRoute, syncFileModal, clearModalState } =
-    useModalStore()
+  const { syncFileModal, clearModalState } = useModalStore()
   const { getStartupChannelId, getStartupChannelPath } = useBrowserSettings()
   const { channelTree } = useChannelTree()
   const {
@@ -364,26 +363,16 @@ const useRouteWatcher = () => {
     }
 
     if (redirected) {
-      // 初回判定と isOnInitialModalRoute の更新はリダイレクト先に任せる。
-      // リダイレクト先の処理が先に完了している場合に、ここで
-      // isOnInitialModalRoute を落とすと直接表示の判定を上書きしてしまう
+      // 初回判定はリダイレクト先に任せる
       return
     }
 
     if (state.isInitialView) {
-      // `?file=` 付きURLを直接開いた場合は、
-      // 閉じるときに履歴を戻らずクエリを取り除く
-      const isInitialFileModal = !!activeFileQuery.value
-      isOnInitialModalRoute.value = isInitialFileModal
-      if (!isInitialFileModal) {
+      if (!activeFileQuery.value) {
         // 初回表示かつモーダルを表示する必要がない状態なので、stateをクリア
         clearModalState()
       }
       state.isInitialView = false
-    } else {
-      // 画面遷移したら「直接開いたモーダル」ではなくなる
-      // (not-foundから戻った場合等にフラグが残らないようにする)
-      isOnInitialModalRoute.value = false
     }
     // 最終ルート確定後に同期し直す。無効チャンネル + `?file=` の
     // 初回表示では、先に同期した `history.state.modalState` が
@@ -404,7 +393,7 @@ const useRouteWatcher = () => {
   // 両 `watch` のコールバックを無視する。未ログインで `?file=` 付き
   // URLを開くと MainPage が keep-alive 配下に残ったまま /login へ
   // 遷移し、ログイン後に戻った際 watch と trigger の二重実行で
-  // `isOnInitialModalRoute` が上書きされてしまうため
+  // 同期が二重に走ってしまうため
   let isInitialized = false
 
   /**
@@ -429,15 +418,17 @@ const useRouteWatcher = () => {
     }
     if (!file) {
       // ファイルがなかった場合は `/files/:id` へ置き換えて
-      // NotFound画面を表示する。`?file=` を取り除くreplaceだと
-      // 同一URLの履歴エントリが重複して残ってしまう
+      // NotFound画面を表示する。開く際の遷移 (`openFileModal` の
+      // replace / push) で現在の履歴エントリは既に `?file=` 付きに
+      // なっているため、ここでpushすると存在しないファイルの
+      // エントリが余分に残ってしまう。replaceで上書きするので、
+      // replaceで開いた場合は元のチャンネルのエントリ自体が
+      // `/files/:id` に置き換わり、pushで開いた場合は
+      // 「戻る」で元のチャンネルへ戻れる
       await router.replace(constructFilesPath(fileId)).catch(() => undefined)
       return
     }
     validatedFileId = fileId
-    if (state.isInitialView) {
-      isOnInitialModalRoute.value = true
-    }
     syncFileModal(fileId)
   }
 

@@ -63,7 +63,7 @@ const useMarkdownInternalHandler = (beforeNavigate?: () => Promise<void>) => {
     }
     // `/files/:id` は投稿元チャンネルへ移動せず、現在の画面の上で
     // `?file={UUID}` としてファイルモーダルを開く
-    // (開閉でforward historyを破棄しないようreplaceで開く。
+    // (開閉でforward historyを破棄しないよう原則replaceで開く。
     // モーダルを表示できないルートでは `/files/:id` のまま遷移する)
     const fileId =
       resolved.name === RouteName.File
