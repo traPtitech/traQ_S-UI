@@ -40,27 +40,6 @@ type FileModalRouteLocation = {
 }
 
 /**
- * ファイルを開く遷移先を組み立てる。`?file=` でモーダルを表示できる
- * ルートでは現在のパス・既存クエリ・ハッシュを維持して `?file={UUID}` を
- * 付け、それ以外のルート (not-found 等) では `/files/:id` へ遷移する
- * (付けてもモーダルが開かないため)。
- * 表示できるルートでは `openFileModal` がこの遷移先へ遷移する
- * (保持すべきforward historyがある場合のみ `router.replace` し、
- * それ以外は `router.push` する)。
- */
-export const constructFileModalLocation = (
-  currentRoute: FileModalRouteLocation,
-  fileId: string
-) =>
-  isFileModalRoute(currentRoute.name)
-    ? {
-        path: currentRoute.path,
-        query: { ...currentRoute.query, [fileQueryKey]: fileId },
-        hash: currentRoute.hash
-      }
-    : constructFilesPath(fileId)
-
-/**
  * `router.push` で開いたファイルモーダルの履歴エントリに載せる目印。
  * このエントリでは「戻る」もUI操作での閉じ方も履歴を1つ戻るだけで
  * 自然に閉じられるため、guardの「戻る」捕捉や `router.replace` での
@@ -112,7 +91,7 @@ export const openFileModal = (
   fileId: string
 ) => {
   if (!isFileModalRoute(currentRoute.name)) {
-    return targetRouter.push(constructFileModalLocation(currentRoute, fileId))
+    return targetRouter.push(constructFilesPath(fileId))
   }
   const location = {
     path: currentRoute.path,
@@ -204,18 +183,19 @@ const isBackInterceptedFileModal = (
   const fileId = isFileModalRoute(from.name)
     ? getFileQueryId(from.query)
     : undefined
-  return !(
-    !fileId ||
+  return (
+    !!fileId &&
     // `router.push` で開いたエントリでは「戻る」で自然に閉じるため捕捉しない
-    lastEntryFileModalPushed ||
-    to.fullPath === from.fullPath ||
+    !lastEntryFileModalPushed &&
+    to.fullPath !== from.fullPath &&
     // popstateでは `history.state.current` が遷移先を指す。
     // push/replaceでは遷移元を指したままなので、
     // 遷移先と一致しない場合は履歴遷移ではない
     // (入れ子モーダルを「戻る」で閉じた直後のcloseModalのreplace等を
-    // 同一positionへの「戻る」と誤認しないため)
-    to.fullPath !== stateCurrentFullPath ||
-    !(position !== undefined && position < lastHistoryPosition)
+    // 履歴遷移と誤認しないため)
+    to.fullPath === stateCurrentFullPath &&
+    position !== undefined &&
+    position < lastHistoryPosition
   )
 }
 
@@ -360,10 +340,7 @@ export const installFileModalHistoryGuard = (targetRouter: Router) => {
     // ファイルモーダル表示エントリかどうかを前提に判定する
     const isFileModalEntry =
       isFileModalRoute(to.name) && !!getFileQueryId(to.query)
-    const fileModalPushed = isFileModalEntry
-      ? isFileModalPushed() ||
-        (position === lastHistoryPosition && lastEntryFileModalPushed)
-      : false
+    const fileModalPushed = isFileModalEntry && isFileModalPushed()
     lastEntryFileModalPushed = fileModalPushed
     const state = window.history.state as Record<string, unknown> | null
     if (!fileModalPushed && state && isFileModalPushed(state)) {

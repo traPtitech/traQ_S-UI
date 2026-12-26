@@ -19,7 +19,6 @@ import { settingsRoutes } from './settings'
 
 export {
   constructCloseFileModalLocation,
-  constructFileModalLocation,
   fileQueryKey,
   isBackInterceptedFileModalPopState,
   getFileQueryId,
