@@ -80,6 +80,7 @@ import {
   mdiPlus,
   mdiPlusCircle,
   mdiPlusCircleOutline,
+  mdiRefresh,
   mdiSend,
   mdiSlack,
   mdiSnowflake,
@@ -103,6 +104,7 @@ interface MdiIconsMapping {
 
 const mdi: MdiIconsMapping = {
   home: mdiHome,
+  refresh: mdiRefresh,
   send: mdiSend,
   file: mdiFile,
   close: mdiClose,

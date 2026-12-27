@@ -20,6 +20,7 @@ const defaultOptions: Options = {
 
 interface EventMap {
   message: CustomEvent<unknown>
+  disconnect: CustomEvent<number | undefined>
   reconnect: Event
 }
 type TypedEventListener<T extends keyof EventMap> = (ev: EventMap[T]) => void
@@ -38,7 +39,7 @@ export default class AutoReconnectWebSocket {
   private isInitialConnectionEstablished = false
   private reconnecting = false
 
-  private mockFail = false
+  private debugCloseCode?: number
 
   constructor(
     url: string,
@@ -168,12 +169,12 @@ export default class AutoReconnectWebSocket {
 
       socket.addEventListener(
         'close',
-        () => {
+        event => {
           finish()
           if (this.socket !== socket) return
 
           this.stopHeartbeat()
-          this.reconnect()
+          this.reconnect(this.debugCloseCode ?? event.code)
         },
         { once: true }
       )
@@ -206,9 +207,12 @@ export default class AutoReconnectWebSocket {
     this.isInitialConnectionEstablished = true
   }
 
-  private async reconnect() {
+  private async reconnect(code?: number) {
     if (this.reconnecting) return
     this.reconnecting = true
+    this.eventTarget.dispatchEvent(
+      new CustomEvent('disconnect', { detail: code })
+    )
 
     let count = 0
     while (!this.isOpen) {
@@ -218,7 +222,7 @@ export default class AutoReconnectWebSocket {
 
       if (this.isOpen) break
 
-      if (!this.mockFail) {
+      if (this.debugCloseCode === undefined) {
         await this.setupSocket()
       }
     }
@@ -226,13 +230,14 @@ export default class AutoReconnectWebSocket {
     this.reconnecting = false
   }
 
-  closeForDebug() {
-    this.mockFail = true
+  closeForDebug(code = 1006) {
+    // WebSocket.close() で 1012 は送信できないため、受信側で切断理由を差し替える
+    this.debugCloseCode = code
     this.socket?.close()
   }
 
   reconnectForDebug() {
-    this.mockFail = false
+    this.debugCloseCode = undefined
     this.connect()
   }
 }

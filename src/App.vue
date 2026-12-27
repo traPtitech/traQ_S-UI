@@ -1,10 +1,13 @@
 <template>
   <div :class="$style.app" :data-is-mobile="$boolAttr(isMobile)">
-    <router-view v-slot="{ Component }">
-      <keep-alive>
-        <component :is="Component" />
-      </keep-alive>
-    </router-view>
+    <ConnectionStatusBanner :status="connectionStatus" />
+    <div :class="$style.page">
+      <router-view v-slot="{ Component }">
+        <keep-alive>
+          <component :is="Component" />
+        </keep-alive>
+      </router-view>
+    </div>
     <ModalContainer />
     <ToastContainer />
     <StampPickerContainer />
@@ -80,12 +83,18 @@ ${Object.entries(style.value)
 </script>
 
 <script lang="ts" setup>
+import ConnectionStatusBanner from '/@/components/ConnectionStatusBanner.vue'
 import StampPickerContainer from '/@/components/Main/StampPicker/StampPickerContainer.vue'
 import ModalContainer from '/@/components/Modal/ModalContainer.vue'
 import ToastContainer from '/@/components/Toast/ToastContainer.vue'
+import { useConnectionStatus } from '/@/composables/useConnectionStatus'
 import { useTelemetrySnapshots } from '/@/composables/useTelemetrySnapshots'
+import { ws } from '/@/lib/websocket'
 import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
+import { useMeStore } from '/@/store/domain/me'
 
+const { retrying } = useMeStore()
+const connectionStatus = useConnectionStatus(ws, retrying)
 const { featureFlags } = useFeatureFlagSettings()
 
 useTelemetrySnapshots()
@@ -118,11 +127,18 @@ useThemeStyleTag(themeVariables)
 <style lang="scss" module>
 .app {
   @include background-secondary;
+  display: flex;
+  flex-direction: column;
   position: fixed;
   top: 0;
   right: 0;
   width: 100%;
   height: 100%;
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+.page {
+  flex: 1;
+  min-height: 0;
 }
 </style>
