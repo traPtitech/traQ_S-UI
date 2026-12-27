@@ -7,12 +7,12 @@ import VuePlugin from '@vitejs/plugin-vue'
 import brotli from 'rollup-plugin-brotli'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
-import svgLoader from 'vite-svg-loader'
 
 import {
   dependencyLicenses,
   licenseDirectory
 } from './build/dependency-licenses.ts'
+import { createSvgLoader } from './build/svg-loader.ts'
 import { resolveBuildVersion } from './build/version.ts'
 import { DEV_SERVER_PROXY_HOST } from './dev.config'
 import packageJson from './package.json'
@@ -164,25 +164,7 @@ export const createViteConfig = (proxyTarget: string) =>
           }
         }),
         VuePlugin(),
-        svgLoader({
-          defaultImport: 'component',
-          svgoConfig: {
-            plugins: [
-              {
-                name: 'preset-default',
-                params: {
-                  overrides: {
-                    removeViewBox: false,
-                    convertColors: {
-                      currentColor: true
-                    }
-                  }
-                }
-              },
-              'removeDimensions'
-            ]
-          }
-        }),
+        createSvgLoader(),
         brotli()
       ],
       test: {
