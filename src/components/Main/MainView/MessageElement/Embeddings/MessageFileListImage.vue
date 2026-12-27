@@ -1,6 +1,11 @@
 <template>
   <template v-if="canShow">
-    <router-link v-if="isLarge" :to="fileLink" :class="$style.largeContainer">
+    <a
+      v-if="isLarge"
+      :href="fileLink"
+      :class="$style.largeContainer"
+      @click="onFileLinkClick"
+    >
       <!--
         height, widthはlayout shift対策
         https://www.mizdra.net/entry/2020/05/31/192613
@@ -13,14 +18,19 @@
         :width="fileThumbnailSize.width"
       />
       <PlayIcon v-if="isAnimatedImage" :class="$style.playIcon" />
-    </router-link>
-    <router-link v-else :to="fileLink" :class="$style.container">
+    </a>
+    <a
+      v-else
+      :href="fileLink"
+      :class="$style.container"
+      @click="onFileLinkClick"
+    >
       <!--
         CSSで固定値指定なのでheight, widthはつけない
       -->
       <img draggable="false" :alt="name" :src="fileThumbnailPath" />
       <PlayIcon v-if="isAnimatedImage" :class="$style.playIcon" />
-    </router-link>
+    </a>
   </template>
   <div v-else :class="$style.container">表示できない画像です</div>
 </template>
@@ -45,6 +55,7 @@ const props = withDefaults(
 const {
   name,
   fileLink,
+  onFileLinkClick,
   canShow,
   fileThumbnailPath,
   fileThumbnailSize,
