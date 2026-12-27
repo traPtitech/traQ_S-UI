@@ -1,6 +1,6 @@
 import type { MyUserDetail } from '@traptitech/traq'
 
-import { computed, toRefs } from 'vue'
+import { computed, ref, toRefs } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { isAxiosError } from 'axios'
@@ -8,6 +8,8 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import useIndexedDbValue from '/@/composables/storage/useIndexedDbValue'
 import apis from '/@/lib/apis'
+import { createSingleflight } from '/@/lib/basic/async'
+import { wait } from '/@/lib/basic/timer'
 import { deleteToken } from '/@/lib/notification/notification'
 import { telemetry } from '/@/lib/telemetry'
 import { wsListener } from '/@/lib/websocket'
@@ -24,60 +26,92 @@ const useMeStorePinia = defineStore('domain/me', () => {
   }
   const router = useRouter()
 
-  // TODO: ログインチェック時にrestoreを待つ必要があるかもしれない
-  const [state] = useIndexedDbValue('store/domain/me', 1, {}, initialValue)
+  const [state, , restore] = useIndexedDbValue(
+    'store/domain/me',
+    1,
+    {},
+    initialValue
+  )
 
+  const restored = restore.catch(() => undefined)
   const myId = computed(() => state.detail?.id)
   let hasTrackedAppStart = false
+
+  const retrying = ref(false)
+  let session = 0
+
+  const loadMe = async (currentSession: number) => {
+    let delay = 1000
+
+    while (currentSession === session) {
+      try {
+        const { data } = await apis.getMe({ timeout: 10000 })
+        return data
+      } catch (error) {
+        if (currentSession !== session) return
+
+        const status = isAxiosError(error) ? error.response?.status : undefined
+        if (status === 401) return
+
+        if (
+          !isAxiosError(error) ||
+          (status !== undefined &&
+            status < 500 &&
+            status !== 408 &&
+            status !== 429)
+        ) {
+          // eslint-disable-next-line no-console
+          console.error(new Error('Failed to fetchMe', { cause: error }))
+          return
+        }
+
+        retrying.value = true
+        await wait(delay)
+        delay = Math.min(delay * 2, 10000)
+      }
+    }
+  }
+
+  // 初期表示と WS 復旧時の取得が重なってもリトライは一本にまとめる
+  const requestMe = createSingleflight(async (currentSession: number) => {
+    try {
+      const data = await loadMe(currentSession)
+
+      // 遅れて完了した IndexedDB の復元で最新の認証結果が上書きされるのを防ぐ
+      await restored
+      if (currentSession !== session) return
+
+      state.detail = data
+
+      if (data && !hasTrackedAppStart) {
+        hasTrackedAppStart = true
+        void telemetry.trackAppStarted()
+      }
+
+      return data
+    } finally {
+      if (currentSession === session) retrying.value = false
+    }
+  })
 
   const fetchMe = async (
     riseAuthError = true
   ): Promise<MyUserDetail | undefined> => {
-    const retryDelayMs = 1000 // 1 sec
-    const retryMaxCount = 10
+    const currentSession = session
+    const [data] = await requestMe(currentSession)
 
-    for (let i = 0; i < retryMaxCount; i++) {
-      try {
-        const { data } = await apis.getMe()
-        state.detail = data
-
-        if (!hasTrackedAppStart) {
-          hasTrackedAppStart = true
-          void telemetry.trackAppStarted()
-        }
-
-        return data
-      } catch (error) {
-        state.detail = undefined
-
-        if (!isAxiosError(error)) {
-          // eslint-disable-next-line no-console
-          console.error(new Error('Failed to fetchMe:', { cause: error }))
-          return undefined
-        }
-        const status = error.response?.status
-
-        // 401 ならリトライせずにすぐ終了する（ループを止める）
-        if (status === 401) {
-          if (riseAuthError) {
-            router.push('/login')
-          }
-          return undefined
-        }
-        // FIXME: エラーハンドリングのためにとりあえず retry しています
-        // eslint-disable-next-line no-console
-        console.warn('Failed to fetchMe, retrying...', { cause: error })
-        await new Promise(resolve => setTimeout(resolve, retryDelayMs))
-      }
+    if (!data && riseAuthError && currentSession === session) {
+      router.push('/login')
     }
 
-    // eslint-disable-next-line no-console
-    console.error(new Error(`Failed to fetchMe after ${retryMaxCount} retry`))
-    return undefined
+    return data
   }
+
   const logout = async ({
     allSession = false
   }: { allSession?: boolean } = {}) => {
+    session++
+    retrying.value = false
     state.detail = undefined
     await apis.logout(undefined, allSession)
     deleteToken()
@@ -100,6 +134,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
   return {
     ...toRefs(state),
     myId,
+    retrying,
     fetchMe,
     logout
   }

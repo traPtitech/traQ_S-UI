@@ -110,9 +110,9 @@ describe('RegistrationPage', () => {
   it('opens registration from login and submits the account before logging in', async () => {
     await router.replace({ name: RouteName.Login })
     const page = mountPage()
-    await flushPromises()
+    const link = await vi.waitFor(() => page.get('a[href="/registration"]'))
 
-    await page.get('a[href="/registration"]').trigger('click')
+    await link.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe(RouteName.Registration)
 
@@ -139,9 +139,10 @@ describe('RegistrationPage', () => {
     useDefaultAuthErrorHandling = true
     await router.replace({ name: RouteName.Registration })
     const page = mountPage()
-    await flushPromises()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe(RouteName.Login)
+    })
 
-    expect(router.currentRoute.value.name).toBe(RouteName.Login)
     expect(page.find('input[autocomplete="new-password"]').exists()).toBe(false)
     expect(apis.createUser).not.toHaveBeenCalled()
   })

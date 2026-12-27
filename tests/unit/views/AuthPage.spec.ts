@@ -114,7 +114,9 @@ describe('AuthPage', () => {
     })
 
     const page = mountPage()
-    await flushPromises()
+    await vi.waitFor(() =>
+      expect(page.getComponent(AuthenticateMainView).props('show')).toBe(true)
+    )
 
     expect(getMe).toHaveBeenCalledOnce()
     expect(router.currentRoute.value.name).toBe(RouteName.Login)
@@ -273,6 +275,34 @@ describe('AuthPage', () => {
     } finally {
       removeRoute()
     }
+  })
+
+  it('shares retries through a prolonged outage without losing the session', async ({
+    onTestFinished
+  }) => {
+    const storePinia = createPinia()
+    onTestFinished(() => disposePinia(storePinia))
+    createApp(AuthRouter).use(storePinia).provide(routerKey, router)
+    const { fetchMe, retrying, detail } = useMeStore(storePinia)
+    const push = vi.spyOn(router, 'push')
+
+    getMe.mockResolvedValueOnce(meResponse)
+    await fetchMe()
+    vi.useFakeTimers()
+
+    getMe.mockRejectedValue({ isAxiosError: true, response: { status: 503 } })
+    const pending = Promise.all([fetchMe(), fetchMe()])
+    await vi.advanceTimersByTimeAsync(11000)
+
+    expect(retrying.value).toBe(true)
+    expect(detail.value?.id).toBe(me.id)
+    expect(getMe).toHaveBeenCalledTimes(5)
+    expect(push).not.toHaveBeenCalled()
+
+    getMe.mockResolvedValue(meResponse)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(await pending).toEqual([me, me])
+    expect(retrying.value).toBe(false)
   })
 
   it('still retries a server error during the authentication check', async () => {
