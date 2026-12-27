@@ -17,21 +17,24 @@ import type { ChannelId, DMChannelId, UserId } from '/@/types/entity-ids'
 
 import { entityMitt } from './mitt'
 
+// TODO: traPtitech/traQ#3802 のデプロイと @traptitech/traq の型更新後に normalizeChannel と NormalizedChannel を削除する
 const normalizeChannel = (channel: Channel): NormalizedChannel => ({
   ...channel,
   parentId: channel.parentId ?? rootChannelId
 })
 
-const getChannel = createSingleflight(async (id: ChannelId) => {
+const fetchChannel = async (id: ChannelId) => {
   const { data } = await apis.getChannel(id)
   return normalizeChannel(data)
-})
+}
+
+const getChannel = createSingleflight(fetchChannel)
 
 const getParentChannel = async (parentId: ChannelId) => {
   if (parentId === rootChannelId) return
 
-  const [parent] = await getChannel(parentId)
-  return parent
+  // 親自身の CHANNEL_UPDATED が shared 扱いで破棄されるのを防ぐ
+  return fetchChannel(parentId)
 }
 
 const getChannels = createSingleflight(apis.getChannels.bind(apis))
@@ -52,6 +55,19 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
   const setChannel = (channel: NormalizedChannel) => {
     channelsMap.value.set(channel.id, channel)
   }
+
+  const refreshParentChildren = (parent: NormalizedChannel | undefined) => {
+    if (!parent) return
+
+    // 再取得中に親自身の更新が届くことがあるため、子一覧だけを同期する
+    const current = channelsMap.value.get(parent.id)
+    if (current) {
+      current.children = parent.children
+    } else {
+      setChannel(parent)
+    }
+  }
+
   const deleteChannel = (channelId: ChannelId) => {
     channelsMap.value.delete(channelId)
     dmChannelsMap.value.delete(channelId)
@@ -114,7 +130,7 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     const parent = await getParentChannel(channel.parentId)
 
     // 親の children と子チャンネルを同時に反映する
-    if (parent) setChannel(parent)
+    refreshParentChildren(parent)
     setChannel(channel)
 
     entityMitt.emit('addChannel', channel)
@@ -146,8 +162,8 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
       const oldParent = await getParentChannel(old.parentId)
       const newParent = await getParentChannel(channel.parentId)
 
-      if (oldParent) setChannel(oldParent)
-      if (newParent) setChannel(newParent)
+      refreshParentChildren(oldParent)
+      refreshParentChildren(newParent)
     }
 
     setChannel(channel)

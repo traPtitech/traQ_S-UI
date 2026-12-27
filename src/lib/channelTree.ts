@@ -14,6 +14,8 @@ export type ChannelLike = Pick<
   'id' | 'name' | 'parentId' | 'children' | 'archived'
 >
 
+type ChannelTreeSource = Omit<ChannelLike, 'parentId'>
+
 export interface ChannelTreeNode {
   id: ChannelId
   name: string
@@ -44,8 +46,8 @@ const channelNameSortFunction = (
 }
 
 export const constructTree = (
-  channel: ChannelLike,
-  channelEntities: Map<ChannelId, ChannelLike>,
+  channel: ChannelTreeSource,
+  channelEntities: ReadonlyMap<ChannelId, ChannelTreeSource>,
   subscribedChannels?: Set<ChannelId>,
   shouldSort = true
 ): ChannelTreeNode | undefined => {
@@ -109,17 +111,18 @@ export const constructTree = (
   }
 }
 
-export const createRootChannel = (children: ChannelId[]): ChannelLike => ({
+export const createRootChannel = (
+  children: ChannelId[]
+): ChannelTreeSource => ({
   id: rootChannelId,
   name: '',
-  parentId: rootChannelId,
   archived: false,
   children
 })
 
 export const constructTreeFromIds = (
   channelIds: ChannelId[],
-  channelEntities: Map<ChannelId, ChannelLike>
+  channelEntities: ReadonlyMap<ChannelId, ChannelTreeSource>
 ) => {
   const treeWithDummyRoot = constructTree(
     createRootChannel(channelIds),

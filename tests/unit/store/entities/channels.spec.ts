@@ -1,7 +1,9 @@
+import { flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 
 import { rootChannelId } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
+import { entityMitt } from '/@/store/entities/mitt'
 
 const { getChannels, getChannel, on } = vi.hoisted(() => ({
   getChannels: vi.fn(),
@@ -30,8 +32,12 @@ const channel = <T extends string | null>(
 })
 
 describe.each([null, rootChannelId])('root parentId %s', root => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
   })
 
   it('normalizes only top-level channels in the list', async () => {
@@ -55,6 +61,41 @@ describe.each([null, rootChannelId])('root parentId %s', root => {
 
     expect(getChannel).toHaveBeenCalledExactlyOnceWith('new')
     expect(store.channelsMap.value.get('new')?.parentId).toBe(rootChannelId)
+  })
+
+  it('preserves a parent update while adding a child', async () => {
+    const store = useChannelsStore(createPinia())
+    const update = on.mock.calls.find(
+      ([event]) => event === 'CHANNEL_UPDATED'
+    )?.[1]
+    const parent = channel('parent', root, ['child'])
+    const renamed = { ...parent, name: 'renamed' }
+    const refresh = Promise.withResolvers<{ data: typeof parent }>()
+    const emit = vi.spyOn(entityMitt, 'emit')
+
+    store.channelsMap.value.set('parent', channel('parent', rootChannelId))
+    getChannel
+      .mockResolvedValueOnce({ data: channel('child', 'parent') })
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce({ data: renamed })
+
+    const adding = store.addChannel({ channelId: 'child' })
+    await flushPromises()
+
+    update({ id: 'parent' })
+    await flushPromises()
+
+    refresh.resolve({ data: parent })
+    await adding
+
+    expect(emit).toHaveBeenCalledWith(
+      'updateChannel',
+      expect.objectContaining({
+        oldPath: 'parent',
+        newChannel: expect.objectContaining({ name: 'renamed' })
+      })
+    )
+    expect(store.channelsMap.value.get('parent')?.name).toBe('renamed')
   })
 
   it('refreshes only real parents when moving to and from the root', async () => {
