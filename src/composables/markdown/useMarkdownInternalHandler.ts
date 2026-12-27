@@ -66,9 +66,9 @@ const useMarkdownInternalHandler = (beforeNavigate?: () => Promise<void>) => {
       resolved.name === RouteName.File
         ? getFirstParam(resolved.params['id'])
         : undefined
-    const currentRoute = router.currentRoute.value
 
     if (fileId) {
+      const currentRoute = router.currentRoute.value
       openFileModal(router, currentRoute, fileId)
       return
     }
