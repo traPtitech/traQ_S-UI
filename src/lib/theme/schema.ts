@@ -11,7 +11,7 @@ const CSSColorTypeSimpleSchema = z
   .string()
   .min(1)
   .refine(value => parseColor(value) !== null, {
-    message: 'Invalid CSSColorTypeSimple'
+    error: 'Invalid CSSColorTypeSimple'
   })
 
 export type CSSColorType = string
@@ -26,7 +26,7 @@ const CSSImageColorTypeSchema = z.union([
   CSSImageTypeSchema
 ])
 
-const maybeCSSColorTypeSimple = <T extends z.ZodTypeAny>(t: T) =>
+const maybeCSSColorTypeSimple = <T extends z.ZodType>(t: T) =>
   z.union([CSSColorTypeSimpleSchema, t])
 
 /**
@@ -166,7 +166,7 @@ const extendedOptionalMarkdownThemeSchema = z
   .object({
     extends: markdownDefaultThemeSchema
   })
-  .merge(markdownThemeSchema.partial())
+  .extend(markdownThemeSchema.partial().shape)
 
 export type Theme = z.infer<typeof themeSchema>
 export const themeSchema = z.object({

@@ -3,11 +3,16 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, mergeConfig } from 'vite'
 
 import componentConfig from '../../../.storybook/vite.config.ts'
+import { mockApiPlugin } from './mockApi.ts'
+
+const entry = 'tests/e2e/virtual-scroll/index.html'
+const localServer = { host: '127.0.0.1', port: 4175, strictPort: true }
 
 export default mergeConfig(
   componentConfig,
   defineConfig({
     root: fileURLToPath(new URL('../../../', import.meta.url)),
+    input: entry,
 
     resolve: {
       alias: [
@@ -23,9 +28,17 @@ export default mergeConfig(
       ]
     },
 
+    plugins: [mockApiPlugin],
+
     cacheDir: 'node_modules/.vite-virtual-scroll',
-    optimizeDeps: { entries: ['tests/e2e/virtual-scroll/index.html'] },
     publicDir: fileURLToPath(new URL('../../../public', import.meta.url)),
-    server: { host: '127.0.0.1', port: 4175, strictPort: true }
+
+    build: {
+      outDir: 'node_modules/.cache/virtual-scroll-e2e',
+      reportCompressedSize: false
+    },
+
+    server: localServer,
+    preview: localServer
   })
 )

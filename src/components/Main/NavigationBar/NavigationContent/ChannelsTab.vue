@@ -11,7 +11,7 @@
         <template #default>
           <div :class="$style.filterContainer">
             <ChannelFilter v-model="query" :class="$style.filter" />
-            <IconToggleButton
+            <ToggleButton
               v-model="showArchivedChannels"
               icon-name="archive"
               icon-mdi
@@ -107,7 +107,6 @@ import NavigationContentTitle from '/@/components/Main/NavigationBar/NavigationC
 import AIcon from '/@/components/UI/AIcon.vue'
 import EmptyState from '/@/components/UI/EmptyState.vue'
 import HideOnScroll from '/@/components/UI/HideOnScroll.vue'
-import IconToggleButton from '/@/components/UI/IconToggleButton.vue'
 import useChannelPath from '/@/composables/useChannelPath'
 import { filterTrees } from '/@/lib/basic/tree'
 import { sortByChannelPath } from '/@/lib/channel'
@@ -121,6 +120,7 @@ import { useModalStore } from '/@/store/ui/modal'
 import ChannelFilter from '../ChannelList/ChannelFilter.vue'
 import ChannelListSelector from '../ChannelList/ChannelListSelector.vue'
 import ChannelTree from '../ChannelList/ChannelTreeWithFeatureFlag.vue'
+import ToggleButton from './ToggleButton.vue'
 import useChannelFilter from './composables/useChannelFilter'
 import useScrollMargins from './composables/useScrollMargins'
 

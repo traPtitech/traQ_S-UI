@@ -1,5 +1,8 @@
 <template>
-  <main :style="{ width: `${width}px` }">
+  <div
+    :class="$style.harness"
+    :style="{ width: view === 'groups' ? '100%' : `${width}px` }"
+  >
     <div
       v-show="visible"
       :key="generation"
@@ -7,7 +10,8 @@
       :data-route-path="route.path"
       :class="$style.panel"
     >
-      <ChannelsTab v-if="view === 'channels'" data-testid="channels-tab" />
+      <RouterView v-if="view === 'groups'" />
+      <ChannelsTab v-else-if="view === 'channels'" data-testid="channels-tab" />
       <HomeTab v-else-if="view === 'home'" data-testid="home-scroll" />
       <div
         v-else
@@ -27,22 +31,32 @@
         />
       </div>
     </div>
-  </main>
+    <div
+      v-if="shouldShowModal && currentModal?.type === 'group-create'"
+      :class="$style.modal"
+    >
+      <GroupCreateModal />
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
+import { UserPermission } from '@traptitech/traq'
+
 import { computed, nextTick, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
 import ChannelsTab from '/@/components/Main/NavigationBar/NavigationContent/ChannelsTab.vue'
 import HomeTab from '/@/components/Main/NavigationBar/NavigationContent/HomeTab.vue'
 import { provideNavigationVisibility } from '/@/components/Main/NavigationBar/composables/useNavigationVisibility'
+import GroupCreateModal from '/@/components/Modal/GroupCreateModal/GroupCreateModal.vue'
 import { constructTreeFromIds } from '/@/lib/channelTree'
 import { isWebKit } from '/@/lib/dom/browser'
 import { renderInline } from '/@/lib/markdown/markdown'
 import { resolveTheme } from '/@/lib/theme/resolve'
 import { getThemeVariables } from '/@/lib/theme/variables'
+import { groupsPath } from '/@/router/groups'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
@@ -52,8 +66,9 @@ import { useGroupsStore } from '/@/store/entities/groups'
 import { entityMitt } from '/@/store/entities/mitt'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
+import { useModalStore } from '/@/store/ui/modal'
 
-import { createChannels, flatId } from './data'
+import { createChannels, createGroups, flatId } from './data'
 import type { ChannelFixture } from './harness'
 
 const theme = getThemeVariables(resolveTheme(window.defaultLightTheme))
@@ -74,10 +89,12 @@ const settings = useBrowserSettings()
 const subscription = useSubscriptionStore()
 const { starredChannelSet } = useStarredChannels()
 const me = useMeStore()
+const { shouldShowModal, currentState: currentModal } = useModalStore()
 const route = useRoute()
+const router = useRouter()
 
 const generation = ref(0)
-const view = ref<ChannelFixture['view']>('channels')
+const view = ref<ChannelFixture['view'] | 'groups'>('channels')
 const width = ref(320)
 const visible = ref(true)
 provideNavigationVisibility(visible)
@@ -159,6 +176,34 @@ window.virtualScrollHarness = {
     await nextTick()
   },
 
+  async loadGroups({ managesAllGroups = true, path = groupsPath } = {}) {
+    await ready
+    if (!me.detail.value) throw new Error('Missing logged-in user')
+
+    me.detail.value = {
+      ...me.detail.value,
+      permissions: managesAllGroups ? [UserPermission.AllUserGroupsAdmin] : []
+    }
+    useGroupsStore().userGroupsMap.value = new Map(
+      createGroups().map(group => [group.id, group])
+    )
+
+    await router.replace(path)
+    view.value = 'groups'
+    generation.value++
+
+    await nextTick()
+  },
+
+  async renameGroup(id, name) {
+    const groups = useGroupsStore().userGroupsMap.value
+    const group = groups.get(id)
+    if (!group) throw new Error(`Unknown group: ${id}`)
+
+    groups.set(id, { ...group, name })
+    await nextTick()
+  },
+
   async setTopic(id, topic) {
     const channel = channels.channelsMap.value.get(id)
     if (!channel) throw new Error(`Unknown channel: ${id}`)
@@ -194,7 +239,7 @@ window.virtualScrollHarness = {
   overflow: hidden;
 }
 
-main {
+.harness {
   max-width: 100vw;
   padding: 12px;
   height: 100%;
@@ -204,6 +249,14 @@ main {
 .panel {
   height: min(600px, calc(100dvh - 24px));
   background: var(--theme-background-primary-default);
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
 }
 
 .scroller {

@@ -1,11 +1,25 @@
-import type { Channel } from '@traptitech/traq'
+import type { Channel, UserGroup } from '@traptitech/traq'
 
 import type { ChannelFixture } from './harness'
 
 const pad = (index: number) => String(index).padStart(4, '0')
 export const flatId = (index: number) => `flat-${pad(index)}`
+export const groupId = (index: number) => `group-${pad(index)}`
 export const childId = (index: number) => `child-${pad(index)}`
 export const trailingId = (index: number) => `trailing-${pad(index)}`
+
+export const createGroups = (): UserGroup[] =>
+  Array.from({ length: 1200 }, (_, index) => ({
+    id: groupId(index),
+    name: `Group ${pad(index)}`,
+    description: '',
+    type: '',
+    icon: '',
+    members: [],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    admins: index % 2 === 0 ? ['me'] : []
+  }))
 
 export const longTopic =
   'This is a long topic with a project description and links to related documentation. '.repeat(

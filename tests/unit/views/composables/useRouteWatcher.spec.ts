@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
   getChannel: vi.fn(),
   fetchMessage: vi.fn(),
   fetchFileMetaData: vi.fn(),
-  resolveChannelView: vi.fn(),
-  replaceModal: vi.fn(),
+  channelIdToLink: vi.fn(),
+  syncFileModal: vi.fn(),
   closeNav: vi.fn(),
   primaryView: { value: { type: 'channel', channelId: '' } } as {
     value: Record<string, unknown>
@@ -32,6 +32,9 @@ vi.mock('/@/store/entities/threads', () => ({
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route }))
 vi.mock('/@/router', () => ({
   default: { replace: mocks.replace },
+  fileQueryKey: 'file',
+  getFileQueryId: (query: { file?: string }) => query.file,
+  isFileModalRoute: (name: string) => name === 'channel',
   RouteName: { Channel: 'channel', File: 'file', User: 'user' },
   constructChannelPath: (path: string) => `/channels/${path}`
 }))
@@ -44,6 +47,7 @@ vi.mock('/@/composables/mainView/useNavigationController', () => ({
 }))
 vi.mock('/@/composables/useChannelPath', () => ({
   default: () => ({
+    channelIdToLink: mocks.channelIdToLink,
     channelPathStringToId: mocks.channelPathStringToId,
     channelIdToPathString: mocks.channelIdToPathString
   })
@@ -70,15 +74,13 @@ vi.mock('/@/store/entities/users', () => ({ useUsersStore: () => ({}) }))
 vi.mock('/@/store/ui/mainView', () => ({
   useMainViewStore: () => ({
     primaryView: mocks.primaryView,
-    resolveChannelView: mocks.resolveChannelView,
     changePrimaryViewToChannel: mocks.changePrimaryViewToChannel,
     changePrimaryViewToThread: mocks.changePrimaryViewToThread
   })
 }))
 vi.mock('/@/store/ui/modal', () => ({
   useModalStore: () => ({
-    isOnInitialModalRoute: { value: false },
-    replaceModal: mocks.replaceModal,
+    syncFileModal: mocks.syncFileModal,
     clearModalState: vi.fn()
   })
 }))
@@ -300,7 +302,10 @@ describe('useRouteWatcher channel routes', () => {
       await flushPromises()
 
       expect(mocks.changePrimaryViewToThread).not.toHaveBeenCalled()
-      expect(mocks.replace).toHaveBeenCalledWith('/channels/general')
+      expect(mocks.replace).toHaveBeenCalledWith({
+        path: '/channels/general',
+        query: mocks.route['query']
+      })
     }
   )
 
@@ -320,7 +325,10 @@ describe('useRouteWatcher channel routes', () => {
     await flushPromises()
 
     expect(mocks.getChannel).not.toHaveBeenCalled()
-    expect(mocks.replace).toHaveBeenCalledWith('/channels/general')
+    expect(mocks.replace).toHaveBeenCalledWith({
+      path: '/channels/general',
+      query: mocks.route['query']
+    })
   })
 
   test('ignores a response after navigating away', async () => {
@@ -407,8 +415,8 @@ describe('useRouteWatcher channel routes', () => {
     request.resolve({ channelId: 'old-channel' })
     await flushPromises()
     expect(state.view).toBe('main')
-    expect(mocks.replaceModal).not.toHaveBeenCalled()
-    expect(mocks.resolveChannelView).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+    expect(mocks.getChannel).not.toHaveBeenCalled()
   })
 
   test('does not apply a delayed background view or modal after navigation', async () => {
@@ -416,10 +424,10 @@ describe('useRouteWatcher channel routes', () => {
     mocks.route['name'] = 'file'
     mocks.route['params'] = { id: 'old-file' }
     mocks.fetchFileMetaData.mockResolvedValue({ channelId: 'old-thread' })
-    mocks.resolveChannelView.mockReturnValue(request.promise)
+    mocks.getChannel.mockReturnValue(request.promise)
     open()
     await flushPromises()
-    expect(mocks.resolveChannelView).toHaveBeenCalled()
+    expect(mocks.getChannel).toHaveBeenCalledWith('old-thread')
     mocks.channelPathStringToId.mockReturnValue('destination')
     mocks.route['name'] = 'channel'
     mocks.route['params'] = { channel: 'general' }
@@ -427,7 +435,25 @@ describe('useRouteWatcher channel routes', () => {
     request.resolve({ type: 'thread', channelId: 'old-thread' })
     await flushPromises()
     expect(mocks.changePrimaryViewToThread).not.toHaveBeenCalled()
-    expect(mocks.replaceModal).not.toHaveBeenCalled()
+    expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  test('syncs a file query without reloading the thread', async () => {
+    mocks.getChannel.mockResolvedValue({
+      data: { id: threadId, parentMessageId }
+    })
+    mocks.fetchFileMetaData.mockResolvedValue({ channelId: threadId })
+    open()
+    await flushPromises()
+
+    mocks.route['query'] = { message: 'entry-message', file: 'file-id' }
+    await flushPromises()
+    expect(mocks.syncFileModal).toHaveBeenLastCalledWith('file-id')
+
+    mocks.route['query'] = { message: 'entry-message' }
+    await flushPromises()
+    expect(mocks.syncFileModal).toHaveBeenLastCalledWith(undefined)
+    expect(mocks.getChannel).toHaveBeenCalledTimes(1)
   })
 
   test('ignores errors after the watcher is disposed', async () => {

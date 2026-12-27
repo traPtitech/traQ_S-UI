@@ -8,17 +8,23 @@ import {
 } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { dequal } from 'dequal'
-
 import { useRenderKey } from '/@/composables/dom/useRenderKey'
 import useNavigationController from '/@/composables/mainView/useNavigationController'
 import useChannelPath from '/@/composables/useChannelPath'
+import { useFileQuery } from '/@/composables/utils/useFileQuery'
+import { useMessageQuery } from '/@/composables/utils/useMessageQuery'
 import { waitWithAbort } from '/@/lib/basic/async'
 import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
 import { getFirstQuery } from '/@/lib/basic/url'
 import { getFirstParam } from '/@/lib/basic/url'
 import { isUUID } from '/@/lib/basic/uuid'
-import router, { RouteName, constructChannelPath } from '/@/router'
+import router, {
+  RouteName,
+  constructChannelPath,
+  constructFilesPath,
+  fileQueryKey,
+  isFileModalRoute
+} from '/@/router'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useChannelTree } from '/@/store/domain/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -40,16 +46,14 @@ const useRouteWatcher = () => {
     changePrimaryViewToChannel,
     changePrimaryViewToThread,
     changePrimaryViewToDM,
-    changePrimaryViewToClip,
-    resolveChannelView
+    changePrimaryViewToClip
   } = useMainViewStore()
   const { fetchMessage, fetchFileMetaData } = useMessagesStore()
   const { restoringPromise, moveThreadDraft } = useMessageInputStateStore()
   const { channelPathStringToId, channelIdToLink, channelIdToPathString } =
     useChannelPath()
   const { closeNav } = useNavigationController()
-  const { isOnInitialModalRoute, replaceModal, clearModalState } =
-    useModalStore()
+  const { syncFileModal, clearModalState } = useModalStore()
   const { getStartupChannelId, getStartupChannelPath } = useBrowserSettings()
   const { channelTree } = useChannelTree()
   const {
@@ -62,6 +66,16 @@ const useRouteWatcher = () => {
   const { usersMap, usersMapInitialFetchPromise, fetchUserByName } =
     useUsersStore()
   const { fetchClipFolder } = useClipFoldersStore()
+
+  const messageQuery = useMessageQuery()
+  const fileQuery = useFileQuery()
+
+  // ルート名とクエリを1つの computed にまとめ、同期の発火を1回にする
+  const activeFileQuery = computed(() =>
+    isFileModalRoute(route.name) ? fileQuery.value : undefined
+  )
+
+  let validatedFileId: string | undefined
 
   const state = reactive({
     currentRouteName: computed(() => route.name ?? ''),
@@ -84,7 +98,7 @@ const useRouteWatcher = () => {
     currentRouteParam: state.currentRouteParam,
     query: { ...route.query },
     hash: route.hash,
-    entryMessageId: getFirstQuery(route.query['message']) ?? undefined
+    entryMessageId: messageQuery.value
   })
   type RouteContext = {
     snapshot: ReturnType<typeof snapshotRoute>
@@ -95,7 +109,12 @@ const useRouteWatcher = () => {
   const onRouteChangedToIndex = async (context: RouteContext) => {
     const startupPath = await context.wait(getStartupChannelPath())
     context.signal.throwIfAborted()
-    await context.wait(router.replace(constructChannelPath(startupPath)))
+    await context.wait(
+      router.replace({
+        path: constructChannelPath(startupPath),
+        query: route.query
+      })
+    )
     context.signal.throwIfAborted()
   }
 
@@ -167,14 +186,14 @@ const useRouteWatcher = () => {
                 })
               )
               context.signal.throwIfAborted()
+              return true
             }
           }
           return
         }
       }
-      const startupPath = await context.wait(getStartupChannelPath())
-      context.signal.throwIfAborted()
-      return router.replace(constructChannelPath(startupPath))
+      await onRouteChangedToIndex(context)
+      return true
     }
 
     const parentMessageId = getFirstQuery(
@@ -218,7 +237,7 @@ const useRouteWatcher = () => {
             hash: context.snapshot.hash
           })
         )
-        return
+        return true
       }
 
       if (!channelsMap.value.get(id)?.archived) {
@@ -309,41 +328,29 @@ const useRouteWatcher = () => {
       return
     }
 
-    const channelId = await context.wait(
-      (() => {
-        if (file.channelId) {
-          return file.channelId
-        } else {
-          return getStartupChannelId()
-        }
-      })()
-    )
+    const channelId =
+      file.channelId ?? (await context.wait(getStartupChannelId()))
     context.signal.throwIfAborted()
 
-    // チャンネルが表示されていないときはそのファイルのチャンネルを表示する
-    if (
-      primaryView.value.type === 'channel' &&
-      primaryView.value.channelId === ''
-    ) {
-      const view = await context.wait(resolveChannelView({ channelId }))
-      context.signal.throwIfAborted()
-      // 非同期取得が終わった後にも、背景画面が未設定か確認する。
-      if (
-        primaryView.value.type === 'channel' &&
-        primaryView.value.channelId === ''
-      ) {
-        if (view.type === 'channel') changePrimaryViewToChannel(view)
-        else if (view.type === 'thread') changePrimaryViewToThread(view)
-        else changePrimaryViewToDM(view)
-      }
+    if (dmChannelsMap.value.has(channelId)) {
+      await context.wait(usersMapInitialFetchPromise)
+    } else if (!channelsMap.value.has(channelId)) {
+      await context.wait(fetchThread(channelId).catch(() => undefined))
     }
+    context.signal.throwIfAborted()
 
-    replaceModal({
-      type: 'file',
-      id: fileId,
-      relatedRoute: RouteName.File
+    const link = setFallbackForNullishOrOnError(null).exec(() =>
+      channelIdToLink(channelId)
+    )
+    const path =
+      link ?? constructChannelPath(await context.wait(getStartupChannelPath()))
+    context.signal.throwIfAborted()
+
+    await router.replace({
+      path,
+      query: { ...route.query, [fileQueryKey]: fileId },
+      hash: route.hash
     })
-    state.view = 'main'
   }
 
   const onRouteChangedToMessage = async (context: RouteContext) => {
@@ -389,7 +396,7 @@ const useRouteWatcher = () => {
       // https://github.com/traPtitech/traQ_S-UI/issues/1611
       router.replace({
         path: link,
-        query: { message: message.id }
+        query: { ...route.query, message: message.id }
       })
     } else if (dmChannelsMap.value.has(channelId)) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -401,7 +408,7 @@ const useRouteWatcher = () => {
       router.replace({
         name: RouteName.User,
         params: { user: user?.name ?? '' },
-        query: { message: message.id }
+        query: { ...route.query, message: message.id }
       })
     } else {
       // チャンネルがなかった
@@ -427,14 +434,14 @@ const useRouteWatcher = () => {
       wait: promise => waitWithAbort(Promise.resolve(promise), current.signal)
     }
     const routeName = context.snapshot.name
+
     try {
-      isOnInitialModalRoute.value = false
       switch (routeName) {
         case RouteName.Index:
           await onRouteChangedToIndex(context)
           return
         case RouteName.Channel:
-          await onRouteChangedToChannel(context)
+          if (await onRouteChangedToChannel(context)) return
           break
         case RouteName.User:
           await onRouteChangedToUser(context)
@@ -444,27 +451,30 @@ const useRouteWatcher = () => {
           break
         case RouteName.File:
           await onRouteChangedToFile(context)
-          break
+          return
         case RouteName.Message:
           await onRouteChangedToMessage(context)
-          break
+          return
         default:
           return
       }
       current.signal.throwIfAborted()
-      // ファイルURLを踏むなどして、アクセス時点のURLでモーダルを表示する場合
-      const isOnInitialModalRouteValue =
-        state.isInitialView &&
-        history.state?.modalState &&
-        !!history.state?.modalState[0]?.relatedRoute
-      isOnInitialModalRoute.value = isOnInitialModalRouteValue
 
-      if (state.isInitialView && !isOnInitialModalRouteValue) {
-        // 初回表示かつモーダルを表示する必要がない状態なので、stateをクリア
-        clearModalState()
+      if (state.isInitialView) {
+        if (!activeFileQuery.value) {
+          clearModalState()
+        }
+
+        state.isInitialView = false
       }
 
-      state.isInitialView = false
+      // リダイレクトの replace で `modalState` が消えても watch は
+      // 再発火しないため、ここで同期し直す。存在確認が済んでいない
+      // ファイルは `onFileQueryChange` の確認完了後に同期する
+      if (!activeFileQuery.value || activeFileQuery.value === validatedFileId) {
+        syncFileModal(activeFileQuery.value)
+      }
+
       closeNav()
     } catch {
       if (current.signal.aborted) return
@@ -472,15 +482,58 @@ const useRouteWatcher = () => {
     }
   }
 
+  // ログイン確認までは watch を無視する (未ログインで開いた場合に
+  // keep-alive 配下の MainPage と二重に同期が走るのを防ぐ)。
+  // 初回同期も `immediate: true` にはせず trigger 側で行う
+  // (401 で `?file=` が消えるのを防ぐ)
+  let isInitialized = false
+
+  const onFileQueryChange = async (fileId: string | undefined) => {
+    if (!fileId) {
+      syncFileModal(undefined)
+      return
+    }
+
+    // 存在しないファイルでモーダルが一瞬開かないよう、取得後に開く
+    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    if (activeFileQuery.value !== fileId) {
+      return
+    }
+
+    if (!file) {
+      // 現在のエントリは既に `?file=` 付きのため、push せず replace で
+      // NotFound 画面へ置き換える
+      await router.replace(constructFilesPath(fileId)).catch(() => undefined)
+      return
+    }
+
+    validatedFileId = fileId
+    syncFileModal(fileId)
+  }
+
   watch(
-    () => snapshotRoute(),
-    (to, from) => {
-      if (!dequal(to, from)) void runRoute()
+    [
+      () => state.currentRouteName,
+      () => state.currentRouteParam,
+      messageQuery,
+      () => getFirstQuery(route.query['parent-message'])
+    ],
+    () => {
+      if (isInitialized) void runRoute()
     },
     { flush: 'sync' }
   )
 
+  watch(activeFileQuery, fileId => {
+    if (!isInitialized) return
+
+    onFileQueryChange(fileId)
+  })
+
   const triggerRouteParamChange = () => {
+    isInitialized = true
+
+    onFileQueryChange(activeFileQuery.value)
     void runRoute()
   }
 

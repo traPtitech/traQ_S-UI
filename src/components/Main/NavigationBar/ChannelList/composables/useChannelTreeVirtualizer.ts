@@ -22,13 +22,19 @@ const measureRow: VirtualizerOptions<
   HTMLElement,
   HTMLElement
 >['measureElement'] = (element, entry, instance) => {
-  if (!entry || instance.options.useCachedMeasurements) {
+  // ref は親要素が DOM に接続される前にも呼ばれる。
+  // 接続前の高さ 0 をキャッシュすると描画範囲がずれるため、
+  // キャッシュ済みの高さか推定される高さを使う。
+  const useCachedSize =
+    instance.options.useCachedMeasurements || (!entry && !element.isConnected)
+
+  if (!entry || useCachedSize) {
     const index = instance.indexFromElement(element)
     const cachedSize = instance.itemSizeCache.get(
       instance.options.getItemKey(index)
     )
 
-    if (instance.options.useCachedMeasurements) {
+    if (useCachedSize) {
       return cachedSize ?? instance.options.estimateSize(index)
     }
 
@@ -44,13 +50,13 @@ const useChannelTreeVirtualizer = ({
   scrollElement,
   scrollMargin
 }: ChannelTreeVirtualizerOptions) => {
-  const scrollCorrectionHandlers = createScrollCorrectionHandlers()
+  const isVisible = useNavigationVisibility()
+  const scrollCorrectionHandlers = createScrollCorrectionHandlers(isVisible)
   const touchInteraction = useTouchScrollInteraction(
     scrollElement,
     TOUCH_SCROLL_SETTLE_DELAY_MS
   )
 
-  const isVisible = useNavigationVisibility()
   const useCachedMeasurements = ref(!isVisible.value)
   const { pause, resume } = useRafFn(
     () => {

@@ -95,10 +95,7 @@ onBeforeUnmount(async () => {
   }
 })
 
-useBeforeUnload(
-  shouldWarnOnLeave,
-  '未保存の編集内容があります。ページを離れますか？'
-)
+useBeforeUnload(shouldWarnOnLeave)
 </script>
 
 <style lang="scss" module>
