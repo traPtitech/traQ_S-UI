@@ -24,7 +24,7 @@ const {
   supportedBackgrounds,
   videoInputs,
   selectedCameraId,
-  isSelectedCameraMissing,
+  unlistedCameraName,
   backgroundType,
   backgroundFile,
   startCamera
@@ -73,11 +73,8 @@ const handleClose = () => {
                 >
                   {{ device.label || 'No Label' }}
                 </option>
-                <option
-                  v-if="isSelectedCameraMissing"
-                  :value="selectedCameraId"
-                >
-                  選択中のカメラ（未接続）
+                <option v-if="unlistedCameraName" :value="selectedCameraId">
+                  {{ unlistedCameraName }}
                 </option>
               </select>
             </div>

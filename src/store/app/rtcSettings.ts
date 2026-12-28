@@ -48,8 +48,9 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         const app = isObjectAndHasKey(vuexStore, 'app') && vuexStore.app
         const saved = isObjectAndHasKey(app, 'rtcSettings') && app.rtcSettings
         // 5で、設定を変えたことのない前からの利用者と見分けるため、新しい利用者には空の設定を残す
-        const addReq = getStore().add(saved || {}, key)
-        await promisifyRequest(addReq)
+        // 同時に開いた別のタブの移行が、先に空の値を書いていることがある
+        const setReq = getStore().put(saved || {}, key)
+        await promisifyRequest(setReq)
       },
       // delete `isEchoCancellationEnabled` & `isNoiseReductionEnabled`
       2: async getStore => {
