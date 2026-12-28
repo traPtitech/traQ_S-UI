@@ -242,6 +242,34 @@ describe('QallTab', () => {
     masterVolume.value = 0.5
   })
 
+  it('lets the speaker be put back to the default without Web Audio', async () => {
+    const setSinkId = vi.fn()
+    Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+      configurable: true,
+      value: setSinkId
+    })
+    const { audioOutputDeviceId } = useRtcSettings()
+    onTestFinished(() => {
+      Reflect.deleteProperty(HTMLMediaElement.prototype, 'setSinkId')
+      audioOutputDeviceId.value = ''
+    })
+    audioOutputDeviceId.value = 'headset'
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' },
+      { kind: 'audiooutput', deviceId: 'headset', label: 'Headset' }
+    ] as MediaDeviceInfo[])
+    expect(globalThis.AudioContext).toBeUndefined()
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    await flushPromises()
+
+    const select = wrapper
+      .findAll('select')
+      .find(s => s.text().includes('Headset'))
+    expect(select?.element.value).toBe('headset')
+    await select?.setValue('')
+    expect(audioOutputDeviceId.value).toBe('')
+  })
+
   it('shows the default speaker, and the chosen one even while it is unplugged', async () => {
     const speaker = (deviceId: string, label: string) =>
       ({ kind: 'audiooutput', deviceId, label }) as MediaDeviceInfo

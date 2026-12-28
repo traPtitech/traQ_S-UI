@@ -135,7 +135,7 @@ import { computed, onUnmounted, reactive, ref } from 'vue'
 import { useEventListener, useTimeout } from '@vueuse/core'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
-import { masterVolumeToGain } from '/@/lib/qall/audio'
+import { isSpeakerSelectable, masterVolumeToGain } from '/@/lib/qall/audio'
 import { listDevicesWithMicrophone } from '/@/lib/qall/deviceList'
 import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -318,10 +318,7 @@ const audioOutputDeviceOptions = computed(() =>
 )
 const { isTtsSupported, voiceOptions } = useVoices()
 
-const isOutputDeviceSelectable =
-  typeof AudioContext !== 'undefined' &&
-  typeof (AudioContext.prototype as { setSinkId?: unknown }).setSinkId ===
-    'function'
+const isOutputDeviceSelectable = isSpeakerSelectable()
 </script>
 
 <style lang="scss" module>

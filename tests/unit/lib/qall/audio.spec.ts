@@ -1,5 +1,6 @@
 import {
   applySinkId,
+  isSpeakerSelectable,
   masterVolumeToGain,
   resumeOnGesture
 } from '/@/lib/qall/audio'
@@ -14,6 +15,32 @@ describe('masterVolumeToGain', () => {
   it('does not return a negative gain', () => {
     expect(masterVolumeToGain(-1)).toBe(0)
   })
+})
+
+describe('isSpeakerSelectable', () => {
+  class Selectable {
+    setSinkId = undefined
+  }
+  Selectable.prototype.setSinkId = (async () => undefined) as never
+  class Fixed {}
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['the context', Selectable, Fixed, true],
+    ['the context', Fixed, Selectable, false],
+    ['the element', undefined, Selectable, true],
+    ['the element', undefined, Fixed, false]
+  ])(
+    'follows %s that plays the voices (%#)',
+    (_, context, element, expected) => {
+      vi.stubGlobal('AudioContext', context)
+      vi.stubGlobal('HTMLMediaElement', element)
+      expect(isSpeakerSelectable()).toBe(expected)
+    }
+  )
 })
 
 describe('applySinkId', () => {
