@@ -397,7 +397,8 @@ export const recoverMicrophone = async (target: CallSession) => {
   const isLost = isEnded(microphone.track)
   if (!isLost && (await ensurePublished(target, microphone))) return
   if (microphone.isStopped && !isLost) return
-  if (!microphone.isMuted) {
+  const isUnmuting = isLost && target.starting.microphone
+  if (!microphone.isMuted || isUnmuting) {
     addErrorToast(
       '再接続でマイクを共有できなかったため、マイクをオフにしました'
     )
