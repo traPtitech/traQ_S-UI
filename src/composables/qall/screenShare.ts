@@ -19,6 +19,9 @@ import {
 
 const { addErrorToast } = useToastStore()
 
+/** 共有の映像ごとの、対応の送り直しの回数と、失敗を知らせたか */
+const resends = new WeakMap<LocalTrack, { attempt: number; isTold: boolean }>()
+
 /**
  * 再接続で公開し直すとSIDが変わるので、画面共有の映像と音声がそろったら対応を送り直す
  */
@@ -31,6 +34,9 @@ export const resendScreenShareAttribute = async (
   )
   const [video, audio] = pair ?? []
   if (!video || !audio) return
+  const resend = resends.get(video) ?? { attempt: 0, isTold: false }
+  resends.set(video, resend)
+  const attempt = ++resend.attempt
   const participant = target.room.localParticipant
   if (!isPublished(participant, video) || !isPublished(participant, audio)) {
     return
@@ -52,7 +58,11 @@ export const resendScreenShareAttribute = async (
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to resend the screen share attribute', e)
-    if (target.isClosed || !target.screenShares.has(video)) return
+    // 後からまた送り直しているか、共有や音声が終わっていれば、失敗しても困らない
+    const isNeeded =
+      attempt === resend.attempt && target.screenShares.get(video) === audio
+    if (target.isClosed || !isNeeded || resend.isTold) return
+    resend.isTold = true
     addErrorToast(
       '共有の音声が相手に届いていないかもしれません。共有し直してください'
     )

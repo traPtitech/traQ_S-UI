@@ -142,8 +142,8 @@ export class CallSession {
       finish: () => {
         release()
         this.pendingStarts[kind].delete(stopNow)
-        // 取り消した開始は、取り消した時点で表示を戻している
-        if (!isCancelled()) this.starting[kind] = false
+        // 開始の途中でマイクが外れると、代わりの開始が重なる
+        this.starting[kind] = this.pendingStarts[kind].size > 0
       }
     }
   }

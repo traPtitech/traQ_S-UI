@@ -6,7 +6,7 @@ import { masterVolumeToGain } from '/@/lib/qall/audio'
 
 import NodeMerger from './NodeMerger'
 
-/** 効果音の大きさ。主音量はこの後に掛ける。主音量が初期設定なら、前の版と同じ大きさになる */
+/** 効果音の大きさ。主音量はこの後に掛ける。主音量を変えたことのない前からの利用者には、前の版と同じ大きさになる */
 const FILE_GAIN = 0.09375
 
 /**

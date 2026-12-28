@@ -1039,6 +1039,7 @@ describe('useLiveKitSDK sessions', () => {
 
       const unmuting = sdk.toggleMicTrack()
       expect(sdk.isMicStarting.value).toBe(true)
+      await vi.waitFor(() => expect(answers).toHaveLength(1))
       await sdk.toggleMicTrack()
       expect(sdk.isMicStarting.value).toBe(false)
       at(answers, 0).resolve(microphone())
@@ -1052,8 +1053,10 @@ describe('useLiveKitSDK sessions', () => {
     it('stays muted when an earlier unmute ends after muting', async () => {
       const answers = await loseMicrophones()
       const cancelled = sdk.toggleMicTrack()
+      await vi.waitFor(() => expect(answers).toHaveLength(1))
       await sdk.toggleMicTrack()
       const unmuting = sdk.toggleMicTrack()
+      await vi.waitFor(() => expect(answers).toHaveLength(2))
       at(answers, 1).resolve(microphone())
       await unmuting
       expect(sdk.isMicOn.value).toBe(true)
@@ -1067,7 +1070,7 @@ describe('useLiveKitSDK sessions', () => {
       expect(sdk.isMicStarting.value).toBe(false)
     })
 
-    it('says nothing about the microphone found after the button cancelled it', async () => {
+    it('tells about the default microphone once, also when the button cancelled unmuting', async () => {
       rtcSettings.audioInputDeviceId.value = 'mic-a'
       onTestFinished(() => {
         rtcSettings.audioInputDeviceId.value = ''
@@ -1086,12 +1089,17 @@ describe('useLiveKitSDK sessions', () => {
       await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
 
       const unmuting = sdk.toggleMicTrack()
+      await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(5))
       await sdk.toggleMicTrack()
       found.resolve(microphone())
       await unmuting
-
       expect(sdk.isMicOn.value).toBe(false)
-      expect(addInfoToast).not.toHaveBeenCalled()
+
+      await sdk.toggleMicTrack()
+      expect(sdk.isMicOn.value).toBe(true)
+      expect(addInfoToast).toHaveBeenCalledExactlyOnceWith(
+        '設定されたマイクが見つからないため、既定のマイクを使用します'
+      )
     })
 
     it('tells that the default microphone is used in place of the chosen one', async () => {
@@ -1150,6 +1158,65 @@ describe('useLiveKitSDK sessions', () => {
     await settle()
 
     expect(sdk.isMicOn.value).toBe(false)
+  })
+
+  it('is still preparing a microphone unplugged while it was being published', async () => {
+    const first = microphone()
+    const answer = defer<ReturnType<typeof microphone>>()
+    getUserMedia
+      .mockResolvedValueOnce(first)
+      .mockReturnValueOnce(answer.promise)
+    const joining = sdk.joinRoom('a')
+    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
+    const { localParticipant } = room(0)
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      at(first.getAudioTracks(), 0).end()
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return await publish(track)
+    })
+    await joining
+    await settle()
+
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(sdk.isMicStarting.value).toBe(true)
+    answer.resolve(microphone())
+    await settle()
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(sdk.isMicStarting.value).toBe(false)
+  })
+
+  it('unmutes a microphone unplugged while it was published again only once another is found', async () => {
+    const first = microphone()
+    const answers: Deferred<ReturnType<typeof microphone>>[] = []
+    getUserMedia.mockResolvedValueOnce(first).mockImplementation(() => {
+      const answer = defer<ReturnType<typeof microphone>>()
+      answers.push(answer)
+      return answer.promise
+    })
+    await join('a')
+    const { localParticipant } = room(0)
+    const { track: micTrack } = Array.from(
+      localParticipant.trackPublications.values()
+    )[0] as { track: InstanceType<typeof fake.FakeTrack> }
+    await sdk.toggleMicTrack()
+    await localParticipant.unpublishTrack(micTrack, false)
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      at(first.getAudioTracks(), 0).end()
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return await publish(track)
+    })
+
+    const unmuting = sdk.toggleMicTrack()
+    await settle()
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(sdk.isMicStarting.value).toBe(true)
+
+    answers.forEach(answer => answer.resolve(microphone()))
+    await unmuting
+    expect(sdk.isMicOn.value).toBe(true)
+    expect(sdk.isMicStarting.value).toBe(false)
   })
 
   it.each([
@@ -2944,10 +3011,73 @@ describe('useLiveKitSDK sessions', () => {
     await room(0).republishAllTracks()
     await settle()
 
+    // つながり直したときにも送り直す
+    room(0).emit(RoomEvent.Reconnected)
+    await settle()
+
     expect(sdk.isScreenSharing.value).toBe(true)
-    expect(toast.addErrorToast).toHaveBeenCalledWith(
-      '共有の音声が相手に届いていないかもしれません。共有し直してください'
-    )
+    expect(toast.addErrorToast.mock.calls).toEqual([
+      ['共有の音声が相手に届いていないかもしれません。共有し直してください']
+    ])
+  })
+
+  describe('while the pairing is being sent again after a reconnect', () => {
+    const lostPairing = '共有の音声が相手に届いていないかもしれません'
+    const reconnect = async () => {
+      await room(0).republishAllTracks()
+      room(0).emit(RoomEvent.Reconnected)
+      await settle()
+    }
+    const setUp = async () => {
+      await join('a')
+      const [video, audio] = shareTracks()
+      await sdk.addScreenShareTrack()
+      const { setAttributes } = room(0).localParticipant
+      setAttributes.mockClear()
+      const set = setAttributes.getMockImplementation()
+      const timeout = defer()
+      setAttributes.mockImplementation(async () => {
+        await timeout.promise
+        throw new Error('timed out')
+      })
+      await reconnect()
+      expect(setAttributes.mock.calls.length).toBeGreaterThan(1)
+      const fail = async () => {
+        timeout.resolve()
+        await settle()
+      }
+      const recover = () => {
+        if (set) setAttributes.mockImplementation(set)
+      }
+      return { video, audio, fail, recover }
+    }
+
+    it('tells once when every try failed', async () => {
+      const { fail } = await setUp()
+      await fail()
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(lostPairing)
+      )
+    })
+
+    it('does not tell about a pairing that a later reconnect replaced', async () => {
+      const { video, audio, fail, recover } = await setUp()
+      recover()
+      await reconnect()
+      await fail()
+      expect(room(0).localParticipant.attributes).toEqual({
+        [video.sid ?? '']: audio.sid
+      })
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('does not tell when only the audio of the share has ended', async () => {
+      const { audio, fail } = await setUp()
+      await room(0).localParticipant.unpublishTrack(audio)
+      await fail()
+      expect(sdk.isScreenSharing.value).toBe(true)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
   })
 
   it('withdraws the screen share audio when only its video could not be published again', async () => {

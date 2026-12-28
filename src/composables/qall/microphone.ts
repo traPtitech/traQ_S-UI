@@ -414,17 +414,17 @@ const unmuteMicrophone = async (
 ) => {
   const { isCancelled, finish } = target.start('microphone', () => undefined)
   try {
-    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
-    if (microphone.isUnplugged) {
-      const connected = await microphone.reconnect()
-      if (isCancelled()) return
-      if (connected?.usedFallback) notifyFallback(target)
-    }
     // 再接続で公開し直せなかったときは、公開し直してから戻す
     if (!(await ensurePublished(target, microphone))) {
       if (isCancelled() || microphone.isStopped) return
       addErrorToast('マイクの共有に失敗しました')
       return
+    }
+    if (isCancelled()) return
+    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
+    if (microphone.isUnplugged) {
+      const connected = await microphone.reconnect()
+      if (connected?.usedFallback) notifyFallback(target)
     }
     if (isCancelled()) return
     await microphone.track?.unmute()
