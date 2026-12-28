@@ -45,10 +45,10 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
       // migrate from vuex
       1: async getStore => {
         const vuexStore = await getVuexData()
-        if (!vuexStore) return
-        if (!isObjectAndHasKey(vuexStore, 'app')) return
-        if (!isObjectAndHasKey(vuexStore.app, 'rtcSettings')) return
-        const addReq = getStore().add(vuexStore.app.rtcSettings, key)
+        const app = isObjectAndHasKey(vuexStore, 'app') && vuexStore.app
+        const saved = isObjectAndHasKey(app, 'rtcSettings') && app.rtcSettings
+        // 5で、設定を変えたことのない前からの利用者と見分けるため、新しい利用者には空の設定を残す
+        const addReq = getStore().add(saved || {}, key)
         await promisifyRequest(addReq)
       },
       // delete `isEchoCancellationEnabled` & `isNoiseReductionEnabled`
@@ -81,17 +81,18 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
       5: async getStore => {
         const store = getStore()
         const getReq = store.get(key)
-        const state = await promisifyRequest<
-          | {
-              masterVolume?: unknown
-              isEnabled?: unknown
-              isMute?: unknown
-              noiseSuppression?: unknown
-            }
-          | undefined
-        >(getReq)
+        type OldState = {
+          masterVolume?: unknown
+          isEnabled?: unknown
+          isMute?: unknown
+          noiseSuppression?: unknown
+        }
+        // 何も保存していなければ、設定を変えたことのない前からの利用者
+        const state = (await promisifyRequest<OldState | undefined>(
+          getReq
+        )) ?? { isEnabled: true }
         // 前の版の印を消すのと同じ書き込みで半分にするので、別のタブや中断で二度走っても半分にしない
-        if (!state || !('isEnabled' in state || 'isMute' in state)) return
+        if (!('isEnabled' in state || 'isMute' in state)) return
         delete state.isEnabled
         delete state.isMute
         // 前の版で音量を変えていなければ、保存されていない。そのときの既定値は0.5だった
@@ -109,52 +110,8 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
     initialValue
   )
 
-  /**
-   * マイクをまだ選んでいなければ、使えるものを選ぶ。
-   * 選んだマイクが外れていても、つなぎ直したときに使えるよう選び直さない
-   */
-  const selectAvailableAudioInput = (devices: MediaDeviceInfo[]) => {
-    if (state.audioInputDeviceId !== '') return
-    const available = devices.find(
-      device => device.kind === 'audioinput' && device.label !== ''
-    )
-    if (available) state.audioInputDeviceId = available.deviceId
-  }
-
-  /**
-   * マイクを開いて機器の一覧を取り、まだ選んでいなければ使えるマイクを選ぶ
-   *
-   * @param signal 中断すると、一覧を待たずにマイクを止める。後から取れたマイクも、その場で止める
-   * @returns マイクを開いている間に取った一覧。取れないか、中断したらundefined
-   */
-  const ensureDeviceIds = async (signal: AbortSignal) => {
-    let stream: MediaStream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch {
-      return undefined
-    }
-    const stop = () => stream.getTracks().forEach(track => track.stop())
-    signal.addEventListener('abort', stop)
-    // 使っている間しか名前を返さないブラウザがあるので、止める前に一覧を取る
-    try {
-      if (signal.aborted) return undefined
-      const devices = await navigator.mediaDevices.enumerateDevices()
-      if (signal.aborted) return undefined
-      selectAvailableAudioInput(devices)
-      return devices
-    } catch {
-      return undefined
-    } finally {
-      signal.removeEventListener('abort', stop)
-      stop()
-    }
-  }
-
   return {
     ...toRefs(state),
-    ensureDeviceIds,
-    selectAvailableAudioInput,
     restoring,
     restoringPromise
   }

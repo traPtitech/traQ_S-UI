@@ -8,13 +8,14 @@ import QallTab from '/@/views/Settings/QallTab.vue'
 
 const toast = vi.hoisted(() => ({ addErrorToast: vi.fn() }))
 // 許可を求めて断られる
-const ensureDeviceIds = vi.hoisted(() =>
+const listDevicesWithMicrophone = vi.hoisted(() =>
   vi.fn(
     async (_signal: AbortSignal): Promise<MediaDeviceInfo[] | undefined> =>
       undefined
   )
 )
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
+vi.mock('/@/lib/qall/deviceList', () => ({ listDevicesWithMicrophone }))
 vi.mock('/@/store/app/rtcSettings', async () => {
   const { ref } = await import('vue')
   const settings = {
@@ -28,9 +29,7 @@ vi.mock('/@/store/app/rtcSettings', async () => {
     voicePitch: ref(1),
     voiceRate: ref(1.2),
     voiceVolume: ref(1),
-    restoring: ref(false),
-    ensureDeviceIds,
-    selectAvailableAudioInput: () => false
+    restoring: ref(false)
   }
   return { useRtcSettings: () => settings }
 })
@@ -117,7 +116,7 @@ describe('QallTab', () => {
 
   it('shows the microphones listed while the microphone was open', async () => {
     // 使っている間しか名前を返さないブラウザと同じく、止めたあとの一覧には名前がない
-    ensureDeviceIds.mockResolvedValueOnce([
+    listDevicesWithMicrophone.mockResolvedValueOnce([
       { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }
     ] as MediaDeviceInfo[])
     const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
@@ -149,7 +148,7 @@ describe('QallTab', () => {
         vi.restoreAllMocks()
       })
       let answer = (): void => undefined
-      ensureDeviceIds.mockImplementationOnce(async () => {
+      listDevicesWithMicrophone.mockImplementationOnce(async () => {
         await new Promise<void>(resolve => (answer = resolve))
         return undefined
       })
@@ -159,7 +158,7 @@ describe('QallTab', () => {
         .findAllComponents(FormButton)
         .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
         ?.vm.$emit('click')
-      const signal = ensureDeviceIds.mock.lastCall?.[0]
+      const signal = listDevicesWithMicrophone.mock.lastCall?.[0]
       expect(signal?.aborted).toBe(false)
 
       leave(wrapper)
@@ -191,6 +190,56 @@ describe('QallTab', () => {
     } finally {
       audioInputDeviceId.value = ''
     }
+  })
+
+  it('leaves the default microphone chosen, and lets it be chosen again', async () => {
+    const { audioInputDeviceId } = useRtcSettings()
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+      { kind: 'audioinput', deviceId: 'default', label: '既定 - Built-in' },
+      { kind: 'audioinput', deviceId: 'built-in', label: 'Built-in' }
+    ] as MediaDeviceInfo[])
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    await flushPromises()
+
+    const select = wrapper
+      .findAll('select')
+      .find(s => s.text().includes('Built-in'))
+    expect(audioInputDeviceId.value).toBe('')
+    expect(select?.element.selectedOptions[0]?.text).toBe('既定のマイク')
+    expect(select?.findAll('option').map(o => o.text())).toEqual([
+      '既定のマイク',
+      'Built-in'
+    ])
+  })
+
+  it('shows the latest devices when an older list arrives later', async () => {
+    const answers: ((devices: unknown) => void)[] = []
+    vi.mocked(navigator.mediaDevices.enumerateDevices).mockImplementation(
+      () => new Promise(resolve => answers.push(resolve as never))
+    )
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+    const list = (label: string) => [
+      { kind: 'audioinput', deviceId: label, label }
+    ]
+
+    answers[1]?.(list('USB'))
+    answers[0]?.(list('Built-in'))
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('USB')
+    expect(wrapper.text()).not.toContain('Built-in')
+  })
+
+  it('shows the master volume as the loudness it makes', async () => {
+    const { masterVolume } = useRtcSettings()
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+    expect(wrapper.text()).toContain('100%')
+
+    masterVolume.value = 0.25
+    await flushPromises()
+    expect(wrapper.text()).toContain('50%')
+    masterVolume.value = 0.5
   })
 
   it('shows the default speaker, and the chosen one even while it is unplugged', async () => {
