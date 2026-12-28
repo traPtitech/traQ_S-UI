@@ -7,15 +7,17 @@ import {
   TrackEvent
 } from 'livekit-client'
 
+import type * as NoiseSuppressorNodes from '/@/lib/webrtc/noiseSuppressorNodes'
+import { waitAtMost } from '/@/lib/basic/timer'
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { resumeOnGesture } from '/@/lib/qall/audio'
-import { isDeviceMissing } from '/@/lib/qall/deviceError'
+import { isDeviceDenied, isDeviceMissing } from '/@/lib/qall/deviceError'
 import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
-import { isPublished, withdrawTrack } from './localTracks'
+import { isEnded, isPublished, withdrawTrack } from './localTracks'
 
 const { addErrorToast, addInfoToast } = useToastStore()
 const rtcSettings = useRtcSettings()
@@ -67,35 +69,23 @@ const getMicrophoneStream = async (
   return { stream, usedFallback: true }
 }
 
-const warnProcessing = (e: unknown) => {
-  // eslint-disable-next-line no-console
-  console.warn('[Qall] failed to load the microphone processing', e)
-  return undefined
-}
+type ProcessorNodes = typeof NoiseSuppressorNodes
 
-/** 読み込めなければ、加工なしでマイクを使う */
-const createSuppressorNode = async (
-  context: AudioContext,
-  suppressor: 'rnnoise' | 'speex'
+const PROCESSING_LOAD_TIMEOUT_MS = 5000
+
+/** 読み込めないか、時間がかかりすぎたら、加工なしでマイクを使えるようundefined */
+const loadProcessing = async (
+  create: (nodes: ProcessorNodes) => Promise<AudioWorkletNode>
 ) => {
   try {
-    const { createRnnoiseNode, createSpeexNode } =
-      await import('/@/lib/webrtc/noiseSuppressorNodes')
-    return suppressor === 'rnnoise'
-      ? await createRnnoiseNode(context)
-      : await createSpeexNode(context)
+    return await waitAtMost(
+      import('/@/lib/webrtc/noiseSuppressorNodes').then(create),
+      PROCESSING_LOAD_TIMEOUT_MS
+    )
   } catch (e) {
-    return warnProcessing(e)
-  }
-}
-
-const createNoiseGate = async (context: AudioContext, threshold: number) => {
-  try {
-    const { createNoiseGateNode } =
-      await import('/@/lib/webrtc/noiseSuppressorNodes')
-    return await createNoiseGateNode(context, threshold)
-  } catch (e) {
-    return warnProcessing(e)
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to load the microphone processing', e)
+    return undefined
   }
 }
 
@@ -146,14 +136,20 @@ export class Microphone {
 
     const context = new AudioContext()
     this.context = context
-    const suppressorNode =
+    const [suppressorNode, noiseGateNode] = await Promise.all([
       canProcess && usesSuppressor
-        ? await createSuppressorNode(context, suppressor)
-        : undefined
-    const noiseGateNode =
+        ? loadProcessing(nodes =>
+            suppressor === 'rnnoise'
+              ? nodes.createRnnoiseNode(context)
+              : nodes.createSpeexNode(context)
+          )
+        : undefined,
       canProcess && usesNoiseGate
-        ? await createNoiseGate(context, noiseGateThreshold)
+        ? loadProcessing(nodes =>
+            nodes.createNoiseGateNode(context, noiseGateThreshold)
+          )
         : undefined
+    ])
     if (this.isStopped) return undefined
 
     const destination = context.createMediaStreamDestination()
@@ -227,18 +223,16 @@ export class Microphone {
 
   /**
    * 外れたマイクの代わりに、別のマイクを同じ加工につなぐ。
-   * 止められたか、先につなぎ替えられていたらunneeded
+   * 止められたか、先につなぎ替えられていたらundefined
    */
-  async reconnect(): Promise<'connected' | 'failed' | 'unneeded'> {
+  async reconnect() {
     const { context, input, stream } = this
-    if (this.isStopped || !context || !input) return 'unneeded'
+    if (this.isStopped || !context || !input) return undefined
     try {
-      return (await this.connect(context, input)) ? 'connected' : 'unneeded'
+      return await this.connect(context, input)
     } catch (e) {
-      if (this.isStopped || this.stream !== stream) return 'unneeded'
-      // eslint-disable-next-line no-console
-      console.warn('[Qall] failed to switch the microphone', e)
-      return 'failed'
+      if (this.isStopped || this.stream !== stream) return undefined
+      throw e
     }
   }
 
@@ -277,35 +271,62 @@ export class Microphone {
   }
 }
 
+/** 許可がないと分かれば、それを知らせる */
+const toastMicrophoneError = (e: unknown, message: string) => {
+  // eslint-disable-next-line no-console
+  console.error('[Qall] failed to use the microphone', e)
+  addErrorToast(
+    isDeviceDenied(e)
+      ? 'マイクの使用が許可されていません。ブラウザの設定を確認してください'
+      : message
+  )
+}
+
+const notifyFallback = (target: CallSession) => {
+  if (!target.markNotified('missingMicrophone')) return
+  addInfoToast('設定されたマイクが見つからないため、既定のマイクを使用します')
+}
+
 /** 送れる音がないので、ミュートとして見せる */
-const turnOff = async (microphone: Microphone, message: string) => {
-  addErrorToast(message)
+const turnOff = async (microphone: Microphone) => {
   await microphone.track?.mute().catch(() => undefined)
 }
 
-const switchMicrophone = async (microphone: Microphone) => {
-  const result = await microphone.reconnect()
-  if (result === 'connected') {
-    addInfoToast('マイクが外れたため、使えるマイクにつなぎ直しました')
-  } else if (result === 'failed') {
-    await turnOff(
-      microphone,
+const switchMicrophone = async (
+  target: CallSession,
+  microphone: Microphone
+) => {
+  // オンでも、代わりのマイクを取れるまでは音を送れないので、準備中として見せる
+  const switching = microphone.isMuted
+    ? undefined
+    : target.start('microphone', () => undefined)
+  try {
+    if (await microphone.reconnect()) {
+      addInfoToast('マイクが外れたため、使えるマイクにつなぎ直しました')
+    }
+  } catch (e) {
+    toastMicrophoneError(
+      e,
       'マイクが使えなくなりました。マイクを確認してください'
     )
+    await turnOff(microphone)
+  } finally {
+    switching?.finish()
   }
 }
 
 export const startMicrophone = async (target: CallSession) => {
   const { localParticipant } = target.room
+  if (!localParticipant.permissions?.canPublish) {
+    addErrorToast('権限がありません')
+    return
+  }
   const microphone = new Microphone(target.microphoneSettings)
   const { isCancelled, finish } = target.start('microphone', () => {
     microphone.stop()
     target.audioOutput.settleMicrophone()
   })
   try {
-    if (!localParticipant.permissions?.canPublish) {
-      throw new Error('権限がありません')
-    }
     const opened = await microphone.open()
     if (!opened) return
     target.audioOutput.settleMicrophone()
@@ -327,24 +348,17 @@ export const startMicrophone = async (target: CallSession) => {
       )
     }
     // 使わなかった代わりのマイクは知らせない
-    if (opened.usedFallback && target.markNotified('missingMicrophone')) {
-      addInfoToast(
-        '設定されたマイクが見つからないため、既定のマイクを使用します'
-      )
-    }
-    microphone.onUnplugged(() => void switchMicrophone(microphone))
+    if (opened.usedFallback) notifyFallback(target)
+    microphone.onUnplugged(() => void switchMicrophone(target, microphone))
   } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error(e)
     microphone.stop()
     if (isCancelled()) return
-    if (e instanceof DOMException && e.name === 'NotAllowedError') {
-      addErrorToast(
-        'マイクの使用が許可されていません。ブラウザの設定を確認してください'
-      )
-    } else {
-      addErrorToast('マイクの共有に失敗しました')
-    }
+    toastMicrophoneError(
+      e,
+      isDeviceMissing(e)
+        ? 'マイクが見つかりません。マイクの接続を確認してください'
+        : 'マイクの共有に失敗しました'
+    )
   } finally {
     finish()
   }
@@ -370,50 +384,68 @@ const ensurePublished = async (target: CallSession, microphone: Microphone) => {
 /** 完全な再接続でマイクを公開し直せなかったら、公開し直す */
 export const recoverMicrophone = async (target: CallSession) => {
   const { microphone } = target
-  if (!microphone || (await ensurePublished(target, microphone))) return
-  if (microphone.isStopped || microphone.isMuted) return
-  await turnOff(
-    microphone,
-    '再接続でマイクを共有できなかったため、マイクをオフにしました'
-  )
+  if (!microphone?.track) return
+  // つながらない時間が長いと、公開し直そうとしたLiveKitがトラックを止めている
+  const isLost = isEnded(microphone.track)
+  if (!isLost && (await ensurePublished(target, microphone))) return
+  if (microphone.isStopped && !isLost) return
+  if (!microphone.isMuted) {
+    addErrorToast(
+      '再接続でマイクを共有できなかったため、マイクをオフにしました'
+    )
+  }
+  if (isLost) target.forgetTrack(microphone.track)
+  else await turnOff(microphone)
+}
+
+const muteMicrophone = async (target: CallSession, microphone: Microphone) => {
+  try {
+    await microphone.track?.mute()
+  } catch (e) {
+    if (target.isClosed) return
+    toastMicrophoneError(e, 'マイクのミュートに失敗しました')
+  }
+}
+
+/** 待つ間に取り消されたら、オフのままにする */
+const unmuteMicrophone = async (
+  target: CallSession,
+  microphone: Microphone
+) => {
+  const { isCancelled, finish } = target.start('microphone', () => undefined)
+  try {
+    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
+    if (microphone.isUnplugged) {
+      const connected = await microphone.reconnect()
+      if (isCancelled()) return
+      if (connected?.usedFallback) notifyFallback(target)
+    }
+    // 再接続で公開し直せなかったときは、公開し直してから戻す
+    if (!(await ensurePublished(target, microphone))) {
+      if (isCancelled() || microphone.isStopped) return
+      addErrorToast('マイクの共有に失敗しました')
+      return
+    }
+    if (isCancelled()) return
+    await microphone.track?.unmute()
+  } catch (e) {
+    if (isCancelled()) return
+    toastMicrophoneError(e, 'マイクが使えません。マイクを確認してください')
+  } finally {
+    finish()
+  }
 }
 
 export const toggleMicrophone = async (target: CallSession) => {
   const { microphone } = target
-  // 用意している途中なら取り消す。用意できなかったマイクは、用意し直す
-  if (!microphone) {
-    if (target.starting.microphone) target.cancelStarts('microphone')
-    else await startMicrophone(target)
-    return
-  }
-  const muting = !microphone.isMuted
-  if (!muting) {
-    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
-    if (microphone.isUnplugged && (await microphone.reconnect()) === 'failed') {
-      addErrorToast('マイクが使えません。マイクを確認してください')
-      return
-    }
-    // 再接続で公開し直せなかったときは、公開し直してから戻す
-    if (!(await ensurePublished(target, microphone))) {
-      if (microphone.isStopped) return
-      addErrorToast('マイクの共有に失敗しました')
-      return
-    }
-  }
-  try {
-    if (muting) {
-      await microphone.track?.mute()
-    } else {
-      await microphone.track?.unmute()
-    }
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error(e)
-    if (target.isClosed) return
-    addErrorToast(
-      muting
-        ? 'マイクのミュートに失敗しました'
-        : 'マイクのミュートの解除に失敗しました'
-    )
+  // 用意している途中なら取り消す
+  const wasStarting = target.starting.microphone
+  if (wasStarting) target.cancelStarts('microphone')
+  if (microphone && !microphone.isMuted) {
+    await muteMicrophone(target, microphone)
+  } else if (!wasStarting) {
+    await (microphone
+      ? unmuteMicrophone(target, microphone)
+      : startMicrophone(target))
   }
 }
