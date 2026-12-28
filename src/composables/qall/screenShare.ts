@@ -1,5 +1,10 @@
 import type { LocalTrack } from 'livekit-client'
-import { Track, TrackEvent, createLocalScreenTracks } from 'livekit-client'
+import {
+  ConnectionState,
+  Track,
+  TrackEvent,
+  createLocalScreenTracks
+} from 'livekit-client'
 
 import { isScreenPickerClosed } from '/@/lib/qall/screenPicker'
 import { useToastStore } from '/@/store/ui/toast'
@@ -68,11 +73,13 @@ export const sendScreenShareAttribute = async (
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to send the screen share attribute', e)
-    // 後からまた送っているか、共有や音声が終わっていれば、失敗しても困らない
-    const isLatest = attempt === send.attempt
+    // 後からまた送るか、共有や音声が終わっていれば、失敗しても困らない。再接続したら送り直す
+    const isLast =
+      attempt === send.attempt &&
+      target.room.state === ConnectionState.Connected
     if (
       !target.isClosed &&
-      isLatest &&
+      isLast &&
       isNeeded() &&
       !isDelivered() &&
       !send.isTold
@@ -129,7 +136,7 @@ const publishScreenShare = async (
   try {
     for (const t of localTracks) {
       if (shouldAbort()) return await abort()
-      await publishVideoMedia(localParticipant, t)
+      await publishVideoMedia(target.room, t)
       publishedTracks.push(t)
     }
     if (shouldAbort()) return await abort()

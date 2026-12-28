@@ -349,7 +349,7 @@ export const startMicrophone = async (target: CallSession) => {
     if (!opened) return
     target.audioOutput.settleMicrophone()
 
-    await publishTrack(localParticipant, opened.track, publishOptions)
+    await publishTrack(target.room, opened.track, publishOptions)
     if (microphone.isStopped) {
       await withdrawTrack(localParticipant, opened.track)
       return
@@ -390,7 +390,7 @@ const ensurePublished = async (target: CallSession, microphone: Microphone) => {
   if (isPublished(localParticipant, track)) return true
   if (!localParticipant.permissions?.canPublish) return false
   try {
-    await publishTrack(localParticipant, track, publishOptions)
+    await publishTrack(target.room, track, publishOptions)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to republish the microphone', e)
@@ -472,8 +472,10 @@ const unmuteMicrophone = async (
 }
 
 export const toggleMicrophone = async (target: CallSession) => {
-  // 止められたマイクは使えないので、取り直す
-  if (target.microphone) forgetIfEnded(target, target.microphone)
+  // 止められたマイクは使えないので、オフにするなら手放すだけ、オンにするなら取り直す
+  const wasOn = target.isMicOn
+  const isLost = !!target.microphone && forgetIfEnded(target, target.microphone)
+  if (wasOn && isLost) return
   const { microphone } = target
   // 用意している途中なら取り消す
   const wasStarting = target.starting.microphone
