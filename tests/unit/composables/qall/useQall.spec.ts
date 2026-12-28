@@ -408,12 +408,28 @@ describe('useQall', () => {
     })
 
     it('is not in a call it left before connecting', async () => {
-      const { joinQall, callingChannel } = await setUp(async () => undefined)
+      const { joinQall, callingChannel } = await setUp(async channelId => {
+        await connect(channelId)
+        session.value = undefined
+      })
 
       await joinQall('a')
 
       expect(callingChannel.value).toBe('')
       expect(addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('is not in the call until it is connected', async () => {
+      const { joinQall, callingChannel } = await setUp(async channelId => {
+        await connect(channelId)
+        if (session.value) session.value.joined.value = false
+      })
+
+      await joinQall('a')
+      expect(callingChannel.value).toBe('')
+
+      if (session.value) session.value.joined.value = true
+      expect(callingChannel.value).toBe('a')
     })
 
     it('does not join twice at once', async () => {

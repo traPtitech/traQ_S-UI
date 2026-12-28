@@ -692,6 +692,20 @@ describe('useLiveKitSDK sessions', () => {
     expect(contextsOfB.every(c => !c.closed)).toBe(true)
   })
 
+  it('stays in the next call when the last room tells it was disconnected late', async () => {
+    const disconnected = vi.fn()
+    sdk.qallMitt.on('disconnected', disconnected)
+    onTestFinished(() => sdk.qallMitt.off('disconnected', disconnected))
+    await join('a')
+    await sdk.leaveRoom()
+    await join('b')
+
+    room(0).emit(RoomEvent.Disconnected)
+
+    expect(joinedChannel()).toBe('b')
+    expect(disconnected).not.toHaveBeenCalled()
+  })
+
   it('does not carry the speakers over to the next call', async () => {
     await join('a')
     room(0).emit(RoomEvent.ActiveSpeakersChanged, [
@@ -1202,6 +1216,40 @@ describe('useLiveKitSDK sessions', () => {
             true,
             false
           ])
+        }
+      )
+
+      it.each([
+        ['on', false],
+        ['muted', true]
+      ])(
+        'tells nothing about a failure in the background of a %s microphone when unmuting works',
+        async (_, isMuted) => {
+          const first = microphone()
+          const defaultAnswer = defer<Stream>()
+          getUserMedia
+            .mockResolvedValueOnce(first)
+            .mockRejectedValueOnce(missing)
+            .mockReturnValueOnce(defaultAnswer.promise)
+          await join('a')
+          if (isMuted) await sdk.toggleMicTrack()
+          at(first.getAudioTracks(), 0).end()
+          await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3))
+          const choiceAnswer = defer<Stream>()
+          getUserMedia.mockReturnValueOnce(choiceAnswer.promise)
+          if (!isMuted) await sdk.toggleMicTrack()
+          const unmuting = sdk.toggleMicTrack()
+          await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(4))
+
+          defaultAnswer.resolve(
+            Promise.reject(new DOMException('', 'NotFoundError')) as never
+          )
+          await new Promise(r => setTimeout(r, 0))
+          choiceAnswer.resolve(chosen())
+          await unmuting
+
+          expect(sdk.isMicOn.value).toBe(true)
+          expect(toast.addErrorToast).not.toHaveBeenCalled()
         }
       )
 
