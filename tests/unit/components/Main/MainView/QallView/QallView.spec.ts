@@ -84,15 +84,21 @@ describe('QallView', () => {
   it('does not reopen the speaker panels after the permission comes back', async () => {
     const wrapper = mountView()
     const canPublish = qall.value['canPublish'] as { value: boolean }
-    const openPanels = () =>
-      ['CameraDetailSetting', 'ScreenShareDetailSetting'].filter(name =>
+    const openPanels = () => [
+      ...['CameraDetailSetting', 'ScreenShareDetailSetting'].filter(name =>
         wrapper.findComponent({ name }).props('open')
-      )
+      ),
+      ...wrapper.findAllComponents({ name: 'SoundBoard' })
+    ]
     for (const button of wrapper.findAllComponents({ name: 'DetailButton' })) {
       button.vm.$emit('click')
     }
+    wrapper
+      .findAllComponents({ name: 'CallControlButtonSmall' })
+      .find(b => b.props('icon') === 'sound_detection_loud_sound')
+      ?.props('onClick')()
     await nextTick()
-    expect(openPanels()).toHaveLength(2)
+    expect(openPanels()).toHaveLength(3)
 
     canPublish.value = false
     await nextTick()

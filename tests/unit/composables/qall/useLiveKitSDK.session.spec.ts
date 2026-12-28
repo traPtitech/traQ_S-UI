@@ -2402,7 +2402,12 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
-  it('stops the screen share locally before withdrawing it on revoke', async () => {
+  it('stops the microphone and the screen share before withdrawing them on revoke', async () => {
+    const source = new fake.FakeTrack('audio')
+    getUserMedia.mockImplementation(async () => ({
+      getTracks: () => [source],
+      getAudioTracks: () => [source]
+    }))
     await join('a')
     const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
     const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
@@ -2423,6 +2428,10 @@ describe('useLiveKitSDK sessions', () => {
 
     expect(video.stopped).toBe(true)
     expect(audio.stopped).toBe(true)
+    expect(source.stopped).toBe(true)
+    await vi.waitFor(() =>
+      expect(at(microphoneContexts(), 0).closed).toBe(true)
+    )
     withdrawing.resolve()
     await vi.waitFor(() =>
       expect(localParticipant.trackPublications.size).toBe(0)
