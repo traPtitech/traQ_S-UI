@@ -8,7 +8,9 @@
         <div :class="$style.enable">
           <section :class="$style.section">
             <h3 :class="$style.heading">メッセージの読み上げ</h3>
-            <p>Qallしているチャンネルに投稿されたメッセージを読み上げます。</p>
+            <p>
+              Qallしているチャンネルに投稿されたメッセージを、既定のスピーカーから読み上げます。
+            </p>
           </section>
           <AToggle
             v-if="isTtsSupported"

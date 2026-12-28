@@ -421,6 +421,28 @@ describe('ReceivedAudio', () => {
       expect(element.volume).toBe(1)
     })
 
+    it('keeps playing an element taken out of the page', async () => {
+      const { received } = setUp()
+      const { track, element } = createVoice('a')
+      document.body.append(element)
+      const voice = received.play(track, element, 1)
+      await settle()
+      const play = vi.mocked(element.play)
+      play.mockClear()
+
+      // ブラウザが割り込みで止めたものは、すぐに動かし直さない
+      element.dispatchEvent(new Event('pause'))
+      expect(play).not.toHaveBeenCalled()
+
+      element.remove()
+      element.dispatchEvent(new Event('pause'))
+      expect(play).toHaveBeenCalledOnce()
+
+      voice.stop()
+      element.dispatchEvent(new Event('pause'))
+      expect(play).toHaveBeenCalledOnce()
+    })
+
     it('plays an element the browser stopped at the next gesture', async () => {
       const { received } = setUp()
       const { track, element } = createVoice('a')

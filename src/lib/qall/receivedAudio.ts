@@ -125,6 +125,11 @@ export class ReceivedAudio {
     }
     setVolume(volume)
     const stopResuming = resumeOnGesture(element)
+    // 設定画面などに移ると、文書から外れて止まる
+    const resumeIfDetached = () => {
+      if (!element.isConnected) resumePlayer(element)
+    }
+    element.addEventListener('pause', resumeIfDetached)
     this.output.start(element, () => {
       element.muted = false
       resumePlayer(element)
@@ -133,6 +138,7 @@ export class ReceivedAudio {
       setVolume,
       stop: () => {
         this.elementVolumes.delete(element)
+        element.removeEventListener('pause', resumeIfDetached)
         stopResuming()
         this.output.remove(element)
       }

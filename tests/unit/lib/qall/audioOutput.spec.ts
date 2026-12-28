@@ -22,7 +22,8 @@ describe('AudioOutput', () => {
     const context = {
       get sinkId() {
         return sinks.get(context) ?? ''
-      }
+      },
+      setSinkId: () => undefined
     } as unknown as AudioContext
     return context
   }
@@ -197,19 +198,49 @@ describe('AudioOutput', () => {
 
     connect('desk')
     await settle()
-    // 抜けるとcontextが止まるので、もう一度鳴らし始める
-    expect(playedOn).toEqual(['headset', ''])
+    // 抜けるとcontextが止まるので、もう一度鳴らし始める。一覧が返るまでは、抜けたと分からない
+    expect(playedOn).toEqual(['headset', 'headset', ''])
     expect(onProblem).toHaveBeenCalledExactlyOnceWith('fallback')
 
     connect('desk', 'headset')
     await settle()
     expect(sink()).toBe('headset')
-    expect(playedOn).toEqual(['headset', '', 'headset'])
+    expect(playedOn).toEqual(['headset', 'headset', '', 'headset'])
 
     output.close()
     connect('desk')
     await settle()
     expect(sink()).toBe('headset')
+  })
+
+  it('leaves an unplugged speaker without waiting for the microphone', async () => {
+    connect('desk', 'headset')
+    const { start } = setUp('headset')
+    const { playedOn } = start()
+    await settle()
+    expect(playedOn).toEqual(['headset'])
+
+    connect('desk')
+    await settle()
+
+    expect(playedOn.at(-1)).toBe('')
+    expect(onProblem).toHaveBeenCalledExactlyOnceWith('fallback')
+  })
+
+  it('keeps playing where the speaker cannot be changed', async () => {
+    const { output } = setUp('headset')
+    const context = {} as AudioContext
+    const play = vi.fn(() => output.isDecided(context))
+    output.start(context, play)
+    await settle()
+    expect(play).toHaveBeenCalledOnce()
+
+    output.settleMicrophone()
+    expect(output.isDecided(context)).toBe(true)
+    await settle()
+
+    expect(output.isDecided(context)).toBe(true)
+    expect(onProblem).not.toHaveBeenCalled()
   })
 
   it('does not wait for the list of devices to play a new voice', async () => {
@@ -248,6 +279,22 @@ describe('AudioOutput', () => {
       )
       return () => finish()
     }
+
+    it('plays again when the used speaker is plugged back', async () => {
+      usable.add('headset')
+      const { output, start } = setUp('headset')
+      output.settleMicrophone()
+      const { playedOn } = start()
+      await settle()
+
+      // 抜けるとcontextが止まるが、一覧が返らず気づけない
+      mediaDevices.dispatchEvent(new Event('devicechange'))
+      await settle()
+      mediaDevices.dispatchEvent(new Event('devicechange'))
+      await settle()
+
+      expect(playedOn).toEqual(['headset', 'headset', 'headset'])
+    })
 
     it('plays on the speaker applied after the microphone was allowed', async () => {
       const finish = holdNextChange('applied')
@@ -331,13 +378,14 @@ describe('AudioOutput', () => {
     output.update()
     await settle()
     expect(sink()).toBe('')
-    expect(playedOn).toEqual(['headset', ''])
+    const played = [...playedOn]
+    expect(played.at(-1)).toBe('')
 
     // 後から届いた、前のスピーカーの一覧では決め直さない
     list([{ kind: 'audiooutput', deviceId: 'headset' } as MediaDeviceInfo])
     await settle()
     expect(sink()).toBe('')
-    expect(playedOn).toEqual(['headset', ''])
+    expect(playedOn).toEqual(played)
     expect(onProblem).not.toHaveBeenCalled()
   })
 

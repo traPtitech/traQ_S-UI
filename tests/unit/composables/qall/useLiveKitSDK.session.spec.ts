@@ -293,6 +293,9 @@ const fake = vi.hoisted(() => {
   }
 
   class FakeAudioContext {
+    setSinkId() {
+      return Promise.resolve()
+    }
     static instances: FakeAudioContext[] = []
     static initialState = 'running'
     static onResume = async (_context: unknown): Promise<void> => undefined

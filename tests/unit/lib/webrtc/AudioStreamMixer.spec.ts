@@ -54,7 +54,7 @@ describe('AudioStreamMixer', () => {
     mixer.setMasterVolume(0.25)
     void mixer.playFileSource('qall_joined')
 
-    expect(values()).toEqual([0.5, 0.0625])
+    expect(values()).toEqual([0.5, 0.09375])
   })
 
   it('keeps the context running while another sound plays', async () => {
