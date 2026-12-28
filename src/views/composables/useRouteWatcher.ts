@@ -22,6 +22,7 @@ import router, {
   RouteName,
   constructChannelPath,
   constructFilesPath,
+  constructMessageQuery,
   constructThreadLocationFromDraft,
   fileQueryKey,
   isFileModalRoute
@@ -399,7 +400,7 @@ const useRouteWatcher = () => {
       // https://github.com/traPtitech/traQ_S-UI/issues/1611
       router.replace({
         path: link,
-        query: { ...route.query, message: message.id }
+        query: constructMessageQuery(route.query, message.id)
       })
     } else if (dmChannelsMap.value.has(channelId)) {
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -411,7 +412,7 @@ const useRouteWatcher = () => {
       router.replace({
         name: RouteName.User,
         params: { user: user?.name ?? '' },
-        query: { ...route.query, message: message.id }
+        query: constructMessageQuery(route.query, message.id)
       })
     } else {
       // チャンネルがなかった

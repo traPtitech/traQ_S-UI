@@ -31,6 +31,7 @@ export {
   constructChannelPath,
   constructClipFoldersPath,
   constructFilesPath,
+  constructMessageQuery,
   constructMessagesPath,
   constructThreadLocationFromDraft,
   constructUserPath,

@@ -37,12 +37,19 @@ vi.mock('/@/router', async () => ({
   fileQueryKey: 'file',
   getFileQueryId: (query: { file?: string }) => query.file,
   isFileModalRoute: (name: string) => name === 'channel',
-  RouteName: { Channel: 'channel', File: 'file', User: 'user' }
+  RouteName: {
+    Channel: 'channel',
+    File: 'file',
+    Message: 'message',
+    User: 'user'
+  }
 }))
 vi.mock('/@/lib/apis', () => ({
   default: { getChannel: mocks.getChannel }
 }))
-vi.mock('/@/composables/dom/useRenderKey', () => ({ useRenderKey: vi.fn() }))
+vi.mock('/@/composables/dom/useRenderKey', () => ({
+  useRenderKey: () => ({ refresh: vi.fn() })
+}))
 vi.mock('/@/composables/mainView/useNavigationController', () => ({
   default: () => ({ closeNav: mocks.closeNav })
 }))
@@ -140,6 +147,30 @@ describe('useRouteWatcher channel routes', () => {
     })
     expect(state.view).toBe('main')
     expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  test('opens the linked message without entering a draft and keeps the file open', async () => {
+    mocks.route['name'] = 'message'
+    mocks.route['params'] = { id: 'linked-message' }
+    mocks.route['query'] = {
+      'parent-message': parentMessageId,
+      message: 'old-message',
+      file: 'file-id'
+    }
+    mocks.channels['channelsMap'] = ref(new Map([['channel-id', {}]]))
+    mocks.fetchMessage.mockResolvedValue({
+      id: 'linked-message',
+      channelId: 'channel-id'
+    })
+    mocks.channelIdToLink.mockReturnValue('/channels/general')
+
+    open()
+    await flushPromises()
+
+    expect(mocks.replace).toHaveBeenCalledWith({
+      path: '/channels/general',
+      query: { message: 'linked-message', file: 'file-id' }
+    })
   })
 
   test('opens a resolved channel without requesting a thread', async () => {
