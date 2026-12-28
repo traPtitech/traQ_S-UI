@@ -40,6 +40,10 @@ const volumeLabel = computed(() =>
     : `${participant.displayName} の音量`
 )
 
+const permissionAction = computed(() =>
+  webinar?.canPublish ? '発言権限を外す' : '発言権限を付与'
+)
+
 const minValue = 0
 const maxValue = 2
 const volume = computed(() => (trackInfo ? getVolume(trackInfo) : 1))
@@ -85,9 +89,13 @@ const onInput = (e: Event) => {
         v-if="webinar?.canManage"
         :class="$style.permissionButton"
         :disabled="webinar.pending"
+        :aria-label="`${participant.displayName} ${permissionAction}`"
+        :title="
+          hasOtherDevices ? 'この人のすべての端末に反映されます' : undefined
+        "
         @click="emit('changeSpeakingPermission', !webinar.canPublish)"
       >
-        {{ webinar.canPublish ? '発言権限を外す' : '発言権限を付与' }}
+        {{ permissionAction }}
       </button>
       <input
         v-if="trackInfo && !isLocal"
@@ -163,6 +171,10 @@ const onInput = (e: Event) => {
   white-space: nowrap;
   @include color-ui-secondary;
   @include size-caption;
+  &:disabled {
+    cursor: not-allowed;
+    @include color-ui-secondary-inactive;
+  }
 }
 
 .rightSide {

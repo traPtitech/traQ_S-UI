@@ -315,47 +315,26 @@ const switchMicrophone = async (
   }
 }
 
-/**
- * @returns 公開できたか
- */
-export const startMicrophone = async (
-  target: CallSession,
-  { startMuted = false }: { startMuted?: boolean } = {}
-): Promise<boolean> => {
+export const startMicrophone = async (target: CallSession) => {
   const { localParticipant } = target.room
   if (!localParticipant.permissions?.canPublish) {
     addErrorToast('権限がありません')
-    return false
+    return
   }
   const microphone = new Microphone(target.microphoneSettings)
   const { isCancelled, finish } = target.start('microphone', () => {
     microphone.stop()
     target.audioOutput.settleMicrophone()
   })
-  // 発言権限がなくなったか、別の開始が先に公開していたら、公開しない
-  const canPublish = () =>
-    !microphone.isStopped &&
-    !!localParticipant.permissions?.canPublish &&
-    !target.microphone
-  const canStart = () =>
-    canPublish() &&
-    !localParticipant.getTrackPublication(Track.Source.Microphone)
   try {
-    if (!canStart()) return false
     const opened = await microphone.open()
-    if (!opened) return false
+    if (!opened) return
     target.audioOutput.settleMicrophone()
 
-    if (startMuted) await opened.track.mute()
-    if (!canStart()) {
-      microphone.stop()
-      return false
-    }
     await localParticipant.publishTrack(opened.track, publishOptions)
-    if (!canPublish()) {
-      microphone.stop()
+    if (microphone.isStopped) {
       await withdrawTrack(localParticipant, opened.track)
-      return false
+      return
     }
     target.adoptMicrophone(microphone)
     if (opened.suppressorFailed && target.markNotified('suppressorFailed')) {
@@ -371,25 +350,24 @@ export const startMicrophone = async (
     // 使わなかった代わりのマイクは知らせない
     if (opened.usedFallback) notifyFallback(target)
     microphone.onUnplugged(() => void switchMicrophone(target, microphone))
-    return true
   } catch (e) {
     microphone.stop()
-    if (isCancelled()) return false
+    if (isCancelled()) return
     toastMicrophoneError(
       e,
       isDeviceMissing(e)
         ? 'マイクが見つかりません。マイクの接続を確認してください'
         : 'マイクの共有に失敗しました'
     )
-    return false
   } finally {
     finish()
   }
 }
 
-/** 発言権限がなくなったとき、通話を続けたままマイクを止めて取り下げる */
+/** 発言権限がなくなったとき、通話を続けたまま、準備中のものも含めてマイクを止めて取り下げる */
 export const releaseMicrophone = async (target: CallSession) => {
   const track = target.microphone?.track
+  target.cancelStarts('microphone')
   target.stopMicrophone()
   if (track) await withdrawTrack(target.room.localParticipant, track)
 }

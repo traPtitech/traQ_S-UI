@@ -16,6 +16,7 @@ const mountRow = (props: {
   isLocal?: boolean
   trackInfo?: TrackInfo
   device?: DevicePosition
+  webinar?: { canPublish: boolean; canManage: boolean; pending?: boolean }
 }) =>
   shallowMount(ParticipantList, {
     props: {
@@ -26,6 +27,37 @@ const mountRow = (props: {
   })
 
 describe('ParticipantList', () => {
+  it.each([
+    [false, '発言権限を付与'],
+    [true, '発言権限を外す']
+  ])(
+    'lets a speaker change the permission from %s',
+    async (canPublish, action) => {
+      const row = mountRow({ webinar: { canPublish, canManage: true } })
+      const button = row.get('button')
+      expect(button.text()).toBe(action)
+      expect(button.attributes('aria-label')).toBe(`User ${action}`)
+      expect(button.attributes('disabled')).toBeUndefined()
+
+      await button.trigger('click')
+
+      expect(row.emitted('changeSpeakingPermission')).toEqual([[!canPublish]])
+    }
+  )
+
+  it('cannot change the permission while it is being changed', () => {
+    const webinar = { canPublish: false, canManage: true, pending: true }
+    expect(
+      mountRow({ webinar }).get('button').attributes('disabled')
+    ).toBeDefined()
+  })
+
+  it('shows listeners who can speak, but no button', () => {
+    const row = mountRow({ webinar: { canPublish: true, canManage: false } })
+    expect(row.text()).toContain('発言可')
+    expect(row.find('button').exists()).toBe(false)
+  })
+
   it.each([
     ['with a microphone', trackInfo],
     ['without a microphone', undefined]

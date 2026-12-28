@@ -17,7 +17,11 @@ import IconButton from '/@/components/UI/IconButton.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import { getDevicePositions, groupByDevice } from '/@/lib/qall/identity'
+import {
+  getDevicePositions,
+  groupByDevice,
+  userIdFromIdentity
+} from '/@/lib/qall/identity'
 import { canShareScreen } from '/@/lib/qall/screenPicker'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
@@ -166,19 +170,20 @@ const filteredParticipants = computed(() => {
       canPublish: participant.canPublish
     })
   }
+  // ルームの一覧にまだ載っていない人も、つながっていれば並べる
   const knownIdentities = new Set(entries.map(e => e.identity))
-  for (const [identity, trackInfo] of micTracks) {
+  for (const identity of new Set([
+    ...participantIdentities.value,
+    ...micTracks.keys()
+  ])) {
     if (knownIdentities.has(identity)) continue
-    const user = usersMap.value.get(trackInfo.userId)
+    const user = usersMap.value.get(userIdFromIdentity(identity))
     if (!user) continue
-    entries.push({ user, identity, trackInfo, canPublish: true })
+    const trackInfo = micTracks.get(identity)
+    entries.push({ user, identity, trackInfo, canPublish: !!trackInfo })
   }
 
-  // マイクを使っていない端末も数える
-  const positions = getDevicePositions([
-    ...participantIdentities.value,
-    ...entries.map(e => e.identity)
-  ])
+  const positions = getDevicePositions(entries.map(e => e.identity))
   return groupByDevice(entries, e => e.identity).map(entry => ({
     ...entry,
     device: positions.get(entry.identity)

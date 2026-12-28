@@ -1,15 +1,26 @@
-type Result = { status?: unknown; errorMessage?: unknown; error?: unknown }
+import { isAxiosError } from 'axios'
 
-export const speakingPermissionErrors = (body: unknown): string[] => {
-  const results =
-    typeof body === 'object' && body !== null && 'results' in body
-      ? body.results
-      : body
-  if (!Array.isArray(results)) return []
-  return results
-    .filter(
-      (r): r is Result =>
-        typeof r === 'object' && r !== null && r.status !== 'success'
+/** ルームのメタデータから、ウェビナーかを読む */
+export const parseIsWebinar = (metadata: string | undefined) => {
+  if (!metadata) return false
+  try {
+    const parsed: unknown = JSON.parse(metadata)
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'isWebinar' in parsed &&
+      parsed.isWebinar === true
     )
-    .map(r => String(r.errorMessage ?? r.error ?? r.status))
+  } catch {
+    return false
+  }
 }
+
+/** サーバーが返す文言。種類を表すコードがないので、これで見分ける */
+const NO_SPEAKER_LEFT_MESSAGE =
+  'at least one active user must keep the speaking permission'
+
+/** 発言権限を持つ人が1人もいなくなるので、外せなかったか */
+export const isNoSpeakerLeftError = (e: unknown) =>
+  isAxiosError<{ message?: string }>(e) &&
+  e.response?.data?.message === NO_SPEAKER_LEFT_MESSAGE

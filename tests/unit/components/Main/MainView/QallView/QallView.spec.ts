@@ -16,8 +16,12 @@ vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
   getAudioContextForDevice: vi.fn(),
   useLiveKitSDK: vi.fn()
 }))
+const users = vi.hoisted(() => new Map<string, unknown>())
 vi.mock('/@/store/entities/users', () => ({
-  useUsersStore: () => ({ usersMap: ref(new Map()) })
+  useUsersStore: () => ({ usersMap: ref(users) })
+}))
+vi.mock('@shiguredo/virtual-background', () => ({
+  VirtualBackgroundProcessor: { isSupported: () => true }
 }))
 
 describe('QallView', () => {
@@ -70,7 +74,10 @@ describe('QallView', () => {
     shallowMount(QallView, {
       global: {
         plugins: [pinia],
-        stubs: { QallMessageView: { template: '<div><slot /></div>' } }
+        stubs: {
+          QallMessageView: { template: '<div><slot /></div>' },
+          ClickOutside: { template: '<div><slot /></div>' }
+        }
       }
     })
 
@@ -120,38 +127,122 @@ describe('QallView', () => {
     )
   })
 
-  it('marks the row of this device even without a microphone', async () => {
-    qall.value['localIdentity'] = ref('user_pc')
-    qall.value['rooms'] = ref([
-      {
-        channel: { id: 'channel' },
-        participants: ['user_pc', 'user_phone'].map(identity => ({
-          user: { id: 'user' },
-          identity,
-          canPublish: false
-        }))
-      }
-    ])
-    const wrapper = shallowMount(QallView, {
-      global: {
-        plugins: [createPinia()],
-        stubs: {
-          QallMessageView: { template: '<div><slot /></div>' },
-          ClickOutside: { template: '<div><slot /></div>' }
-        }
-      }
+  describe('list of the participants', () => {
+    const device = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+    const inRoom = (identity: string, canPublish: boolean) => ({
+      user: { id: identity.slice(0, -37) },
+      identity,
+      canPublish
     })
-    await wrapper
-      .findAllComponents({ name: 'CallControlButtonSmall' })
-      .find(b => b.props('icon') === 'account-multiple')
-      ?.props('onClick')()
+    const openList = async () => {
+      const wrapper = mountView()
+      await wrapper
+        .findAllComponents({ name: 'CallControlButtonSmall' })
+        .find(b => b.props('icon') === 'account-multiple')
+        ?.props('onClick')()
+      await nextTick()
+      return wrapper.findAllComponents({ name: 'ParticipantList' })
+    }
+    const setRoom = (...participants: ReturnType<typeof inRoom>[]) => {
+      qall.value['rooms'] = ref([{ channel: { id: 'channel' }, participants }])
+    }
+
+    beforeEach(() => {
+      users.clear()
+      for (const id of ['alice', 'bob']) users.set(id, { id })
+    })
+
+    it('marks the row of this device even without a microphone', async () => {
+      const [pc, phone] = [`alice_${device(1)}`, `alice_${device(2)}`]
+      qall.value['localIdentity'] = ref(pc)
+      setRoom(inRoom(pc, false), inRoom(phone, false))
+
+      const rows = await openList()
+
+      expect(rows.map(row => row.props('isLocal'))).toEqual([true, false])
+    })
+
+    it('has everyone connected, also those the list of rooms lacks', async () => {
+      const [speaker, listener] = [`alice_${device(1)}`, `bob_${device(1)}`]
+      const late = `alice_${device(2)}`
+      const trackInfo = {
+        identity: late,
+        userId: 'alice',
+        trackPublication: { kind: 'audio' }
+      }
+      setRoom(inRoom(speaker, true))
+      qall.value['participantIdentities'] = ref([speaker, listener, late])
+      qall.value['cardTracksMap'] = ref(new Map([['TR', trackInfo]]))
+
+      const rows = await openList()
+
+      expect(
+        rows.map(row => [
+          row.props('participant').id,
+          row.props('device'),
+          row.props('trackInfo'),
+          row.props('webinar').canPublish
+        ])
+      ).toEqual([
+        ['alice', { number: 1, count: 2 }, undefined, true],
+        ['alice', { number: 2, count: 2 }, trackInfo, true],
+        ['bob', { number: 1, count: 1 }, undefined, false]
+      ])
+    })
+
+    it.each([true, false])(
+      'lets only those who can speak (%s) manage it',
+      async canPublish => {
+        qall.value['canPublish'] = ref(canPublish)
+        setRoom(
+          inRoom(`alice_${device(1)}`, true),
+          inRoom(`bob_${device(1)}`, false)
+        )
+        qall.value['pendingSpeakingPermissionUserIds'] = ref(new Set(['bob']))
+
+        const rows = await openList()
+
+        expect(rows.map(row => row.props('webinar'))).toEqual([
+          { canPublish: true, canManage: canPublish, pending: false },
+          { canPublish: false, canManage: canPublish, pending: true }
+        ])
+        rows[1]?.vm.$emit('changeSpeakingPermission', true)
+        expect(
+          qall.value['changeSpeakingPermission']
+        ).toHaveBeenCalledExactlyOnceWith('bob', true)
+      }
+    )
+
+    it('has no permission in a call that is not a webinar', async () => {
+      qall.value['isWebinar'] = ref(false)
+      setRoom(inRoom(`alice_${device(1)}`, true))
+
+      const rows = await openList()
+
+      expect(rows.map(row => row.props('webinar'))).toEqual([undefined])
+    })
+  })
+
+  it('shows listeners a note instead of the buttons to speak', async () => {
+    const wrapper = mountView()
+    const icons = () =>
+      ['CallControlButton', 'CallControlButtonSmall'].flatMap(name =>
+        wrapper.findAllComponents({ name }).map(b => b.props('icon'))
+      )
+    const note = 'ウェビナーのため視聴のみです'
+    const speaking = ['screen-share', 'video-off', 'microphone-off']
+    expect(icons()).toEqual(expect.arrayContaining(speaking))
+    expect(wrapper.text()).toContain('ウェビナー')
+    expect(wrapper.text()).not.toContain(note)
+    const all = icons()
+
+    ;(qall.value['canPublish'] as { value: boolean }).value = false
     await nextTick()
 
-    expect(
-      wrapper
-        .findAllComponents({ name: 'ParticipantList' })
-        .map(row => row.props('isLocal'))
-    ).toEqual([true, false])
+    expect(all.filter(icon => !icons().includes(icon)).toSorted()).toEqual(
+      [...speaking, 'sound_detection_loud_sound'].toSorted()
+    )
+    expect(wrapper.text()).toContain(note)
   })
 
   it('keeps the chosen camera and background after the permission comes back', async () => {

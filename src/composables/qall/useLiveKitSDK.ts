@@ -18,6 +18,7 @@ import type { BackgroundType } from '/@/lib/qall/cameraBackground'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
+import { parseIsWebinar } from '/@/lib/qall/webinar'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
@@ -51,7 +52,7 @@ type QallEventMap = {
   /** 退出の操作をせずに通話から切断された */
   disconnected: undefined
 }
-const { addErrorToast, addInfoToast } = useToastStore()
+const { addErrorToast, addInfoToast, addToast } = useToastStore()
 const qallMitt = mitt<QallEventMap>()
 const rtcSettings = useRtcSettings()
 
@@ -159,49 +160,36 @@ function handleLocalTrackUnpublished(
   current.forgetTrack(track)
 }
 
-const parseIsWebinar = (metadata: string | undefined) => {
-  if (!metadata) return false
-  try {
-    const parsed: unknown = JSON.parse(metadata)
-    return (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      'isWebinar' in parsed &&
-      parsed.isWebinar === true
-    )
-  } catch {
-    return false
-  }
-}
-
 function handleRoomMetadataChanged(metadata: string) {
   isWebinar.value = parseIsWebinar(metadata)
 }
 
-async function handleParticipantPermissionsChanged(
-  _prevPermissions: unknown,
+function handleParticipantPermissionsChanged(
+  prevPermissions: { canPublish: boolean } | undefined,
   participant: Participant
 ) {
   const target = session.value
   if (!target || participant !== target.room.localParticipant) return
   const newCanPublish = participant.permissions?.canPublish ?? false
-  if (newCanPublish === canPublish.value) return
+  // ほかの権限だけが変わったときにも届く
+  if (newCanPublish === prevPermissions?.canPublish) return
   canPublish.value = newCanPublish
-  target.permissionChanged = true
-  target.cancelStarts('microphone')
-
-  if (!newCanPublish) {
-    addInfoToast('発言権限がなくなりました')
-    void releaseMicrophone(target)
-    void releaseVideo(target)
+  if (newCanPublish) {
+    // 本人が知らないうちに話し始めないよう、マイクはボタンで始めてもらう
+    addToast({
+      type: 'info',
+      text: '発言権限が付与されました。マイクをオンにすると話せます',
+      timeout: NOTICE_TIMEOUT_MS
+    })
     return
   }
-  // マイクの許可を求められる理由が分かるよう、先に知らせる
-  addInfoToast('発言権限が付与されました。マイクをオンにすると話せます')
-  const published = await startMicrophone(target, { startMuted: true })
-  if (target.isClosed || published) return
-  // 参加の途中で付いた権限なら、マイクを取れなかったことをここで伝える
-  target.audioOutput.settleMicrophone()
+  addToast({
+    type: 'info',
+    text: '発言権限がなくなりました',
+    timeout: NOTICE_TIMEOUT_MS
+  })
+  void releaseMicrophone(target)
+  void releaseVideo(target)
 }
 
 function handleLocalTrackPublished(
@@ -297,16 +285,14 @@ const whileCurrent =
     if (session.value === target) handler(...args)
   }
 
-/** 参加した後に、マイクを用意する */
-const prepareMicrophone = async (target: CallSession) => {
-  // 参加の途中で発言権限が変わったなら、マイクは権限の変更の処理に任せる
-  if (canPublish.value && !target.permissionChanged) {
+/** 参加した後に、マイクを用意する。はじめから話せる人だけ、すぐに始める */
+const prepareMicrophone = async (target: CallSession, canSpeak: boolean) => {
+  if (canSpeak) {
     await startMicrophone(target)
     if (target.isClosed) return
   }
-  // マイクを使わないときや、取れなかったときも、出力先を決める。
-  // 権限の変更で用意している途中なら、そちらの許可を待つ
-  if (!target.starting.microphone) target.audioOutput.settleMicrophone()
+  // マイクを使わないときや、取れなかったときも、出力先を決める
+  target.audioOutput.settleMicrophone()
 }
 
 /** 参加した後に、効果音を用意する。マイクの許可に答えない間も鳴らせるよう、マイクは待たない */
@@ -349,6 +335,9 @@ const startSoundEffects = async (
 /** 返ってこないと、ほかの通話にも参加できないままになる */
 const JOIN_REQUEST_TIMEOUT_MS = 10000
 
+/** 話せるかどうかに関わる知らせは、見落とさないよう長く出す */
+const NOTICE_TIMEOUT_MS = 10000
+
 /**
  * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない
  *
@@ -374,6 +363,7 @@ const joinRoom = async (
     readMicrophoneSettings()
   )
   const newRoom = newSession.room
+  let canSpeakFromStart: boolean
   void replaceSession(newSession, { silent: true })
   const isCurrent = () => session.value === newSession
   try {
@@ -437,8 +427,11 @@ const joinRoom = async (
       void newRoom.disconnect().catch(() => undefined)
       return false
     }
+    // つながるまでの間に付与されていたら、後から付与されたときと同じく、本人が始める
+    const wasGranted = canPublish.value
     canPublish.value =
       newRoom.localParticipant?.permissions?.canPublish ?? false
+    canSpeakFromStart = canPublish.value && !wasGranted
     isWebinar.value = parseIsWebinar(newRoom.metadata)
     updateParticipants()
   } catch (e) {
@@ -457,7 +450,17 @@ const joinRoom = async (
 
   newSession.joined = true
   window.addEventListener('pagehide', handleDisconnect)
-  prepareSoundEffects(newSession, prepareMicrophone(newSession))
+  prepareSoundEffects(
+    newSession,
+    prepareMicrophone(newSession, canSpeakFromStart)
+  )
+  if (asWebinar && !isWebinar.value) {
+    addToast({
+      type: 'info',
+      text: '通話がすでに始まっていたため、ウェビナーではなく通常のQallとして参加しました',
+      timeout: NOTICE_TIMEOUT_MS
+    })
+  }
   return true
 }
 

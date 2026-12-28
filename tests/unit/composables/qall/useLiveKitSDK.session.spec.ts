@@ -469,7 +469,8 @@ vi.mock('/@/store/app/rtcSettings', async () => {
 })
 const toast = vi.hoisted(() => ({
   addErrorToast: vi.fn(),
-  addInfoToast: vi.fn()
+  addInfoToast: vi.fn(),
+  addToast: vi.fn()
 }))
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
 
@@ -2300,13 +2301,18 @@ describe('useLiveKitSDK sessions', () => {
 
   const setCanPublish = (index: number, canPublish: boolean) => {
     const target = room(index)
+    const previous = target.localParticipant.permissions
     target.localParticipant.permissions = { canPublish }
     target.emit(
       RoomEvent.ParticipantPermissionsChanged,
-      undefined,
+      previous,
       target.localParticipant
     )
   }
+  /** 長く出す知らせ */
+  const notices = () => toast.addToast.mock.calls.map(([t]) => t.text)
+  const granted = '発言権限が付与されました。マイクをオンにすると話せます'
+  const revoked = '発言権限がなくなりました'
 
   it('releases the microphone when the speaking permission is revoked', async () => {
     const microphoneTrack = new fake.FakeTrack('audio')
@@ -2327,27 +2333,40 @@ describe('useLiveKitSDK sessions', () => {
     expect(room(0).localParticipant.trackPublications.size).toBe(0)
   })
 
-  it('stays muted when speaking comes back after LiveKit withdrew the microphone', async () => {
+  it('leaves the microphone to the user when speaking comes back after LiveKit withdrew it', async () => {
     await join('a')
-    const { localParticipant } = room(0)
-    const published = () =>
-      Array.from(localParticipant.trackPublications.values()).map(
-        p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
-      )
-    await localParticipant.unpublishTrack(at(published(), 0))
+    const { trackPublications } = room(0).localParticipant
+    await room(0).localParticipant.unpublishTrack(at(publishedTracks(), 0))
     expect(sdk.isMicOn.value).toBe(false)
 
     setCanPublish(0, false)
     setCanPublish(0, true)
-    await vi.waitFor(() => expect(published()).toHaveLength(1))
-    expect(at(published(), 0).isMuted).toBe(true)
-    expect(sdk.isMicOn.value).toBe(false)
+    await settle()
+    expect(trackPublications.size).toBe(0)
+    expect(getUserMedia).toHaveBeenCalledOnce()
 
-    await vi.waitFor(async () => {
-      await sdk.toggleMicTrack()
-      expect(sdk.isMicOn.value).toBe(true)
-    })
-    expect(at(published(), 0).isMuted).toBe(false)
+    await sdk.toggleMicTrack()
+    expect(trackPublications.size).toBe(1)
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  it('tells when speaking is allowed or not, and nothing about other permissions', async () => {
+    await join('a')
+    setCanPublish(0, true)
+    expect(notices()).toEqual([])
+
+    setCanPublish(0, false)
+    setCanPublish(0, false)
+    expect(notices()).toEqual([revoked])
+    setCanPublish(0, true)
+    expect(notices()).toEqual([revoked, granted])
+
+    room(0).emit(
+      RoomEvent.ParticipantPermissionsChanged,
+      { canPublish: false },
+      { identity: 'other_device', permissions: { canPublish: true } }
+    )
+    expect(notices()).toHaveLength(2)
   })
 
   it('stops the video when the speaking permission is revoked', async () => {
@@ -2459,86 +2478,51 @@ describe('useLiveKitSDK sessions', () => {
   })
 
   it('does not publish a microphone revoked while it is acquired', async () => {
+    const [first, second] = [microphone(), microphone()]
+    const [oldTrack, newTrack] = [first, second].map(m => m.getAudioTracks()[0])
+    const answers = [defer<typeof first>(), defer<typeof first>()]
+    answers.forEach(({ promise }) =>
+      getUserMedia.mockImplementationOnce(() => promise)
+    )
     await join('a')
-    setCanPublish(0, false)
-    await vi.waitFor(() =>
-      expect(room(0).localParticipant.trackPublications.size).toBe(0)
-    )
-    const microphoneTrack = new fake.FakeTrack('audio')
-    const acquiring = defer<unknown>()
-    getUserMedia.mockImplementation(async () => acquiring.promise)
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
 
+    setCanPublish(0, false)
+    expect(sdk.isMicStarting.value).toBe(false)
     setCanPublish(0, true)
-    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
-    // マイクの許可を求められる理由が分かるよう、取れるのを待たずに知らせる
-    expect(addInfoToast).toHaveBeenLastCalledWith(
-      '発言権限が付与されました。マイクをオンにすると話せます'
-    )
-    setCanPublish(0, false)
-    acquiring.resolve({
-      getTracks: () => [microphoneTrack],
-      getAudioTracks: () => [microphoneTrack]
-    })
+    const starting = sdk.toggleMicTrack()
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
+    answers[0]?.resolve(first)
+    await settle()
+    expect(oldTrack?.stopped).toBe(true)
+    expect(sdk.isMicStarting.value).toBe(true)
 
-    await vi.waitFor(() => expect(microphoneTrack.stopped).toBe(true))
-    expect(room(0).localParticipant.trackPublications.size).toBe(0)
-    // 参加時の1回だけ
+    answers[1]?.resolve(second)
+    await starting
+    expect(newTrack?.stopped).toBe(false)
+    expect(sdk.isMicOn.value).toBe(true)
     expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(1)
-    const pendingContext = at(microphoneContexts(), -1)
-    await vi.waitFor(() => expect(pendingContext.closed).toBe(true))
-    expect(addInfoToast.mock.calls.flat().slice(-2)).toEqual([
-      '発言権限が付与されました。マイクをオンにすると話せます',
-      '発言権限がなくなりました'
-    ])
+    expect(microphoneContexts().filter(c => !c.closed)).toHaveLength(1)
   })
 
-  it('prepares the microphone again after it could not be prepared on being granted', async () => {
-    await join('a')
-    setCanPublish(0, false)
+  it('withdraws a microphone revoked while it is published', async () => {
+    const publishing = defer()
+    const joining = sdk.joinRoom('a')
+    room(0).publishGate = publishing.promise
+    await joining
+    const { localParticipant } = room(0)
     await vi.waitFor(() =>
-      expect(room(0).localParticipant.trackPublications.size).toBe(0)
-    )
-    getUserMedia.mockRejectedValueOnce(
-      new DOMException('denied', 'NotAllowedError')
+      expect(localParticipant.publishTrack).toHaveBeenCalled()
     )
 
-    setCanPublish(0, true)
-    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
-    await new Promise(r => setTimeout(r, 0))
-    expect(room(0).localParticipant.trackPublications.size).toBe(0)
-
-    await sdk.toggleMicTrack()
-
-    expect(room(0).localParticipant.trackPublications.size).toBe(1)
-    expect(sdk.isMicOn.value).toBe(true)
-  })
-
-  it('prepares the microphone again while a revoked start is still waiting', async () => {
-    await join('a')
     setCanPublish(0, false)
-    await vi.waitFor(() =>
-      expect(room(0).localParticipant.trackPublications.size).toBe(0)
-    )
-    const acquiring = defer<unknown>()
-    getUserMedia.mockImplementationOnce(async () => acquiring.promise)
-    setCanPublish(0, true)
-    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
-    setCanPublish(0, false)
-    getUserMedia.mockRejectedValueOnce(
-      new DOMException('denied', 'NotAllowedError')
-    )
-    setCanPublish(0, true)
-    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3))
-    await new Promise(r => setTimeout(r, 0))
+    publishing.resolve()
+    await settle()
 
-    await sdk.toggleMicTrack()
-
-    expect(getUserMedia).toHaveBeenCalledTimes(4)
-    expect(room(0).localParticipant.trackPublications.size).toBe(1)
-    expect(sdk.isMicOn.value).toBe(true)
-    acquiring.resolve(microphone())
-    await new Promise(r => setTimeout(r, 0))
-    expect(room(0).localParticipant.trackPublications.size).toBe(1)
+    expect(localParticipant.trackPublications.size).toBe(0)
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(microphoneContexts().every(c => c.closed)).toBe(true)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
   it('does not prepare the microphone from the button without the speaking permission', async () => {
@@ -2553,34 +2537,6 @@ describe('useLiveKitSDK sessions', () => {
     expect(getUserMedia).toHaveBeenCalledOnce()
     expect(room(0).localParticipant.trackPublications.size).toBe(0)
     expect(sdk.isMicOn.value).toBe(false)
-  })
-
-  it('publishes one microphone when the permission is granted while connecting', async () => {
-    const connecting = defer()
-    const publishing = defer()
-    const joining = sdk.joinRoom('a')
-    await vi.waitFor(() => expect(fake.FakeRoom.instances).toHaveLength(1))
-    const target = room(0)
-    target.localParticipant.permissions = { canPublish: false }
-    target.connecting = connecting.promise
-    target.publishGate = publishing.promise
-    const connect = vi.spyOn(target, 'connect')
-    await vi.waitFor(() => expect(connect).toHaveBeenCalled())
-
-    setCanPublish(0, true)
-    connecting.resolve()
-    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalled())
-    await new Promise(r => setTimeout(r, 0))
-    publishing.resolve()
-    await expect(joining).resolves.toBe(true)
-    await vi.waitFor(() =>
-      expect(target.localParticipant.trackPublications.size).toBe(1)
-    )
-
-    expect(fake.log.filter(l => l === 'room1.publish audio')).toHaveLength(1)
-    // 権限が付いたときは、ミュートで始める
-    expect(sdk.isMicOn.value).toBe(false)
-    expect(microphoneContexts().filter(c => !c.closed)).toHaveLength(1)
   })
 
   /** 参加し終える前に発言権限が付く */
@@ -2601,27 +2557,65 @@ describe('useLiveKitSDK sessions', () => {
     return target.localParticipant.trackPublications
   }
 
-  describe('permission granted before the join finishes', () => {
-    it('prepares one microphone', async () => {
-      const publications = await joinGranted()
+  it('does not speak on its own when the permission is granted before the join finishes', async () => {
+    const publications = await joinGranted()
 
-      expect(getUserMedia).toHaveBeenCalledOnce()
-      expect(publications.size).toBe(1)
-      expect(sdk.isMicOn.value).toBe(false)
+    expect(sdk.canPublish.value).toBe(true)
+    expect(notices()).toEqual([granted])
+    expect(getUserMedia).not.toHaveBeenCalled()
+
+    await sdk.toggleMicTrack()
+    expect(publications.size).toBe(1)
+    expect(sdk.isMicOn.value).toBe(true)
+  })
+
+  describe('webinar', () => {
+    const joinWith = async (metadata: string, asWebinar = false) => {
+      const joining = sdk.joinRoom('a', asWebinar)
+      room(0).metadata = metadata
+      await joining
+      await settle()
+    }
+
+    it.each([
+      ['{"isWebinar":true}', true],
+      ['{"isWebinar":false}', false],
+      ['', false],
+      ['null', false],
+      ['broken', false]
+    ])('is read from the metadata %s', async (metadata, isWebinar) => {
+      await joinWith(metadata)
+      expect(sdk.isWebinar.value).toBe(isWebinar)
+
+      await sdk.leaveRoom()
+      expect(sdk.isWebinar.value).toBe(false)
+      expect(sdk.canPublish.value).toBe(false)
+      expect(sdk.localIdentity.value).toBe('')
     })
 
-    it('does not speak on its own after the microphone could not be prepared', async () => {
-      getUserMedia.mockRejectedValueOnce(
-        new DOMException('busy', 'NotReadableError')
-      )
-      const publications = await joinGranted()
-      expect(publications.size).toBe(0)
-      expect(sdk.isMicOn.value).toBe(false)
-
-      await sdk.toggleMicTrack()
-      expect(publications.size).toBe(1)
-      expect(sdk.isMicOn.value).toBe(true)
+    it('follows the metadata during the call', async () => {
+      await joinWith('')
+      room(0).emit(RoomEvent.RoomMetadataChanged, '{"isWebinar":true}')
+      expect(sdk.isWebinar.value).toBe(true)
     })
+
+    it('tells the user when they meant a webinar but joined a call', async () => {
+      await joinWith('', true)
+      expect(notices()).toEqual([
+        '通話がすでに始まっていたため、ウェビナーではなく通常のQallとして参加しました'
+      ])
+    })
+
+    it.each([
+      ['{"isWebinar":true}', true],
+      ['', false]
+    ])(
+      'tells nothing when the call is what they meant',
+      async (m, asWebinar) => {
+        await joinWith(m, asWebinar)
+        expect(notices()).toEqual([])
+      }
+    )
   })
 
   it('plays no sound before the output device is decided', async () => {
@@ -2723,27 +2717,7 @@ describe('useLiveKitSDK sessions', () => {
       }
     )
 
-    it('waits for the microphone prepared by a permission granted while joining', async () => {
-      const prompt = defer<ReturnType<typeof microphone>>()
-      getUserMedia.mockImplementationOnce(async () => prompt.promise)
-      await joinGranted()
-      playVoice()
-      await settle()
-      expect(voiceSinks).toEqual([])
-      expect(effectSinks()).toEqual([])
-
-      isAllowed = true
-      prompt.resolve(microphone())
-      await settle()
-
-      expect(voiceSinks).toEqual(['headset'])
-      expect(effectSinks()).toEqual(['headset'])
-    })
-
-    it('does not keep the voices waiting when the microphone of a permission granted while joining fails', async () => {
-      getUserMedia.mockRejectedValueOnce(
-        new DOMException('denied', 'NotAllowedError')
-      )
+    it('does not keep the voices waiting when the permission is granted while joining', async () => {
       await joinGranted()
       playVoice()
       await settle()
@@ -2760,8 +2734,9 @@ describe('useLiveKitSDK sessions', () => {
       await settle()
       expect(voiceSinks).toEqual([''])
 
-      isAllowed = true
       setCanPublish(0, true)
+      isAllowed = true
+      await sdk.toggleMicTrack()
       await settle()
       expect([...sinks.values()]).toEqual(['headset', 'headset'])
     })
@@ -4141,10 +4116,11 @@ describe('useLiveKitSDK with injected failures', () => {
       const target = fake.FakeRoom.instances[0]
       // LiveKitは接続してからしか権限の変更を知らせない
       if (!target?.isConnected) return false
+      const previous = target.localParticipant.permissions
       target.localParticipant.permissions = { canPublish }
       target.emit(
         RoomEvent.ParticipantPermissionsChanged,
-        undefined,
+        previous,
         target.localParticipant
       )
       await settle()
@@ -4177,11 +4153,11 @@ describe('useLiveKitSDK with injected failures', () => {
       await step(() => sdk.addScreenShareTrack())
       if (await setCanPublish(false)) expectRevoked('revoking')
 
-      // 付け直した直後、公開を待たずに取り消す
-      void setCanPublish(true)
-      if (await setCanPublish(false)) expectRevoked('revoking during a grant')
+      // 付け直してマイクを始めた直後、公開を待たずに取り消す
+      if (await setCanPublish(true)) void sdk.toggleMicTrack()
+      if (await setCanPublish(false)) expectRevoked('revoking during a start')
 
-      await setCanPublish(true)
+      if (await setCanPublish(true)) await step(() => sdk.toggleMicTrack())
       await step(() => sdk.addCameraTrack(undefined, 'original'))
       await step(() => sdk.leaveRoom())
       await vi.runAllTimersAsync()

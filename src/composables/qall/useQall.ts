@@ -1,6 +1,5 @@
 import { computed, ref } from 'vue'
 
-import { isAxiosError } from 'axios'
 import { Track } from 'livekit-client'
 
 import {
@@ -11,7 +10,7 @@ import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import apis from '/@/lib/apis'
 import { waitAtMost } from '/@/lib/basic/timer'
 import { isSoundboardIdentity } from '/@/lib/qall/identity'
-import { speakingPermissionErrors } from '/@/lib/qall/webinar'
+import { isNoSpeakerLeftError } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useUserVolume } from '/@/store/app/userVolume'
@@ -103,6 +102,23 @@ const selectedTrack = computed(() =>
 
 const pendingSpeakingPermissionUserIds = ref(new Set<string>())
 
+/** 返ってこないと、その人の発言権限を変えられないままになる */
+const PERMISSION_REQUEST_TIMEOUT_MS = 10000
+
+/** 権限を持っていても通話にいない人は、ほかの人に付与できない */
+const confirmRevoking = (userId: string) => {
+  const { rooms } = useRoomsStore()
+  const hasOtherSpeaker = rooms.value
+    .find(room => room.channel.id === callingChannel.value)
+    ?.participants.some(p => p.canPublish && p.user.id !== userId)
+  return (
+    hasOtherSpeaker ||
+    confirm(
+      '通話に、ほかに発言できる人がいません。外すと、発言権限を持つ人が参加するまで、誰も話したり権限を付与したりできなくなります。本当に外しますか？'
+    )
+  )
+}
+
 const changeSpeakingPermission = async (
   userId: string,
   newCanPublish: boolean
@@ -111,28 +127,37 @@ const changeSpeakingPermission = async (
   // 待つ間に通話が替わっても、次の通話の記録を消さないよう、この通話の集合を持つ
   const pending = pendingSpeakingPermissionUserIds.value
   if (pending.has(userId)) return
+  if (!newCanPublish && !confirmRevoking(userId)) return
+  const reportFailure = (detail: unknown, message: string) => {
+    // eslint-disable-next-line no-console
+    console.error('[Qall] failed to change the speaking permission', detail)
+    // 抜けた通話の失敗は、次の通話では知らせない
+    if (pending === pendingSpeakingPermissionUserIds.value) {
+      addErrorToast(message)
+    }
+  }
   pending.add(userId)
   try {
-    const res = await apis.changeParticipantRole(callingChannel.value, [
-      { users: [{ userId, canPublish: newCanPublish }] }
-    ])
-    const errors = speakingPermissionErrors(res.data)
-    if (errors.length > 0) {
-      // eslint-disable-next-line no-console
-      console.error('[Qall] failed to change the speaking permission', errors)
-      addErrorToast('発言権限の変更に失敗しました')
+    const { data } = await apis.changeParticipantRole(
+      callingChannel.value,
+      [{ users: [{ userId, canPublish: newCanPublish }] }],
+      { timeout: PERMISSION_REQUEST_TIMEOUT_MS }
+    )
+    const failures = data.results?.filter(r => r.status !== 'success') ?? []
+    if (failures.length > 0) {
+      // 変更は保存されていて、サーバーが後から反映し直す
+      reportFailure(
+        failures,
+        '発言権限の変更を、まだ反映できていない端末があります'
+      )
     }
   } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error('[Qall] failed to change the speaking permission', e)
-    const message: unknown = isAxiosError(e)
-      ? e.response?.data?.message
-      : undefined
-    if (typeof message === 'string' && message.includes('at least one')) {
-      addErrorToast('発言権限を持つ人が1人もいなくなるため、外せません')
-    } else {
-      addErrorToast('発言権限の変更に失敗しました')
-    }
+    reportFailure(
+      e,
+      isNoSpeakerLeftError(e)
+        ? '発言権限を持つ人が1人もいなくなるため、外せません'
+        : '発言権限の変更に失敗しました'
+    )
   } finally {
     pending.delete(userId)
   }

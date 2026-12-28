@@ -51,6 +51,9 @@ vi.mock('/@/store/ui/toast', () => ({
   useToastStore: () => ({ addErrorToast, addInfoToast, addToast })
 }))
 
+const changeParticipantRole = vi.hoisted(() => vi.fn())
+vi.mock('/@/lib/apis', () => ({ default: { changeParticipantRole } }))
+
 describe('useQall', () => {
   beforeEach(() => {
     vi.resetModules()
@@ -167,6 +170,134 @@ describe('useQall', () => {
     expect(addErrorToast.mock.calls).toEqual(
       isDisconnected ? [['通話から切断されました']] : []
     )
+  })
+
+  describe('changing the speaking permission', () => {
+    const success = { data: { results: [{ status: 'success' }] } }
+    const confirm = vi.fn(() => true)
+    const setUp = async () => {
+      sdk.value = {
+        tracksMap: ref(new Map()),
+        qallMitt: mitt(),
+        joinRoom: async () => true,
+        leaveRoom: async () => undefined
+      }
+      const { useQall } = await import('/@/composables/qall/useQall')
+      const qall = useQall()
+      await qall.joinQall('a')
+      return qall
+    }
+    const setSpeakers = (...ids: string[]) => {
+      rooms.value = [
+        {
+          channel: { id: 'a' },
+          participants: ['me', 'alice', 'bob'].map(id => ({
+            user: { id },
+            canPublish: ids.includes(id)
+          }))
+        }
+      ]
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      vi.stubGlobal('confirm', confirm)
+      changeParticipantRole.mockReset().mockResolvedValue(success)
+      setSpeakers('me', 'alice')
+    })
+    afterEach(() => {
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+      rooms.value = []
+    })
+
+    it.each([true, false])('asks the server for %s once', async canPublish => {
+      const { changeSpeakingPermission, pendingSpeakingPermissionUserIds } =
+        await setUp()
+
+      const changing = changeSpeakingPermission('alice', canPublish)
+      void changeSpeakingPermission('alice', canPublish)
+      expect([...pendingSpeakingPermissionUserIds.value]).toEqual(['alice'])
+      await changing
+
+      expect(changeParticipantRole).toHaveBeenCalledExactlyOnceWith(
+        'a',
+        [{ users: [{ userId: 'alice', canPublish }] }],
+        { timeout: 10000 }
+      )
+      expect(pendingSpeakingPermissionUserIds.value.size).toBe(0)
+      expect(confirm).not.toHaveBeenCalled()
+      expect(addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('confirms before leaving nobody in the call who can speak', async () => {
+      setSpeakers('me')
+      const { changeSpeakingPermission } = await setUp()
+
+      confirm.mockReturnValueOnce(false)
+      await changeSpeakingPermission('me', false)
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(changeParticipantRole).not.toHaveBeenCalled()
+
+      await changeSpeakingPermission('me', false)
+      expect(changeParticipantRole).toHaveBeenCalledOnce()
+    })
+
+    it.each([
+      [
+        'nobody could speak anymore',
+        () =>
+          Promise.reject(
+            Object.assign(new Error(), {
+              isAxiosError: true,
+              response: {
+                data: {
+                  message:
+                    'at least one active user must keep the speaking permission'
+                }
+              }
+            })
+          ),
+        '発言権限を持つ人が1人もいなくなるため、外せません'
+      ],
+      [
+        'the request fails',
+        () => Promise.reject(new Error('timeout')),
+        '発言権限の変更に失敗しました'
+      ],
+      [
+        'some devices are not updated yet',
+        async () => ({
+          data: { results: [{ status: 'success' }, { status: 'error' }] }
+        }),
+        '発言権限の変更を、まだ反映できていない端末があります'
+      ]
+    ])('tells the user when %s', async (_, respond, message) => {
+      changeParticipantRole.mockImplementationOnce(respond)
+      const { changeSpeakingPermission, pendingSpeakingPermissionUserIds } =
+        await setUp()
+
+      await changeSpeakingPermission('alice', false)
+
+      expect(addErrorToast).toHaveBeenCalledExactlyOnceWith(message)
+      expect(pendingSpeakingPermissionUserIds.value.size).toBe(0)
+    })
+
+    it('tells nothing about a call that was left', async () => {
+      let fail: (e: Error) => void = () => undefined
+      changeParticipantRole.mockReturnValueOnce(
+        new Promise((_, reject) => (fail = reject))
+      )
+      const { changeSpeakingPermission, leaveQall, joinQall } = await setUp()
+      const changing = changeSpeakingPermission('alice', true)
+      await leaveQall()
+      await joinQall('b')
+
+      fail(new Error('timeout'))
+      await changing
+
+      expect(addErrorToast).not.toHaveBeenCalled()
+    })
   })
 
   it('can join after a try made before the user was loaded', async () => {
