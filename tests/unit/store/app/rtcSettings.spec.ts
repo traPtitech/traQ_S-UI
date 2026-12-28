@@ -109,12 +109,32 @@ describe('rtcSettings migrations', () => {
     expect((await readStoredState())['noiseSuppression']).toBe('rnnoise')
   })
 
+  it.each([
+    // 版3への移行のあと、設定を変えていない
+    ['only the mute flag', { isMute: false }],
+    ['no master volume', { isEnabled: true, noiseSuppression: 'none' }]
+  ])(
+    'keeps the loudness of the old default when %s was saved',
+    async (_, state) => {
+      await writeStoredState(3, state)
+
+      const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+      const { masterVolume, noiseSuppression } = useRtcSettings()
+
+      await vi.waitFor(() => expect(masterVolume.value).toBe(0.25))
+      expect(noiseSuppression.value).toBe('browser')
+      const stored = await readStoredState()
+      expect(stored['masterVolume']).toBe(0.25)
+      expect(stored).not.toHaveProperty('isEnabled')
+      expect(stored).not.toHaveProperty('isMute')
+    }
+  )
+
   it('halves the master volume only once', async () => {
     // 半分にして書き込んだあと、版を上げる前に別のタブや中断でもう一度走る
     await writeStoredState(4, {
       masterVolume: 0.4,
-      noiseSuppression: 'rnnoise',
-      isMute: false
+      noiseSuppression: 'rnnoise'
     })
 
     const { useRtcSettings } = await import('/@/store/app/rtcSettings')

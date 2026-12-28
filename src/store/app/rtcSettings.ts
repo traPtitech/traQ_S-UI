@@ -67,7 +67,7 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
         const setReq = store.put(state, key)
         await promisifyRequest(setReq)
       },
-      // 3は、いまは使わないisMuteを足すだけだった
+      // 3は、いまは使わないisMuteを足すだけだった。ほかの設定は消えて、既定値に戻っていた
       4: async getStore => {
         const store = getStore()
         const getReq = store.get(key)
@@ -90,13 +90,14 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
             }
           | undefined
         >(getReq)
-        // isEnabledを消すのと同じ書き込みで半分にするので、別のタブや中断で二度走っても半分にしない
-        if (!state || !('isEnabled' in state)) return
+        // 前の版の印を消すのと同じ書き込みで半分にするので、別のタブや中断で二度走っても半分にしない
+        if (!state || !('isEnabled' in state || 'isMute' in state)) return
         delete state.isEnabled
         delete state.isMute
-        if (typeof state.masterVolume === 'number') {
-          state.masterVolume = state.masterVolume / 2
-        }
+        // 前の版で音量を変えていなければ、保存されていない。そのときの既定値は0.5だった
+        const oldVolume =
+          typeof state.masterVolume === 'number' ? state.masterVolume : 0.5
+        state.masterVolume = oldVolume / 2
         // 版4の後に、古いタブが古い形のまま書き戻していることがある
         if (state.noiseSuppression === 'none') {
           state.noiseSuppression = 'browser'
