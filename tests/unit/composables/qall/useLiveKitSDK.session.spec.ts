@@ -1275,6 +1275,61 @@ describe('useLiveKitSDK sessions', () => {
         expect(isStopped(byDefault)).toBe(false)
         expect(toast.addErrorToast).not.toHaveBeenCalled()
       })
+
+      it.each([
+        ['turns on with another one', true],
+        ['stays off without another one', false]
+      ])(
+        '%s when the one taken in the background is unplugged too',
+        async (_, hasAnother) => {
+          const notFound = new DOMException('', 'NotFoundError')
+          const first = microphone()
+          const byDefault = microphone()
+          const [inBackground, unmute, againInBackground, again] = [
+            defer<Stream>(),
+            defer<Stream>(),
+            defer<Stream>(),
+            defer<Stream>()
+          ]
+          getUserMedia
+            .mockResolvedValueOnce(first)
+            .mockRejectedValueOnce(missing)
+            .mockReturnValueOnce(inBackground.promise)
+            .mockReturnValueOnce(unmute.promise)
+            .mockReturnValueOnce(againInBackground.promise)
+            .mockRejectedValueOnce(notFound)
+            .mockReturnValueOnce(again.promise)
+            .mockRejectedValue(notFound)
+          await join('a')
+          await sdk.toggleMicTrack()
+          at(first.getAudioTracks(), 0).end()
+          await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3))
+          const unmuting = sdk.toggleMicTrack()
+          await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(4))
+          inBackground.resolve(byDefault)
+          await new Promise(r => setTimeout(r, 0))
+          at(byDefault.getAudioTracks(), 0).end()
+          await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(5))
+          unmute.resolve(Promise.reject(missing) as never)
+          await new Promise(r => setTimeout(r, 0))
+          expect([sdk.isMicOn.value, sdk.isMicStarting.value]).toEqual([
+            false,
+            true
+          ])
+
+          againInBackground.resolve(Promise.reject(missing) as never)
+          again.resolve(
+            hasAnother ? microphone() : (Promise.reject(missing) as never)
+          )
+          await unmuting
+
+          expect([sdk.isMicOn.value, sdk.isMicStarting.value]).toEqual([
+            hasAnother,
+            false
+          ])
+          expect(toast.addErrorToast).toHaveBeenCalledTimes(hasAnother ? 0 : 1)
+        }
+      )
     })
 
     it('tells that the default microphone is used in place of the chosen one', async () => {
