@@ -10,6 +10,7 @@ const library = vi.hoisted(() => ({
 vi.mock('@sapphi-red/web-noise-suppressor', () => library)
 
 const context = {
+  sampleRate: 48000,
   audioWorklet: { addModule: async () => undefined }
 } as unknown as AudioContext
 
@@ -76,6 +77,16 @@ describe('noiseSuppressorNodes', () => {
       await expect(nodes[create](context)).resolves.toBeDefined()
     }
   )
+
+  it('does not run RNNoise at a rate it does not support', async () => {
+    library.loadRnnoise.mockResolvedValue(emptyModule)
+
+    await expect(
+      nodes.createRnnoiseNode({ ...context, sampleRate: 44100 })
+    ).rejects.toThrow('44100')
+
+    expect(library.RnnoiseWorkletNode).not.toHaveBeenCalled()
+  })
 
   it('keeps silence flowing into the noise gate', async () => {
     const silence = { connect: vi.fn(), start: vi.fn() }

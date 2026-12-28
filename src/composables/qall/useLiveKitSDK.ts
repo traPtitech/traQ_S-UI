@@ -32,8 +32,7 @@ import {
   releaseVideo,
   republishVideo,
   stopVideos,
-  withdrawTrack,
-  withdrawTracks
+  withdrawTrack
 } from './localTracks'
 import {
   readMicrophoneSettings,
@@ -42,11 +41,12 @@ import {
   startMicrophone,
   toggleMicrophone
 } from './microphone'
-import { resendScreenShareAttribute, startScreenShare } from './screenShare'
 import {
-  getScreenSharePairs,
-  hasScreenSharePair
-} from './screenShareAttributes'
+  endScreenShare,
+  sendScreenShareAttribute,
+  startScreenShare
+} from './screenShare'
+import { getScreenSharePairs } from './screenShareAttributes'
 
 type QallEventMap = {
   pushStamp: string
@@ -137,8 +137,7 @@ function handleTrackUnsubscribed(
 
 function handleLocalTrackUnpublished(
   target: CallSession,
-  publication: LocalTrackPublication,
-  participant: LocalParticipant
+  publication: LocalTrackPublication
 ) {
   // when local tracks are ended, update UI to remove them from rendering
   target.tracks.delete(publication.trackSid)
@@ -146,15 +145,7 @@ function handleLocalTrackUnpublished(
   const track = publication.track
   if (!track || !isEnded(track)) return
   // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
-  if (target.screenShares.has(track)) {
-    const videoSid = publication.trackSid
-    const [, ...rest] = target.stopVideoTrack(track)
-    void withdrawTracks(
-      participant,
-      rest,
-      hasScreenSharePair(participant, videoSid) ? videoSid : undefined
-    )
-  }
+  endScreenShare(target, track, publication.trackSid)
   target.forgetTrack(track)
 }
 
@@ -215,7 +206,7 @@ function handleLocalTrackPublished(
     userId: userIdFromIdentity(participant.identity),
     identity: participant.identity
   })
-  void resendScreenShareAttribute(target, track)
+  void sendScreenShareAttribute(target, track)
 }
 
 function handleActiveSpeakerChange(
@@ -223,7 +214,11 @@ function handleActiveSpeakerChange(
   speakers: Participant[]
 ) {
   // show UI indicators when participant is speaking
-  target.speakerIdentities.value = speakers
+  const { localParticipant, remoteParticipants } = target.room
+  // LiveKitは、再接続の前に話していた人を残し続ける
+  target.speakerIdentities.value = speakers.filter(
+    s => s === localParticipant || s === remoteParticipants.get(s.identity)
+  )
 }
 
 // 自分で退出するときは先にsessionを外すので、ここに来るのは予期しない切断と、ページを離れたときだけ
@@ -238,7 +233,7 @@ async function handleReconnected(target: CallSession) {
   updateParticipants(target)
   // 接続が切れて送れなかった画面共有の対応を送り直す
   for (const video of target.screenShares.keys()) {
-    void resendScreenShareAttribute(target, video)
+    void sendScreenShareAttribute(target, video)
   }
   // 完全な再接続で公開し直せなかった映像も、同じトラックで公開し直す
   for (const video of [
@@ -250,15 +245,24 @@ async function handleReconnected(target: CallSession) {
   await recoverMicrophone(target)
 }
 
-function handleDataReceived(
-  _target: CallSession,
-  payload: Uint8Array<ArrayBufferLike>
-) {
-  const data = JSON.parse(decoder.decode(payload))
-  if (!data.type || !data.message) return
-  if (data.type === 'stamp') {
-    qallMitt.emit('pushStamp', data.message)
+/** ほかの参加者は何でも送れるので、スタンプとして読めないものは捨てる */
+const parseStampMessage = (payload: Uint8Array) => {
+  try {
+    const data = JSON.parse(decoder.decode(payload)) as {
+      type?: unknown
+      message?: unknown
+    } | null
+    return data?.type === 'stamp' && typeof data.message === 'string'
+      ? data.message
+      : undefined
+  } catch {
+    return undefined
   }
+}
+
+function handleDataReceived(_target: CallSession, payload: Uint8Array) {
+  const stampId = parseStampMessage(payload)
+  if (stampId) qallMitt.emit('pushStamp', stampId)
 }
 
 function handleParticipantConnected(
@@ -279,6 +283,9 @@ async function handleParticipantDisconnected(
   participant: Participant
 ) {
   updateParticipants(target)
+  target.speakerIdentities.value = target.speakerIdentities.value.filter(
+    s => s.identity !== participant.identity
+  )
   if (isSoundboardIdentity(participant.identity)) return
   // 自分が再接続するときも全員の退出が届き、直後に再接続中になる
   await Promise.resolve()

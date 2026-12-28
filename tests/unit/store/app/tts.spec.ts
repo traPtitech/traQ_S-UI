@@ -5,18 +5,23 @@ import { createPinia } from 'pinia'
 import { useTts } from '/@/store/app/tts'
 
 const isTtsEnabled = ref(false)
+const voicePitch = ref<number | string>(1)
+const voiceRate = ref<number | string>(1)
+const voiceVolume = ref<number | string>(1)
 vi.mock('/@/store/app/rtcSettings', () => ({
   useRtcSettings: () => ({
     isTtsEnabled,
     voiceName: ref(''),
-    voicePitch: ref(1),
-    voiceRate: ref(1),
-    voiceVolume: ref(1)
+    voicePitch,
+    voiceRate,
+    voiceVolume
   })
 }))
 vi.mock('/@/lib/apis', () => ({ embeddingOrigin: '' }))
 const parse = vi.hoisted(() => vi.fn())
 vi.mock('/@/lib/markdown/markdown', () => ({ parse }))
+const browser = vi.hoisted(() => ({ isAndroid: vi.fn(), isIOS: vi.fn() }))
+vi.mock('/@/lib/dom/browser', () => browser)
 vi.mock('/@/lib/tts/format', () => ({ format: (text: string) => text }))
 
 class FakeUtterance extends EventTarget {
@@ -33,6 +38,8 @@ describe('useTts', () => {
     pause: vi.fn(),
     resume: vi.fn(),
     getVoices: () => [],
+    speaking: true,
+    pending: false,
     speak: (utterance: FakeUtterance) => spoken.push(utterance)
   }
   const speech = (text: string) => ({
@@ -50,6 +57,9 @@ describe('useTts', () => {
     parse.mockImplementation(async text => text)
     spoken.length = 0
     isTtsEnabled.value = false
+    synthesis.speaking = true
+    browser.isAndroid.mockReturnValue(false)
+    browser.isIOS.mockReturnValue(false)
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -131,6 +141,63 @@ describe('useTts', () => {
     await settle()
 
     expect(texts()).toEqual(['meさん: 2'])
+  })
+
+  it('reads the next message after one that the browser dropped', async () => {
+    synthesis.speaking = false
+    const { addQueue } = useTts(createPinia())
+    addQueue(speech('1'))
+    addQueue(speech('2'))
+    await settle()
+
+    expect(texts()).toEqual(['meさん: 1', 'meさん: 2'])
+  })
+
+  it.each([
+    [['', '', ''], { pitch: 1, rate: 1, volume: 1 }],
+    [['0', '1.5', '0'], { pitch: 0, rate: 1.5, volume: 0 }]
+  ] as const)(
+    'reads with the numbers typed in the settings (%j)',
+    async ([pitch, rate, volume], expected) => {
+      voicePitch.value = pitch
+      voiceRate.value = rate
+      voiceVolume.value = volume
+      onTestFinished(() => {
+        for (const value of [voicePitch, voiceRate, voiceVolume])
+          value.value = 1
+      })
+      const { addQueue } = useTts(createPinia())
+      addQueue(speech('1'))
+      await settle()
+
+      expect(spoken[0]).toMatchObject(expected)
+    }
+  )
+
+  it.each([
+    ['resumes', false, 1],
+    ['does not interrupt', true, 0]
+  ])('%s reading now and then (Android: %s)', (_, isAndroid, count) => {
+    browser.isAndroid.mockReturnValue(isAndroid)
+    useTts(createPinia())
+
+    vi.advanceTimersByTime(5000)
+
+    expect(synthesis.pause).toHaveBeenCalledTimes(count)
+    expect(synthesis.resume).toHaveBeenCalledTimes(count)
+  })
+
+  it('lets iOS read by reading once in the first gesture after it is turned on', () => {
+    browser.isIOS.mockReturnValue(true)
+    useTts(createPinia())
+    const touch = () => document.dispatchEvent(new Event('touchend'))
+    touch()
+    expect(texts()).toEqual([])
+
+    isTtsEnabled.value = true
+    touch()
+    touch()
+    expect(texts()).toEqual([''])
   })
 
   it('does nothing on a browser without speech synthesis', async () => {

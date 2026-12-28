@@ -9,23 +9,27 @@ import {
   isEnded,
   isPublished,
   publishVideoMedia,
+  warnWithdrawal,
+  watchAudioEnd,
   withdrawTracks
 } from './localTracks'
 import {
   clearScreenSharePair,
   getScreenSharePairs,
+  hasScreenSharePair,
   sendScreenSharePair
 } from './screenShareAttributes'
 
 const { addErrorToast } = useToastStore()
 
-/** 共有の映像ごとの、対応の送り直しの回数と、失敗したままだと知らせたか */
-const resends = new WeakMap<LocalTrack, { attempt: number; isTold: boolean }>()
+/** 共有の映像ごとの、対応を送った回数と、失敗したままだと知らせたか */
+const sends = new WeakMap<LocalTrack, { attempt: number; isTold: boolean }>()
 
 /**
- * 再接続で公開し直すとSIDが変わるので、画面共有の映像と音声がそろったら対応を送り直す
+ * 画面共有の映像と音声がそろったら、対応を送る。
+ * 再接続で公開し直すとSIDが変わるので、そのたびに呼ぶ
  */
-export const resendScreenShareAttribute = async (
+export const sendScreenShareAttribute = async (
   target: CallSession,
   track: LocalTrack
 ) => {
@@ -34,9 +38,9 @@ export const resendScreenShareAttribute = async (
   )
   const [video, audio] = pair ?? []
   if (!video || !audio) return
-  const resend = resends.get(video) ?? { attempt: 0, isTold: false }
-  resends.set(video, resend)
-  const attempt = ++resend.attempt
+  const send = sends.get(video) ?? { attempt: 0, isTold: false }
+  sends.set(video, send)
+  const attempt = ++send.attempt
   const participant = target.room.localParticipant
   if (!isPublished(participant, video) || !isPublished(participant, audio)) {
     return
@@ -44,38 +48,65 @@ export const resendScreenShareAttribute = async (
   const videoSid = video.sid
   const audioSid = audio.sid
   if (!videoSid || !audioSid) return
-  const pairs = getScreenSharePairs(participant)
-  if (pairs.some(p => p.videoSid === videoSid && p.audioSid === audioSid)) {
-    // 失敗と知らせた後に、遅れて届いていた
-    resend.isTold = false
+  // 失敗しても、遅れて届いていることがある
+  const isDelivered = () =>
+    getScreenSharePairs(participant).some(
+      pair => pair.videoSid === videoSid && pair.audioSid === audioSid
+    )
+  if (isDelivered()) {
+    send.isTold = false
     return
   }
-  const endedVideoSids = pairs
+  const endedVideoSids = getScreenSharePairs(participant)
     .map(pair => pair.videoSid)
     .filter(sid => !participant.trackPublications.has(sid))
+  const isNeeded = () =>
+    target.screenShares.get(video) === audio && !isEnded(audio)
   try {
     await sendScreenSharePair(participant, videoSid, audioSid, endedVideoSids)
-    resend.isTold = false
-    if (target.isClosed) return
-    if (target.screenShares.get(video) !== audio) {
-      await clearScreenSharePair(participant, videoSid)
-    }
+    send.isTold = false
   } catch (e) {
     // eslint-disable-next-line no-console
-    console.warn('[Qall] failed to resend the screen share attribute', e)
-    // 後からまた送り直しているか、共有や音声が終わっていれば、失敗しても困らない
-    const isNeeded =
-      attempt === resend.attempt && target.screenShares.get(video) === audio
-    if (target.isClosed || !isNeeded || resend.isTold) return
-    resend.isTold = true
-    addErrorToast(
-      '共有の音声が相手に届いていないかもしれません。共有し直してください'
-    )
+    console.warn('[Qall] failed to send the screen share attribute', e)
+    // 後からまた送っているか、共有や音声が終わっていれば、失敗しても困らない
+    const isLatest = attempt === send.attempt
+    if (
+      !target.isClosed &&
+      isLatest &&
+      isNeeded() &&
+      !isDelivered() &&
+      !send.isTold
+    ) {
+      send.isTold = true
+      addErrorToast(
+        '共有の音声が相手に届いていないかもしれません。共有し直してください'
+      )
+    }
+  }
+  // 時間切れで失敗しても、サーバーには届いていることがある
+  if (!target.isClosed && !isNeeded()) {
+    await clearScreenSharePair(participant, videoSid).catch(warnWithdrawal)
   }
 }
 
 const getVideoTrack = (tracks: LocalTrack[]) =>
   tracks.find(t => t.kind === Track.Kind.Video)
+
+/** 映像が終わった共有の、音声も止めて取り下げる */
+export const endScreenShare = (
+  target: CallSession,
+  video: LocalTrack,
+  videoSid = video.sid
+) => {
+  if (!target.screenShares.has(video)) return
+  const participant = target.room.localParticipant
+  const isPaired = !!videoSid && hasScreenSharePair(participant, videoSid)
+  void withdrawTracks(
+    participant,
+    target.stopVideoTrack(video),
+    isPaired ? videoSid : undefined
+  )
+}
 
 const publishScreenShare = async (
   target: CallSession,
@@ -85,24 +116,15 @@ const publishScreenShare = async (
   const { localParticipant } = target.room
   const publishedTracks: LocalTrack[] = []
   const videoTrack = getVideoTrack(localTracks)
-  let audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
   const shouldAbort = () =>
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
-  const abort = async (pairedVideoSid?: string) => {
+  const abort = async () => {
     localTracks.forEach(t => target.stopVideoTrack(t))
-    await withdrawTracks(localParticipant, publishedTracks, pairedVideoSid)
+    await withdrawTracks(localParticipant, publishedTracks)
     return false
   }
-  // 時間切れで失敗しても、サーバーには届いていることがある
-  let sentVideoSid: string | undefined
-  /** 対応を送る間の再接続で、別のSIDで公開し直されたか。新しい対応はそのときに送っている */
-  const isRepublished = () =>
-    !!videoTrack &&
-    !!sentVideoSid &&
-    videoTrack.sid !== sentVideoSid &&
-    localTracks.every(t => isPublished(localParticipant, t))
 
   try {
     for (const t of localTracks) {
@@ -111,23 +133,18 @@ const publishScreenShare = async (
       publishedTracks.push(t)
     }
     if (shouldAbort()) return await abort()
-    if (audioTrack && isEnded(audioTrack)) audioTrack = undefined
-    // 停止が属性の反映を待たずに音声も止められるよう、公開できたら一組で持つ
-    if (videoTrack) target.screenShares.set(videoTrack, audioTrack)
-
-    const videoSid = videoTrack?.sid
-    const audioSid = audioTrack?.sid
-    if (audioTrack && audioSid && videoSid) {
-      sentVideoSid = videoSid
-      await sendScreenSharePair(localParticipant, videoSid, audioSid)
-      if (shouldAbort()) return await abort(videoSid)
-    }
-    return true
   } catch (e) {
-    if (!shouldAbort() && isRepublished()) return true
-    await abort(videoTrack?.sid ?? sentVideoSid)
+    await abort()
     throw e
   }
+  if (videoTrack) {
+    const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
+    target.screenShares.set(videoTrack, audioTrack)
+    // 再接続で公開が外れている間に終わると、LiveKitは公開が外れたことを知らせない
+    videoTrack.once(TrackEvent.Ended, () => endScreenShare(target, videoTrack))
+    void sendScreenShareAttribute(target, videoTrack)
+  }
+  return true
 }
 
 /** @returns 画面共有を始められたか */
@@ -160,6 +177,7 @@ export const startScreenShare = async (
       stop()
       return false
     }
+    localTracks.forEach(watchAudioEnd)
     getVideoTrack(localTracks)?.once(TrackEvent.Ended, cancel)
     return await target.runVideoOperation(() =>
       publishScreenShare(target, localTracks, isCancelled)

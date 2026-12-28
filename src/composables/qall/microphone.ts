@@ -10,14 +10,20 @@ import {
 import type * as NoiseSuppressorNodes from '/@/lib/webrtc/noiseSuppressorNodes'
 import { waitAtMost } from '/@/lib/basic/timer'
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
-import { resumeOnGesture } from '/@/lib/qall/audio'
+import { createMicrophoneContext, resumeOnGesture } from '/@/lib/qall/audio'
 import { isDeviceDenied, isDeviceMissing } from '/@/lib/qall/deviceError'
 import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
+import { RNNOISE_SAMPLE_RATE } from '/@/lib/webrtc/noiseSuppression'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
-import { isEnded, isPublished, withdrawTrack } from './localTracks'
+import {
+  isEnded,
+  isPublished,
+  publishTrack,
+  withdrawTrack
+} from './localTracks'
 
 const { addErrorToast, addInfoToast } = useToastStore()
 const rtcSettings = useRtcSettings()
@@ -137,7 +143,9 @@ export class Microphone {
     const usesNoiseGate = noiseGateThreshold > -100
     const canProcess = checkAudioWorkletSupport()
 
-    const context = new AudioContext()
+    const context = createMicrophoneContext(
+      suppressor === 'rnnoise' ? RNNOISE_SAMPLE_RATE : undefined
+    )
     this.context = context
     const [suppressorNode, noiseGateNode] = await Promise.all([
       canProcess && usesSuppressor
@@ -341,7 +349,7 @@ export const startMicrophone = async (target: CallSession) => {
     if (!opened) return
     target.audioOutput.settleMicrophone()
 
-    await localParticipant.publishTrack(opened.track, publishOptions)
+    await publishTrack(localParticipant, opened.track, publishOptions)
     if (microphone.isStopped) {
       await withdrawTrack(localParticipant, opened.track)
       return
@@ -349,7 +357,7 @@ export const startMicrophone = async (target: CallSession) => {
     target.adoptMicrophone(microphone)
     if (opened.suppressorFailed && target.markNotified('suppressorFailed')) {
       addInfoToast(
-        'ノイズ抑制を読み込めなかったため、ブラウザのノイズ抑制を使います'
+        'ノイズ抑制を使えなかったため、ブラウザのノイズ抑制を使います'
       )
     }
     if (opened.noiseGateFailed && target.markNotified('noiseGateFailed')) {
@@ -386,11 +394,11 @@ export const releaseMicrophone = async (target: CallSession) => {
 const ensurePublished = async (target: CallSession, microphone: Microphone) => {
   const { localParticipant } = target.room
   const { track } = microphone
-  if (!track || microphone.isStopped) return false
+  if (!track || isEnded(track)) return false
   if (isPublished(localParticipant, track)) return true
   if (!localParticipant.permissions?.canPublish) return false
   try {
-    await localParticipant.publishTrack(track, publishOptions)
+    await publishTrack(localParticipant, track, publishOptions)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to republish the microphone', e)
@@ -399,22 +407,32 @@ const ensurePublished = async (target: CallSession, microphone: Microphone) => {
   return !microphone.isStopped
 }
 
+/**
+ * つながらないまま待つと、公開しようとしたLiveKitがトラックを止める。
+ * そのマイクはもう使えないので、次の操作で取り直せるよう手放す。手放したか
+ */
+const forgetIfEnded = (target: CallSession, { track }: Microphone) => {
+  if (!track || !isEnded(track)) return false
+  target.forgetTrack(track)
+  return true
+}
+
 /** 完全な再接続でマイクを公開し直せなかったら、公開し直す */
 export const recoverMicrophone = async (target: CallSession) => {
   const { microphone } = target
-  if (!microphone?.track) return
-  // つながらない時間が長いと、公開し直そうとしたLiveKitがトラックを止めている
-  const isLost = isEnded(microphone.track)
-  if (!isLost && (await ensurePublished(target, microphone))) return
-  if (microphone.isStopped && !isLost) return
+  if (!microphone) return
+  if (await ensurePublished(target, microphone)) return
+  // 待つ間に、退出したかほかの操作で手放していた
+  if (target.microphone !== microphone) return
+  const isLost = forgetIfEnded(target, microphone)
+  // 手放さなければ、ミュートを解除している操作が知らせる
   const isUnmuting = isLost && target.starting.microphone
   if (!microphone.isMuted || isUnmuting) {
     addErrorToast(
       '再接続でマイクを共有できなかったため、マイクをオフにしました'
     )
   }
-  if (isLost) target.forgetTrack(microphone.track)
-  else await turnOff(microphone)
+  if (!isLost) await turnOff(microphone)
 }
 
 const muteMicrophone = async (target: CallSession, microphone: Microphone) => {
@@ -433,15 +451,21 @@ const unmuteMicrophone = async (
 ) => {
   const { isCancelled, finish } = target.start('microphone', () => undefined)
   try {
-    // 再接続で公開し直せなかったときは、公開し直してから戻す
-    if (!(await ensurePublished(target, microphone))) {
-      if (isCancelled() || microphone.isStopped) return
-      addErrorToast('マイクの共有に失敗しました')
-      return
-    }
-    if (isCancelled()) return
-    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す。待つ間にまた外れることもある
-    while (microphone.isUnplugged) {
+    const isReady = () =>
+      !!microphone.track &&
+      isPublished(target.room.localParticipant, microphone.track) &&
+      !microphone.isUnplugged
+    // 再接続で公開が外れているか、外れたマイクの代わりがなければ、直してから戻す。待つ間にまたそうなることもある
+    while (!isReady()) {
+      if (!(await ensurePublished(target, microphone))) {
+        if (target.microphone !== microphone) return
+        forgetIfEnded(target, microphone)
+        if (isCancelled()) return
+        addErrorToast('マイクの共有に失敗しました')
+        return
+      }
+      if (isCancelled()) return
+      if (!microphone.isUnplugged) continue
       const connected = await microphone.reconnect(isCancelled)
       if (isCancelled()) return
       if (connected?.usedFallback) notifyFallback(target)
@@ -456,6 +480,8 @@ const unmuteMicrophone = async (
 }
 
 export const toggleMicrophone = async (target: CallSession) => {
+  // 止められたマイクは使えないので、取り直す
+  if (target.microphone) forgetIfEnded(target, target.microphone)
   const { microphone } = target
   // 用意している途中なら取り消す
   const wasStarting = target.starting.microphone

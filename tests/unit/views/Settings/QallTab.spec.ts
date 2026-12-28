@@ -3,6 +3,7 @@ import { type VueWrapper, flushPromises, mount } from '@vue/test-utils'
 import boolAttr from '/@/bool-attr'
 import AToggle from '/@/components/UI/AToggle.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
+import FormSelector from '/@/components/UI/FormSelector.vue'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import QallTab from '/@/views/Settings/QallTab.vue'
 
@@ -69,6 +70,30 @@ describe('QallTab', () => {
 
     wrapper.unmount()
     expect(remove.mock.calls).toEqual(add.mock.calls)
+  })
+
+  it('offers the Japanese voices whatever way the browser writes the language', () => {
+    const voices = ['ja-JP', 'ja_JP', 'ja', 'en-US', 'jav-ID'].map(lang => ({
+      name: `voice ${lang}`,
+      lang
+    }))
+    vi.spyOn(speechSynthesis, 'getVoices').mockReturnValue(
+      voices as SpeechSynthesisVoice[]
+    )
+    const { isTtsEnabled, voiceName } = useRtcSettings()
+    isTtsEnabled.value = true
+    onTestFinished(() => {
+      isTtsEnabled.value = false
+      voiceName.value = ''
+    })
+    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+
+    const selector = wrapper
+      .findAllComponents(FormSelector)
+      .find(s => s.props('label') === '読み上げボイスの種類')
+    expect(
+      (selector?.props('options') as { value: string }[]).map(o => o.value)
+    ).toEqual(['voice ja-JP', 'voice ja_JP', 'voice ja'])
   })
 
   it('opens on a browser that cannot read messages aloud', async () => {
