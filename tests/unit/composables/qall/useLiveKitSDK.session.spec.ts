@@ -2858,6 +2858,79 @@ describe('useLiveKitSDK sessions', () => {
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 
+    it('tells at once that LiveKit stopped the camera', async () => {
+      await join('a')
+      const camera = new fake.FakeTrack('video', 'camera')
+      getUserMedia.mockResolvedValueOnce({ getVideoTracks: () => [camera] })
+      room(0).state = ConnectionState.Reconnecting
+      const { publishTrack } = room(0).localParticipant
+      publishTrack.mockImplementationOnce(async track => {
+        track.stop()
+        throw new Error('publishing rejected as engine not connected')
+      })
+
+      await expect(sdk.addCameraTrack()).resolves.toBe(false)
+      expect(sdk.isCameraStarting.value).toBe(false)
+      expect(toast.addErrorToast).toHaveBeenCalledOnce()
+    })
+
+    describe('that also drops the video of the share being started', () => {
+      const setUp = async () => {
+        await join('a')
+        const [video, audio] = shareTracks()
+        const { publishTrack } = room(0).localParticipant
+        const publish = publishTrack.getMockImplementation()
+        // 映像を公開したら、音声の公開は再接続の始まりで失敗する
+        publishTrack.mockImplementationOnce(async track => {
+          const published = await publish?.(track)
+          cutOff()
+          return published
+        })
+        const starting = sdk.addScreenShareTrack()
+        await vi.waitFor(() =>
+          expect(room(0).state).toBe(ConnectionState.Reconnecting)
+        )
+        await room(0).localParticipant.unpublishTrack(video, false)
+        return { video, audio, publishTrack, publish, starting }
+      }
+
+      it('publishes the video again and goes on', async () => {
+        const { video, audio, starting } = await setUp()
+        await reconnect()
+
+        await expect(starting).resolves.toBe(true)
+        await settle()
+        expect(sdk.isScreenSharing.value).toBe(true)
+        expect(publishedTracks()).toEqual(
+          expect.arrayContaining([video, audio])
+        )
+        expect(room(0).localParticipant.attributes).toEqual({
+          [video.sid ?? '']: audio.sid
+        })
+        expect(toast.addErrorToast).not.toHaveBeenCalled()
+      })
+
+      it('tells once when the video cannot be published again', async () => {
+        const { video, audio, publishTrack, publish, starting } = await setUp()
+        publishTrack.mockImplementation(async track => {
+          if (track === video) throw new Error('timeout')
+          return publish?.(track)
+        })
+        onTestFinished(() => {
+          if (publish) publishTrack.mockImplementation(publish)
+        })
+        await reconnect()
+
+        await expect(starting).resolves.toBe(false)
+        expect(sdk.isScreenSharing.value).toBe(false)
+        expect([video.stopped, audio.stopped]).toEqual([true, true])
+        expect(room(0).localParticipant.attributes).toEqual({})
+        expect(toast.addErrorToast.mock.calls).toEqual([
+          ['再接続で映像を共有できなかったため、共有を止めました']
+        ])
+      })
+    })
+
     it('gives up when the call ends instead', async () => {
       await join('a')
       const [video] = shareTracks()
@@ -4350,6 +4423,19 @@ describe('useLiveKitSDK sessions', () => {
     await settle()
 
     expect(played).toEqual([])
+  })
+
+  it('does not share a screen whose video had ended before the share began', async () => {
+    await join('a')
+    const [video, audio] = shareTracks()
+    video.stop()
+    const { publishTrack } = room(0).localParticipant
+    publishTrack.mockClear()
+
+    await expect(sdk.addScreenShareTrack()).resolves.toBe(false)
+    expect(publishTrack).not.toHaveBeenCalled()
+    expect(audio.stopped).toBe(true)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
   describe('when only the audio of a screen share ends', () => {
