@@ -41,3 +41,24 @@ export const constructThreadLocationFromDraft = (
     hash: route.hash
   }
 }
+
+export const rewriteChannelLocation = (
+  {
+    path,
+    query,
+    hash
+  }: Pick<RouteLocationNormalizedLoaded, 'path' | 'query' | 'hash'>,
+  { oldPath, newPath }: { oldPath: string; newPath: string }
+) => {
+  const oldFullPath = constructChannelPath(oldPath)
+
+  if (path !== oldFullPath && !path.startsWith(`${oldFullPath}/`)) {
+    return null
+  }
+
+  return {
+    path: `${constructChannelPath(newPath)}${path.slice(oldFullPath.length)}`,
+    query,
+    hash
+  }
+}

@@ -6,7 +6,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import { channelIdToPathString } from '/@/lib/channel'
 import type { ChannelTree } from '/@/lib/channelTree'
 import { constructTree, rootChannelId } from '/@/lib/channelTree'
-import router, { rewriteChannelPath } from '/@/router'
+import router, { rewriteChannelLocation } from '/@/router'
 import { entityMitt } from '/@/store/entities/mitt'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { ChannelId } from '/@/types/entity-ids'
@@ -23,16 +23,9 @@ type ChannelTreeEventMap = {
 export const channelTreeMitt = mitt<ChannelTreeEventMap>()
 
 // 循環参照を回避するためにこっちに書く
-channelTreeMitt.on('moved', ({ oldPath, newPath }) => {
-  const nowPath = router.currentRoute.value.path
-  const rewrittenPath = rewriteChannelPath(nowPath, { oldPath, newPath })
-  if (rewrittenPath === null) {
-    return
-  }
-
-  router.replace({
-    path: rewrittenPath
-  })
+channelTreeMitt.on('moved', paths => {
+  const location = rewriteChannelLocation(router.currentRoute.value, paths)
+  if (location) router.replace(location)
 })
 
 const useChannelTreePinia = defineStore('domain/channelTree', () => {
