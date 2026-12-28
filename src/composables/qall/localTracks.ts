@@ -2,9 +2,16 @@ import type {
   LocalParticipant,
   LocalTrack,
   LocalTrackPublication,
+  Room,
   TrackPublishOptions
 } from 'livekit-client'
-import { AudioPresets, Track, TrackEvent } from 'livekit-client'
+import {
+  AudioPresets,
+  ConnectionState,
+  RoomEvent,
+  Track,
+  TrackEvent
+} from 'livekit-client'
 
 import { waitAtMost } from '/@/lib/basic/timer'
 import { useToastStore } from '/@/store/ui/toast'
@@ -35,22 +42,41 @@ export const withdrawTrack = (
 export const isEnded = (track: LocalTrack) =>
   track.mediaStreamTrack.readyState === 'ended'
 
+/** 再接続の途中なら、つながり直すか切れるまで待つ */
+const waitForReconnection = async (room: Room) => {
+  if (
+    room.state === ConnectionState.Connected ||
+    room.state === ConnectionState.Disconnected
+  ) {
+    return
+  }
+  await new Promise<void>(resolve => {
+    room
+      .once(RoomEvent.Reconnected, () => resolve())
+      .once(RoomEvent.Disconnected, () => resolve())
+  })
+}
+
 /**
- * トラックを公開する。LiveKitは再接続での公開し直しを待ってから公開し、
- * ほかのトラックを公開し直せなくても投げるので、止まっていなければ一度だけやり直す
+ * トラックを公開する。再接続が始まったときや、再接続でほかのトラックを公開し直せなかったときも
+ * LiveKitは投げるので、止まっていなければ一度だけやり直す
  */
 export const publishTrack = async (
-  participant: LocalParticipant,
+  room: Room,
   track: LocalTrack,
   options: TrackPublishOptions
 ) => {
+  const { localParticipant } = room
   try {
-    await participant.publishTrack(track, options)
+    await localParticipant.publishTrack(track, options)
   } catch (e) {
+    // つながる前にやり直すと、LiveKitは前の接続で送っていたトラックを受け付けない
+    await waitForReconnection(room)
+    // 通話が終わったときも、トラックは止まっている
     if (isEnded(track)) throw e
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to publish a track, retrying', e)
-    await participant.publishTrack(track, options)
+    await localParticipant.publishTrack(track, options)
   }
 }
 
@@ -68,16 +94,13 @@ export const watchAudioEnd = (track: LocalTrack) => {
  * カメラか、画面共有の映像・音声を公開する。
  * 音声だけが終わっていれば、映像の共有は続けられるので、公開せずに済ませる
  */
-export const publishVideoMedia = async (
-  participant: LocalParticipant,
-  track: LocalTrack
-) => {
+export const publishVideoMedia = async (room: Room, track: LocalTrack) => {
   const isVideo = track.kind === Track.Kind.Video
   if (endedAudio.has(track)) return
   if (!isVideo && isEnded(track)) throw new Error('The audio has been stopped')
   try {
     await publishTrack(
-      participant,
+      room,
       track,
       isVideo
         ? { simulcast: true }
@@ -89,7 +112,7 @@ export const publishVideoMedia = async (
     )
   } catch (e) {
     if (!endedAudio.has(track)) throw e
-    await withdrawTrack(participant, track)
+    await withdrawTrack(room.localParticipant, track)
   }
 }
 
@@ -141,7 +164,7 @@ export const republishVideo = async (
     if (!isStillUsed()) return
     if (!track || isPublished(localParticipant, track)) continue
     try {
-      await publishVideoMedia(localParticipant, track)
+      await publishVideoMedia(target.room, track)
     } catch (e) {
       if (!isStillUsed()) return
       // eslint-disable-next-line no-console

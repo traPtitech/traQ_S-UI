@@ -265,7 +265,7 @@ const publishCamera = async (
   if (camera.isStopped) return false
   const { localParticipant } = target.room
   try {
-    await publishVideoMedia(localParticipant, track)
+    await publishVideoMedia(target.room, track)
   } catch (e) {
     camera.stop()
     await withdrawTrack(localParticipant, track)
