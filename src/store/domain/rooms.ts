@@ -11,7 +11,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
-import { isSoundboardIdentity } from '/@/lib/qall/identity'
+import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { wsListener } from '/@/lib/websocket'
 
 import { useChannelsStore } from '../entities/channels'
@@ -56,7 +56,9 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
           room.participants
             ?.map(p => ({
               joinedAt: p.joinedAt,
-              user: p.identity && usersMap.value.get(p.identity.slice(0, -37)),
+              user:
+                p.identity &&
+                usersMap.value.get(userIdFromIdentity(p.identity)),
               canPublish: p.canPublish,
               attributes: p.attributes
             }))
