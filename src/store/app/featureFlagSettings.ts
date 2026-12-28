@@ -45,7 +45,7 @@ export const featureFlagDescriptions = {
     description:
       'スタンプピッカーにおすすめタブを追加し、タブの並び順を変更できるようにします。ホバーメニューの表示元は「スタンプパレット」設定で選べます。',
     defaultValue: true,
-    endAt: new Date('2026-12-31T23:59')
+    endAt: new Date('2027-01-31T23:59')
   }
 } as const satisfies Record<string, FeatureFlagDescription>
 
