@@ -1070,6 +1070,30 @@ describe('useLiveKitSDK sessions', () => {
       expect(sdk.isMicStarting.value).toBe(false)
     })
 
+    it('does not open a microphone when cancelled while it is published again', async () => {
+      const answers = await loseMicrophones()
+      const { localParticipant } = room(0)
+      const { track: micTrack } = Array.from(
+        localParticipant.trackPublications.values()
+      )[0] as { track: InstanceType<typeof fake.FakeTrack> }
+      await localParticipant.unpublishTrack(micTrack, false)
+      const publishing = defer()
+      const publish = localParticipant.publishTrack.getMockImplementation()
+      localParticipant.publishTrack.mockImplementationOnce(async track => {
+        await publishing.promise
+        if (!publish) throw new Error('publishTrack is not implemented')
+        return await publish(track)
+      })
+
+      const unmuting = sdk.toggleMicTrack()
+      await sdk.toggleMicTrack()
+      publishing.resolve()
+      await unmuting
+
+      expect(answers).toHaveLength(0)
+      expect(sdk.isMicOn.value).toBe(false)
+    })
+
     it('tells about the default microphone once, also when the button cancelled unmuting', async () => {
       rtcSettings.audioInputDeviceId.value = 'mic-a'
       onTestFinished(() => {
