@@ -1,5 +1,12 @@
 import type { LocalParticipant, Participant } from 'livekit-client'
 
+/** 属性はだれでも書けるので、ほかの人のトラックを指していないか確かめられるよう、持ち主も持つ */
+export type ScreenSharePair = Readonly<{
+  identity: string
+  videoSid: string
+  audioSid: string
+}>
+
 const isTrackSid = (value: string) => value.startsWith('TR_')
 
 /**
@@ -7,16 +14,17 @@ const isTrackSid = (value: string) => value.startsWith('TR_')
  * 映像のSIDをキー、音声のSIDを値にして送るので、そうでない属性はほかの用途のものとして除く
  */
 export const getScreenSharePairs = ({
+  identity,
   attributes
-}: Pick<Participant, 'attributes'>) =>
-  Object.entries(attributes).filter(
-    ([videoSid, audioSid]) => isTrackSid(videoSid) && isTrackSid(audioSid)
-  )
+}: Pick<Participant, 'identity' | 'attributes'>): ScreenSharePair[] =>
+  Object.entries(attributes)
+    .filter(sids => sids.every(isTrackSid))
+    .map(([videoSid, audioSid]) => ({ identity, videoSid, audioSid }))
 
 export const hasScreenSharePair = (
   participant: LocalParticipant,
   videoSid: string
-) => getScreenSharePairs(participant).some(([sid]) => sid === videoSid)
+) => getScreenSharePairs(participant).some(pair => pair.videoSid === videoSid)
 
 export const sendScreenSharePair = (
   participant: LocalParticipant,

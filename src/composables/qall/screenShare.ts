@@ -45,13 +45,13 @@ export const resendScreenShareAttribute = async (
   const audioSid = audio.sid
   if (!videoSid || !audioSid) return
   const pairs = getScreenSharePairs(participant)
-  if (pairs.some(([v, a]) => v === videoSid && a === audioSid)) {
+  if (pairs.some(p => p.videoSid === videoSid && p.audioSid === audioSid)) {
     // 失敗と知らせた後に、遅れて届いていた
     resend.isTold = false
     return
   }
   const endedVideoSids = pairs
-    .map(([sid]) => sid)
+    .map(pair => pair.videoSid)
     .filter(sid => !participant.trackPublications.has(sid))
   try {
     await sendScreenSharePair(participant, videoSid, audioSid, endedVideoSids)

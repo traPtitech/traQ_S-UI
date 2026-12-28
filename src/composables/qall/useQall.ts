@@ -1,12 +1,12 @@
-import { computed, ref } from 'vue'
+import { type Ref, computed, watch } from 'vue'
 
 import { Track } from 'livekit-client'
 
+import type { CallSession } from '/@/composables/qall/callSession'
 import {
   type TrackInfo,
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
-import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import { waitAtMost } from '/@/lib/basic/timer'
 import { isSoundboardIdentity } from '/@/lib/qall/identity'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -19,6 +19,7 @@ import { useUsersStore } from '/@/store/entities/users'
 import { useToastStore } from '/@/store/ui/toast'
 
 const {
+  session,
   joinRoom,
   leaveRoom,
   addScreenShareTrack,
@@ -31,7 +32,6 @@ const {
   isScreenShareStarting,
   participantIdentities,
   addCameraTrack,
-  backgroundFile,
   publishData,
   toggleMicTrack,
   tracksMap,
@@ -60,9 +60,28 @@ messageMitt.on('addMessage', ({ message }) => {
     text: message.content
   })
 })
-const callingChannel = ref('')
+
+/** 今の通話が持つ状態を読み書きする。通話がなければ初期値になり、書いても残らない */
+const callState = <T>(pick: (target: CallSession) => Ref<T>, initial: T) =>
+  computed({
+    get: () => (session.value ? pick(session.value).value : initial),
+    set: value => {
+      if (session.value) pick(session.value).value = value
+    }
+  })
+
+const callingChannel = computed(() =>
+  session.value?.joined.value ? session.value.channelId : ''
+)
+const isSubView = callState(target => target.isSubView, false)
+/** 大きく表示しているトラック。映像や音声はtracksMapから引き、なくなったら一覧に戻る */
+const selectedSid = callState(target => target.selectedSid, undefined)
+const selectedTrack = computed(() =>
+  tracksMap.value.get(selectedSid.value ?? '')
+)
+const backgroundFile = callState(target => target.backgroundFile, undefined)
+
 let isJoining = false
-const isSubView = ref(false)
 const getQallingState = (channelId: string) => {
   if (!callingChannel.value) return 'none'
   if (callingChannel.value === channelId && !isSubView.value) return 'mainView'
@@ -89,23 +108,16 @@ const cardTracksMap = computed(
     )
 )
 
-/** 大きく表示しているトラック。映像や音声はtracksMapから引き、なくなったら一覧に戻る */
-const selectedSid = ref<string>()
-const selectedTrack = computed(() =>
-  tracksMap.value.get(selectedSid.value ?? '')
+// 次の通話の読み上げを止めないよう、通話が終わったらすぐに止める
+watch(
+  callingChannel,
+  channelId => {
+    if (!channelId) stopReading()
+  },
+  { flush: 'sync' }
 )
 
-// 退出音を待つ間に次の通話へ参加しても消さないよう、表示の状態は待つ前に戻す
-const resetCallView = () => {
-  callingChannel.value = ''
-  isSubView.value = false
-  selectedSid.value = undefined
-  clearParticipantVolumes()
-  stopReading()
-}
-
 qallMitt.on('disconnected', () => {
-  resetCallView()
   addErrorToast('通話から切断されました')
 })
 
@@ -154,7 +166,7 @@ export const useQall = () => {
 
   const joinQall = async (channelName: string, isWebinar: boolean = false) => {
     if (callingChannel.value) {
-      await leaveQall()
+      await leaveRoom()
       return
     }
     // 二重実行を防ぐチェック
@@ -167,9 +179,7 @@ export const useQall = () => {
     isJoining = true
     try {
       if (!(await waitForSettings())) return
-      if (await joinRoom(channelName, isWebinar)) {
-        callingChannel.value = channelName
-      }
+      await joinRoom(channelName, isWebinar)
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error('[Qall] failed to join', e)
@@ -178,10 +188,6 @@ export const useQall = () => {
       isJoining = false
     }
   }
-  const leaveQall = async () => {
-    resetCallView()
-    await leaveRoom()
-  }
 
   return {
     callingChannel,
@@ -189,7 +195,7 @@ export const useQall = () => {
     rooms,
     getParticipantUserIds,
     joinQall,
-    leaveQall,
+    leaveQall: () => leaveRoom(),
     addScreenShareTrack,
     addCameraTrack,
     backgroundFile,

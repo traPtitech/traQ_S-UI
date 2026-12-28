@@ -4,9 +4,12 @@ import { createPinia } from 'pinia'
 import AudioTrack from '/@/components/Main/MainView/QallView/AudioTrack.vue'
 import ScreenShareComponent from '/@/components/Main/MainView/QallView/ScreenShareComponent.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
-import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 
-vi.mock('/@/composables/qall/useLiveKitSDK', () => ({}))
+vi.mock('/@/composables/qall/useLiveKitSDK', async () => {
+  const { reactive, shallowRef } = await import('vue')
+  const session = shallowRef({ shareVolumes: reactive(new Map()) })
+  return { useLiveKitSDK: () => ({ session }) }
+})
 
 const track = (trackSid: string, isRemote: boolean) =>
   ({
@@ -30,10 +33,6 @@ const mountShare = (
 }
 
 describe('ScreenShareComponent', () => {
-  beforeEach(() => {
-    clearParticipantVolumes()
-  })
-
   it('keeps the volume after the share is shown or published again', async () => {
     const first = mountShare()
     await first.find('input').setValue('0.5')

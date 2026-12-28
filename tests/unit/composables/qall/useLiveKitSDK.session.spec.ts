@@ -579,10 +579,12 @@ const holdSinks = () => {
 }
 /** 参加して、後から用意するマイクと効果音も待つ */
 const join = async (name: string) => {
-  const joined = await sdk.joinRoom(name)
+  await sdk.joinRoom(name)
   await settle()
-  return joined
 }
+/** 参加し終えている通話のチャンネル */
+const joinedChannel = () =>
+  sdk.session.value?.joined.value ? sdk.session.value.channelId : undefined
 
 describe('useLiveKitSDK sessions', () => {
   beforeAll(() => {
@@ -640,7 +642,8 @@ describe('useLiveKitSDK sessions', () => {
     expect(fake.log).toEqual(['room1.disconnect'])
     connecting.resolve()
 
-    await expect(joining).resolves.toBe(false)
+    await joining
+    expect(joinedChannel()).toBeUndefined()
     // 退出での切断は接続の前なので、接続し終えたあとにもう一度切る
     expect(fake.log).toEqual([
       'room1.disconnect',
@@ -660,13 +663,15 @@ describe('useLiveKitSDK sessions', () => {
   })
 
   it('does not let an old leave touch the next call', async () => {
-    await expect(join('a')).resolves.toBe(true)
+    await join('a')
+    expect(joinedChannel()).toBe('a')
     const mixerA = at(fake.FakeMixer.instances, 0)
     const endSound = defer()
     mixerA.endSound = endSound.promise
 
     const leaving = sdk.leaveRoom()
-    await expect(join('b')).resolves.toBe(true)
+    await join('b')
+    expect(joinedChannel()).toBe('b')
     const roomB = room(1)
     const mixerB = at(fake.FakeMixer.instances, 1)
     const tracksOfB = new Map(sdk.tracksMap.value)
@@ -699,34 +704,11 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.speakerIdentities.value).toEqual([])
   })
 
-  it.each([
-    ['leaving', () => sdk.leaveRoom()],
-    [
-      'being disconnected',
-      () => Promise.resolve(room(0).emit(RoomEvent.Disconnected))
-    ]
-  ])(
-    'does not carry the background file over to the next call after %s',
-    async (_, end) => {
-      await join('a')
-      const file = new File([], 'background.png', { type: 'image/png' })
-      sdk.backgroundFile.value = file
-      expect(sdk.backgroundFile.value).toBe(file)
-
-      await end()
-      expect(sdk.backgroundFile.value).toBeUndefined()
-      // 選んでいる間に通話が終わったファイルも残さない
-      sdk.backgroundFile.value = file
-      await join('b')
-
-      expect(sdk.backgroundFile.value).toBeUndefined()
-    }
-  )
-
   it('joins even if the sound effects cannot be loaded', async () => {
     fake.FakeMixer.failsToLoad = true
     try {
-      await expect(join('a')).resolves.toBe(true)
+      await join('a')
+      expect(joinedChannel()).toBe('a')
     } finally {
       fake.FakeMixer.failsToLoad = false
     }
@@ -1519,7 +1501,8 @@ describe('useLiveKitSDK sessions', () => {
       return await publish(track)
     })
 
-    await expect(joining).resolves.toBe(true)
+    await joining
+    expect(joinedChannel()).toBe('a')
 
     await vi.waitFor(() =>
       expect(addInfoToast).toHaveBeenCalledWith(
@@ -1707,13 +1690,15 @@ describe('useLiveKitSDK sessions', () => {
       expect(at(late.getAudioTracks(), 0).stopped).toBe(true)
     )
     expect(room(0).localParticipant.publishTrack).not.toHaveBeenCalled()
-    await expect(join('a')).resolves.toBe(true)
+    await join('a')
+    expect(joinedChannel()).toBe('a')
     sdk.qallMitt.off('disconnected', disconnected)
   })
 
   it('can mute and leave while the sounds are not ready', async () => {
     const decideSinks = holdSinks()
-    await expect(join('a')).resolves.toBe(true)
+    await join('a')
+    expect(joinedChannel()).toBe('a')
     expect(sdk.isMicOn.value).toBe(true)
     expect(fake.FakeMixer.instances).toHaveLength(0)
 
@@ -1826,7 +1811,8 @@ describe('useLiveKitSDK sessions', () => {
       if (!publish) throw new Error('publishTrack is not implemented')
       return await publish(track)
     })
-    await expect(joining).resolves.toBe(true)
+    await joining
+    expect(joinedChannel()).toBe('a')
     await vi.waitFor(() =>
       expect(localParticipant.publishTrack).toHaveBeenCalled()
     )
@@ -2619,7 +2605,8 @@ describe('useLiveKitSDK sessions', () => {
     expect(fake.FakeMixer.instances.flatMap(m => m.played)).toEqual([])
 
     decideSinks()
-    await expect(joining).resolves.toBe(true)
+    await joining
+    expect(joinedChannel()).toBe('a')
     await vi.waitFor(() =>
       expect(fake.FakeMixer.instances.flatMap(m => m.played)).toEqual([
         'qall_start'
@@ -2973,6 +2960,39 @@ describe('useLiveKitSDK sessions', () => {
       expect(pairs()).toEqual({ TR_v: 'TR_a' })
     })
   })
+
+  it.each([
+    ['the microphone of someone else', 'TR_v', 'TR_mic'],
+    ['only tracks of someone else', 'TR_share', 'TR_mic']
+  ])(
+    'ignores a pair a participant wrote with %s',
+    async (_, videoSid, audioSid) => {
+      await join('a')
+      const writer = {
+        identity: 'writer_device',
+        attributes: { [videoSid]: audioSid }
+      }
+      const other = { identity: 'other_device', attributes: {} }
+      for (const participant of [writer, other]) {
+        room(0).remoteParticipants.set(participant.identity, participant)
+      }
+      room(0).emit(
+        RoomEvent.ParticipantAttributesChanged,
+        writer.attributes,
+        writer
+      )
+      const publish = (kind: string, trackSid: string, owner: object) => {
+        const track = { kind }
+        const publication = { kind, trackSid, track }
+        room(0).emit(RoomEvent.TrackSubscribed, track, publication, owner)
+      }
+      publish('video', 'TR_v', writer)
+      publish('video', 'TR_share', other)
+      publish('audio', 'TR_mic', other)
+
+      expect([...sdk.screenShareTrackSidMap.value]).toEqual([])
+    }
+  )
 
   it('leaves the attributes that are not of a screen share alone', async () => {
     await join('a')
@@ -3781,7 +3801,7 @@ describe('useLiveKitSDK sessions', () => {
       await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2))
       await sdk.leaveRoom()
       fallback.resolve(microphone())
-      await expect(joining).resolves.toBe(true)
+      await joining
       await settle()
       expect(addInfoToast).not.toHaveBeenCalled()
 
@@ -3816,7 +3836,7 @@ describe('useLiveKitSDK sessions', () => {
       await sdk.leaveRoom()
       rejectSelected(new DOMException('missing', 'NotFoundError'))
 
-      await expect(joining).resolves.toBe(true)
+      await joining
       await settle()
       expect(getUserMedia).toHaveBeenCalledOnce()
     } finally {

@@ -1,4 +1,4 @@
-import { type Ref, computed, ref, shallowRef, watch } from 'vue'
+import { computed, shallowReadonly, shallowRef, watch } from 'vue'
 
 import type {
   LocalParticipant,
@@ -22,7 +22,7 @@ import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
-import { CallSession, type VideoKind } from './callSession'
+import { CallSession, type TrackInfo, type VideoKind } from './callSession'
 import { startCamera } from './camera'
 import {
   isEnded,
@@ -55,36 +55,33 @@ const rtcSettings = useRtcSettings()
 
 configureLiveKitLogger()
 
-export type TrackInfo = (
-  | {
-      isRemote: true
-      trackPublication: RemoteTrackPublication
-    }
-  | {
-      isRemote: false
-      trackPublication: LocalTrackPublication | undefined
-    }
-) & {
-  userId: string
-  identity: string
-}
+export type { TrackInfo }
 
 const session = shallowRef<CallSession>()
-const room = computed(() => session.value?.room)
-const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
-const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
-const participantIdentities = ref<string[]>([])
-/** 参加者の属性にある、画面共有の映像と音声のSIDの対応 */
-const screenSharePairs = ref<Map<string, string>>(new Map())
-// 終わった共有の対応が属性に残っていても、どちらも届いていなければ除く
-const screenShareTrackSidMap = computed(
-  () =>
-    new Map(
-      Array.from(screenSharePairs.value).filter(sids =>
-        sids.some(sid => tracksMap.value.has(sid))
-      )
-    )
+const tracksMap = computed(
+  (): ReadonlyMap<string, TrackInfo> => session.value?.tracks ?? new Map()
 )
+const participantIdentities = computed(
+  () => session.value?.participantIdentities.value ?? []
+)
+const speakerIdentities = computed(
+  () => session.value?.speakerIdentities.value ?? []
+)
+/** 画面共有の映像のSIDから、同じ共有の音声のSIDを引く */
+const screenShareTrackSidMap = computed(() => {
+  const pairs = session.value?.screenSharePairs.value ?? []
+  return new Map(
+    pairs
+      .filter(({ identity, videoSid, audioSid }) => {
+        const tracks = [videoSid, audioSid].flatMap(
+          sid => tracksMap.value.get(sid) ?? []
+        )
+        // 終わった共有の対応が属性に残っていても、どちらも届いていなければ除く
+        return tracks.length > 0 && tracks.every(t => t.identity === identity)
+      })
+      .map(({ videoSid, audioSid }) => [videoSid, audioSid])
+  )
+})
 const isMicOn = computed(() => session.value?.isMicOn ?? false)
 const receivedAudio = computed(() => session.value?.receivedAudio)
 
@@ -92,18 +89,17 @@ const receivedAudio = computed(() => session.value?.receivedAudio)
  * 参加者の一覧と画面共有の対応を読み直す。
  * 参加・再接続したときにすでにある属性は変更として届かないので、変わった分だけでなく全員分を読む
  */
-const updateParticipants = () => {
-  const current = room.value
-  const participants: Participant[] = current
-    ? [current.localParticipant, ...current.remoteParticipants.values()]
-    : []
-  participantIdentities.value = participants
+const updateParticipants = (target: CallSession) => {
+  const { localParticipant, remoteParticipants } = target.room
+  const participants = [localParticipant, ...remoteParticipants.values()]
+  target.participantIdentities.value = participants
     .map(p => p.identity)
     .filter(identity => identity !== '' && !isSoundboardIdentity(identity))
-  screenSharePairs.value = new Map(participants.flatMap(getScreenSharePairs))
+  target.screenSharePairs.value = participants.flatMap(getScreenSharePairs)
 }
 
 function handleTrackSubscribed(
+  target: CallSession,
   track: RemoteTrack,
   publication: RemoteTrackPublication,
   participant: RemoteParticipant
@@ -112,7 +108,7 @@ function handleTrackSubscribed(
   if (publication.track !== track) return
   if (track.kind === Track.Kind.Video || track.kind === Track.Kind.Audio) {
     // attach it to a new HTMLVideoElement or HTMLAudioElement
-    tracksMap.value.set(publication.trackSid, {
+    target.tracks.set(publication.trackSid, {
       isRemote: true,
       trackPublication: publication,
       userId: userIdFromIdentity(participant.identity),
@@ -122,38 +118,40 @@ function handleTrackSubscribed(
 }
 
 function handleTrackUnsubscribed(
+  target: CallSession,
   _track: RemoteTrack,
   publication: RemoteTrackPublication,
   _participant: RemoteParticipant
 ) {
   // remove tracks from all attached elements
-  tracksMap.value.delete(publication.trackSid)
+  target.tracks.delete(publication.trackSid)
 }
 
 function handleLocalTrackUnpublished(
+  target: CallSession,
   publication: LocalTrackPublication,
   participant: LocalParticipant
 ) {
   // when local tracks are ended, update UI to remove them from rendering
-  tracksMap.value.delete(publication.trackSid)
+  target.tracks.delete(publication.trackSid)
   // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
   const track = publication.track
-  const current = session.value
-  if (!current || !track || !isEnded(track)) return
+  if (!track || !isEnded(track)) return
   // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
-  if (current.screenShares.has(track)) {
+  if (target.screenShares.has(track)) {
     const videoSid = publication.trackSid
-    const [, ...rest] = current.stopVideoTrack(track)
+    const [, ...rest] = target.stopVideoTrack(track)
     void withdrawTracks(
       participant,
       rest,
       hasScreenSharePair(participant, videoSid) ? videoSid : undefined
     )
   }
-  current.forgetTrack(track)
+  target.forgetTrack(track)
 }
 
 function handleLocalTrackPublished(
+  target: CallSession,
   publication: LocalTrackPublication,
   participant: LocalParticipant
 ) {
@@ -164,34 +162,33 @@ function handleLocalTrackPublished(
     void withdrawTrack(participant, track)
     return
   }
-  tracksMap.value.set(publication.trackSid, {
+  target.tracks.set(publication.trackSid, {
     isRemote: false,
     trackPublication: publication,
     userId: userIdFromIdentity(participant.identity),
     identity: participant.identity
   })
-  const current = session.value
-  if (current) void resendScreenShareAttribute(current, track)
+  void resendScreenShareAttribute(target, track)
 }
 
-function handleActiveSpeakerChange(speakers: Participant[]) {
+function handleActiveSpeakerChange(
+  target: CallSession,
+  speakers: Participant[]
+) {
   // show UI indicators when participant is speaking
-  speakerIdentities.value = speakers
+  target.speakerIdentities.value = speakers
 }
 
 // 自分で退出するときは先にsessionを外すので、ここに来るのは予期しない切断と、ページを離れたときだけ
 function handleDisconnect() {
-  const target = session.value
   // 参加の途中なら、参加の処理が失敗として扱う
-  if (!target?.joined) return
+  if (!session.value?.joined.value) return
   void replaceSession(undefined, { silent: true })
   qallMitt.emit('disconnected')
 }
 
-async function handleReconnected() {
-  updateParticipants()
-  const target = session.value
-  if (!target) return
+async function handleReconnected(target: CallSession) {
+  updateParticipants(target)
   // 接続が切れて送れなかった画面共有の対応を送り直す
   for (const video of target.screenShares.keys()) {
     void resendScreenShareAttribute(target, video)
@@ -206,7 +203,10 @@ async function handleReconnected() {
   await recoverMicrophone(target)
 }
 
-function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
+function handleDataReceived(
+  _target: CallSession,
+  payload: Uint8Array<ArrayBufferLike>
+) {
   const data = JSON.parse(decoder.decode(payload))
   if (!data.type || !data.message) return
   if (data.type === 'stamp') {
@@ -214,23 +214,28 @@ function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
   }
 }
 
-function handleParticipantConnected(participant: Participant) {
+function handleParticipantConnected(
+  target: CallSession,
+  participant: Participant
+) {
   // 再接続の後には、前からいた人の参加も届き直す
-  const isNew = !participantIdentities.value.includes(participant.identity)
-  updateParticipants()
+  const isNew = !target.participantIdentities.value.includes(
+    participant.identity
+  )
+  updateParticipants(target)
   if (!isNew || isSoundboardIdentity(participant.identity)) return
-  session.value?.playSound('qall_joined').catch(warnSound)
+  target.playSound('qall_joined').catch(warnSound)
 }
 
-async function handleParticipantDisconnected(participant: Participant) {
-  const target = session.value
-  updateParticipants()
+async function handleParticipantDisconnected(
+  target: CallSession,
+  participant: Participant
+) {
+  updateParticipants(target)
   if (isSoundboardIdentity(participant.identity)) return
   // 自分が再接続するときも全員の退出が届き、直後に再接続中になる
   await Promise.resolve()
-  if (target?.isClosed || target?.room.state !== ConnectionState.Connected) {
-    return
-  }
+  if (target.isClosed || target.room.state !== ConnectionState.Connected) return
   target.playSound('qall_left').catch(warnSound)
 }
 
@@ -240,10 +245,14 @@ const warnSound = (e: unknown) => {
   console.warn('[Qall] failed to play a sound', e)
 }
 
+/** 終わった通話のイベントは、遅れて届いても捨てる */
 const whileCurrent =
-  <A extends unknown[]>(target: CallSession, handler: (...args: A) => void) =>
+  <A extends unknown[]>(
+    target: CallSession,
+    handler: (target: CallSession, ...args: A) => void
+  ) =>
   (...args: A) => {
-    if (session.value === target) handler(...args)
+    if (session.value === target) handler(target, ...args)
   }
 
 /** 参加した後に、マイクを用意する */
@@ -297,19 +306,16 @@ const startSoundEffects = async (
 const JOIN_REQUEST_TIMEOUT_MS = 10000
 
 /**
- * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない
- *
- * @returns 参加できたか。参加の途中で退出した場合はfalse
+ * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない。
+ * 途中で退出したら、失敗とせずに終わる
  */
-const joinRoom = async (
-  roomName: string,
-  isWebinar: boolean = false
-): Promise<boolean> => {
+const joinRoom = async (channelId: string, isWebinar: boolean = false) => {
   const audioOutput = new AudioOutput(
     () => rtcSettings.audioOutputDeviceId.value,
     notifySpeakerProblem
   )
   const newSession = new CallSession(
+    channelId,
     // LiveKitはbeforeunloadで切断するので、ページに残る場合にも通話が切れてしまう
     new Room({
       dynacast: true,
@@ -326,9 +332,9 @@ const joinRoom = async (
   try {
     const options = { timeout: JOIN_REQUEST_TIMEOUT_MS }
     const endpoint = (await apis.getQallEndpoints(options)).data.endpoint
-    const token = (await apis.getLiveKitToken(roomName, isWebinar, options))
+    const token = (await apis.getLiveKitToken(channelId, isWebinar, options))
       .data.token
-    if (!isCurrent()) return false
+    if (!isCurrent()) return
 
     // set up event listeners
     newRoom
@@ -369,32 +375,31 @@ const joinRoom = async (
       )
 
     // connect to room
-    if (!isCurrent()) return false
+    if (!isCurrent()) return
     await newRoom.connect(endpoint, token)
     if (!isCurrent()) {
       // 接続中に閉じられた場合、close()の切断は接続前に済んでいる
       void newRoom.disconnect().catch(() => undefined)
-      return false
+      return
     }
-    updateParticipants()
+    updateParticipants(newSession)
   } catch (e) {
     if (!isCurrent()) {
       await newSession.close({ silent: true })
-      return false
+      return
     }
     await leaveRoom({ silent: true })
     throw e
   }
-  if (!isCurrent()) return false
+  if (!isCurrent()) return
   if (newRoom.state === ConnectionState.Disconnected) {
     await leaveRoom({ silent: true })
     throw new Error('Disconnected while joining')
   }
 
-  newSession.joined = true
+  newSession.joined.value = true
   window.addEventListener('pagehide', handleDisconnect)
   prepareSoundEffects(newSession, prepareMicrophone(newSession))
-  return true
 }
 
 watch(rtcSettings.masterVolume, v => {
@@ -411,16 +416,6 @@ watch(
 )
 
 /**
- * 通話の表示状態を空に戻す。通話中だけ意味を持つ全体の状態は、ここで必ず戻す
- */
-const resetCallView = () => {
-  speakerIdentities.value = []
-  tracksMap.value.clear()
-  screenSharePairs.value.clear()
-  participantIdentities.value = []
-}
-
-/**
  * sessionを置き換える唯一の場所。退出音を待つ間に次の通話へ参加しても触れないよう、先に切り離してから閉じる
  */
 const replaceSession = async (
@@ -429,7 +424,6 @@ const replaceSession = async (
 ) => {
   const previous = session.value
   session.value = next
-  resetCallView()
   window.removeEventListener('pagehide', handleDisconnect)
   await previous?.close({ silent })
 }
@@ -495,14 +489,6 @@ const sessionForVideo = () => {
   return current
 }
 
-/** カメラの背景に選んだファイル。通話が終わると手放す */
-const backgroundFile = computed({
-  get: () => session.value?.backgroundFile.value,
-  set: file => {
-    if (session.value) session.value.backgroundFile.value = file
-  }
-})
-
 const addCameraTrack = async (
   deviceId?: string,
   backgroundType: BackgroundType = 'original',
@@ -531,23 +517,24 @@ const stopCamera = () => stopVideo('camera')
 const stopScreenShare = () => stopVideo('screenShare')
 
 const publishData = async (data: { type: 'stamp'; message: string }) => {
-  if (!room.value) return
+  const target = session.value
+  if (!target) return
   const strData = JSON.stringify(data)
   const encoder = new TextEncoder()
 
   // publishData takes in a Uint8Array, so we need to convert it
   const encoded = encoder.encode(strData)
-  await room.value.localParticipant.publishData(encoded, { reliable: true })
+  await target.room.localParticipant.publishData(encoded, { reliable: true })
 }
 const decoder = new TextDecoder()
 
 export const useLiveKitSDK = () => {
   return {
+    session: shallowReadonly(session),
     joinRoom,
     leaveRoom,
     addScreenShareTrack,
     addCameraTrack,
-    backgroundFile,
     stopCamera,
     stopScreenShare,
     isCameraOn,
