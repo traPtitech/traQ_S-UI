@@ -21,11 +21,11 @@
       <template v-if="sortable && tabOrder.length > 0">
         <span :class="$style.divider" aria-hidden="true" />
         <button
-          ref="resetButton"
           type="button"
           title="タブの並び順をリセット"
           :class="$style.resetButton"
           :disabled="isDragging"
+          @click="resetTabOrder"
         >
           <AIcon mdi name="refresh" aria-hidden="true" />
         </button>
@@ -36,8 +36,6 @@
 
 <script lang="ts" setup>
 import { computed, useCssModule, useTemplateRef } from 'vue'
-
-import { useEventListener } from '@vueuse/core'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import { useSortable } from '/@/composables/dom/useSortable'
@@ -86,22 +84,10 @@ const onTabContextMenu = (event: PointerEvent) => {
   if (props.sortable && event.pointerType === 'touch') event.preventDefault()
 }
 
-const resetButton = useTemplateRef('resetButton')
-
-// 列外ドロップ後のクリックを SortableJS が抑制する前に処理する
-useEventListener(
-  () =>
-    isDragging.value ? undefined : resetButton.value?.ownerDocument.defaultView,
-  'click',
-  event => {
-    const button = resetButton.value
-    if (!button || !event.composedPath().includes(button)) return
-
-    tabOrder.value = []
-    tabStrip.value?.scrollTo({ left: 0 })
-  },
-  { capture: true }
-)
+const resetTabOrder = () => {
+  tabOrder.value = []
+  tabStrip.value?.scrollTo({ left: 0 })
+}
 </script>
 
 <style lang="scss" module>
