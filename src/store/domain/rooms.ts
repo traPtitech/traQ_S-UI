@@ -68,8 +68,10 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
       .filter((room): room is Room => !!room.channel && !room.channel.archived)
   )
 
-  /** 一覧の更新か再接続のたびに増やす。それより前に始めた取得の結果は古い */
+  /** 一覧の更新か再接続のたびに増やす */
   let revision = 0
+  /** 今の一覧のrevision。それより前に始めた取得の結果は古い */
+  let shownRevision = 0
 
   const fetchRooms = async ({
     ignoreCache = false
@@ -80,7 +82,8 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
 
     const revisionBeforeFetch = revision
     const [{ data }, shared] = await getRooms(revisionBeforeFetch)
-    if (!shared && revision === revisionBeforeFetch) {
+    if (!shared && revisionBeforeFetch >= shownRevision) {
+      shownRevision = revisionBeforeFetch
       roomStates.value = data ?? []
       roomsFetched.value = true
     }
@@ -88,14 +91,17 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
   }
 
   wsListener.on('QALL_ROOM_STATE_CHANGED', ({ roomStates: states }) => {
-    revision++
+    shownRevision = ++revision
     roomStates.value = states ?? []
     roomsFetched.value = true
   })
 
   wsListener.on('reconnect', () => {
     revision++
-    fetchRooms({ ignoreCache: true })
+    fetchRooms({ ignoreCache: true }).catch(e => {
+      // eslint-disable-next-line no-console
+      console.error('[Qall] failed to fetch the calls after reconnecting', e)
+    })
   })
 
   return {

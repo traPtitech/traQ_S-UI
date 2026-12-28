@@ -137,4 +137,21 @@ describe('useRoomsStore', () => {
       expect(rooms.value).toEqual([])
     }
   )
+
+  it('shows the calls of the first request when the one after a reconnect fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let resolveFirst: (value: unknown) => void = () => undefined
+    mockGetRooms
+      .mockReturnValueOnce(new Promise(resolve => (resolveFirst = resolve)))
+      .mockRejectedValueOnce(new Error('offline'))
+    const { rooms, fetchRooms } = useRoomsStore(pinia)
+    const fetching = fetchRooms()
+
+    listeners.get('reconnect')?.(undefined)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    resolveFirst({ data: [roomState] })
+    await fetching
+
+    expect(rooms.value).toHaveLength(1)
+  })
 })
