@@ -20,12 +20,16 @@ const checkWasm = (binary: ArrayBuffer) => {
   return binary
 }
 
+/** 途中で止まった取得を待ち続けると、次に使うときも取得し直せない */
+const DOWNLOAD_TIMEOUT_MS = 5000
+const withTimeout = () => ({ signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) })
+
 let rnnoiseWasmBinary: Promise<ArrayBuffer> | undefined
 const loadRnnoiseWasmBinary = () => {
-  rnnoiseWasmBinary ??= loadRnnoise({
-    url: rnnoiseWasmPath,
-    simdUrl: rnnoiseSimdWasmPath
-  })
+  rnnoiseWasmBinary ??= loadRnnoise(
+    { url: rnnoiseWasmPath, simdUrl: rnnoiseSimdWasmPath },
+    withTimeout()
+  )
     .then(checkWasm)
     .catch(e => {
       rnnoiseWasmBinary = undefined
@@ -36,7 +40,7 @@ const loadRnnoiseWasmBinary = () => {
 
 let speexWasmBinary: Promise<ArrayBuffer> | undefined
 const loadSpeexWasmBinary = () => {
-  speexWasmBinary ??= loadSpeex({ url: speexWasmPath })
+  speexWasmBinary ??= loadSpeex({ url: speexWasmPath }, withTimeout())
     .then(checkWasm)
     .catch(e => {
       speexWasmBinary = undefined
