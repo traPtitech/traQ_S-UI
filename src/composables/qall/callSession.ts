@@ -3,6 +3,7 @@ import { reactive, shallowReactive, shallowRef } from 'vue'
 import type { LocalTrack, Room } from 'livekit-client'
 
 import type { AudioOutput } from '/@/lib/qall/audioOutput'
+import type { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 
 import type { Camera } from './camera'
@@ -26,6 +27,7 @@ const END_SOUND_TIMEOUT_MS = 5000
 export class CallSession {
   readonly room: Room
   readonly audioOutput: AudioOutput
+  readonly receivedAudio: ReceivedAudio
   /** 参加したときの設定。通話中に変えても、次の通話まで使わない */
   readonly microphoneSettings: MicrophoneSettings
   mixer?: AudioStreamMixer
@@ -68,10 +70,12 @@ export class CallSession {
   constructor(
     room: Room,
     audioOutput: AudioOutput,
+    receivedAudio: ReceivedAudio,
     microphoneSettings: MicrophoneSettings
   ) {
     this.room = room
     this.audioOutput = audioOutput
+    this.receivedAudio = receivedAudio
     this.microphoneSettings = microphoneSettings
   }
 
@@ -210,6 +214,7 @@ export class CallSession {
   async close({ silent = false }: { silent?: boolean } = {}) {
     if (this.closed) return
     this.closed = true
+    this.receivedAudio.close()
     this.audioOutput.close()
     const cleanups = Array.from(this.pendingCleanups)
     this.pendingCleanups.clear()

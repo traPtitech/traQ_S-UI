@@ -16,6 +16,7 @@ import { resumeOnGesture } from '/@/lib/qall/audio'
 import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
+import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
@@ -83,7 +84,7 @@ const screenShareTrackSidMap = computed(
     )
 )
 const isMicOn = computed(() => session.value?.isMicOn ?? false)
-const audioOutput = computed(() => session.value?.audioOutput)
+const receivedAudio = computed(() => session.value?.receivedAudio)
 
 /**
  * 参加者の一覧と画面共有の対応を読み直す。
@@ -303,6 +304,10 @@ const joinRoom = async (
   roomName: string,
   isWebinar: boolean = false
 ): Promise<boolean> => {
+  const audioOutput = new AudioOutput(
+    () => rtcSettings.audioOutputDeviceId.value,
+    notifySpeakerProblem
+  )
   const newSession = new CallSession(
     // LiveKitはbeforeunloadで切断するので、ページに残る場合にも通話が切れてしまう
     new Room({
@@ -310,10 +315,8 @@ const joinRoom = async (
       adaptiveStream: true,
       disconnectOnPageLeave: false
     }),
-    new AudioOutput(
-      () => rtcSettings.audioOutputDeviceId.value,
-      notifySpeakerProblem
-    ),
+    audioOutput,
+    new ReceivedAudio(audioOutput, rtcSettings.masterVolume.value),
     readMicrophoneSettings()
   )
   const newRoom = newSession.room
@@ -393,6 +396,7 @@ const joinRoom = async (
 
 watch(rtcSettings.masterVolume, v => {
   session.value?.mixer?.setMasterVolume(v)
+  session.value?.receivedAudio.setMasterVolume(v)
 })
 // 変わる前の出力先で鳴らし始めないよう、すぐに伝える
 watch(
@@ -563,7 +567,7 @@ export const useLiveKitSDK = () => {
     isCameraStarting,
     isScreenShareStarting,
     participantIdentities,
-    audioOutput,
+    receivedAudio,
     publishData,
     toggleMicTrack,
     tracksMap,

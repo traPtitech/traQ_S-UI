@@ -1,10 +1,14 @@
 import type * as QallAudio from '/@/lib/qall/audio'
-import { type SinkIdResult, setAudioContextSinkId } from '/@/lib/qall/audio'
+import {
+  type AudioPlayer,
+  type SinkIdResult,
+  applySinkId
+} from '/@/lib/qall/audio'
 import { AudioOutput } from '/@/lib/qall/audioOutput'
 
 vi.mock('/@/lib/qall/audio', async importOriginal => ({
   ...(await importOriginal<typeof QallAudio>()),
-  setAudioContextSinkId: vi.fn()
+  applySinkId: vi.fn()
 }))
 
 const settle = () => new Promise(r => setTimeout(r, 0))
@@ -13,7 +17,7 @@ describe('AudioOutput', () => {
   /** マイクを許可するまで使えないスピーカーは、ここに入れるまで失敗する */
   const usable = new Set<string>()
   /** 実際の出力先 */
-  const sinks = new Map<AudioContext, string>()
+  const sinks = new Map<AudioPlayer, string>()
   const createContext = (): AudioContext => {
     const context = {
       get sinkId() {
@@ -62,18 +66,16 @@ describe('AudioOutput', () => {
     usable.add('')
     sinks.clear()
     onProblem.mockClear()
-    vi.mocked(setAudioContextSinkId).mockImplementation(
-      async (context, deviceId) => {
-        if (!usable.has(deviceId)) return 'failed'
-        sinks.set(context, deviceId)
-        return 'applied'
-      }
-    )
+    vi.mocked(applySinkId).mockImplementation(async (context, deviceId) => {
+      if (!usable.has(deviceId)) return 'failed'
+      sinks.set(context, deviceId)
+      return 'applied'
+    })
   })
 
   it('plays only after the speaker is decided', async () => {
     let decide: (result: SinkIdResult) => void = () => undefined
-    vi.mocked(setAudioContextSinkId).mockReturnValueOnce(
+    vi.mocked(applySinkId).mockReturnValueOnce(
       new Promise(resolve => {
         decide = resolve
       })
@@ -238,7 +240,7 @@ describe('AudioOutput', () => {
 
   it('does not report the speaker of an attempt made before the microphone was allowed', async () => {
     let decide: (result: SinkIdResult) => void = () => undefined
-    vi.mocked(setAudioContextSinkId).mockReturnValueOnce(
+    vi.mocked(applySinkId).mockReturnValueOnce(
       new Promise(resolve => {
         decide = resolve
       })
