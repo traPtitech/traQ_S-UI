@@ -1067,6 +1067,33 @@ describe('useLiveKitSDK sessions', () => {
       expect(sdk.isMicStarting.value).toBe(false)
     })
 
+    it('says nothing about the microphone found after the button cancelled it', async () => {
+      rtcSettings.audioInputDeviceId.value = 'mic-a'
+      onTestFinished(() => {
+        rtcSettings.audioInputDeviceId.value = ''
+      })
+      const first = microphone()
+      const missing = new DOMException('', 'OverconstrainedError')
+      const found = defer<Stream>()
+      getUserMedia
+        .mockResolvedValueOnce(first)
+        .mockRejectedValueOnce(missing)
+        .mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
+        .mockRejectedValueOnce(missing)
+        .mockReturnValueOnce(found.promise)
+      await join('a')
+      at(first.getAudioTracks(), 0).end()
+      await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
+
+      const unmuting = sdk.toggleMicTrack()
+      await sdk.toggleMicTrack()
+      found.resolve(microphone())
+      await unmuting
+
+      expect(sdk.isMicOn.value).toBe(false)
+      expect(addInfoToast).not.toHaveBeenCalled()
+    })
+
     it('tells that the default microphone is used in place of the chosen one', async () => {
       rtcSettings.audioInputDeviceId.value = 'mic-a'
       onTestFinished(() => {
@@ -2271,6 +2298,31 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).toHaveBeenLastCalledWith(
       'マイクの共有に失敗しました'
     )
+  })
+
+  it('stays muted when the button cancels unmuting while it is published again', async () => {
+    await join('a')
+    const { localParticipant } = room(0)
+    const { track: micTrack } = Array.from(
+      localParticipant.trackPublications.values()
+    )[0] as { track: InstanceType<typeof fake.FakeTrack> }
+    await sdk.toggleMicTrack()
+    await localParticipant.unpublishTrack(micTrack, false)
+    const publishing = defer()
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      await publishing.promise
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return await publish(track)
+    })
+
+    const unmuting = sdk.toggleMicTrack()
+    await sdk.toggleMicTrack()
+    publishing.resolve()
+    await unmuting
+
+    expect(micTrack.unmute).not.toHaveBeenCalled()
+    expect(sdk.isMicOn.value).toBe(false)
   })
 
   it('does not report the speaker of a call that has ended', async () => {
