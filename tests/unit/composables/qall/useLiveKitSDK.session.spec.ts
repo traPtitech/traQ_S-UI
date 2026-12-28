@@ -4287,6 +4287,16 @@ describe('useLiveKitSDK sessions', () => {
       }
     )
 
+    it('shares the video when it had ended before the share began', async () => {
+      await join('a')
+      const { audio } = prepareShare()
+      audio.stop()
+
+      await expect(sdk.addScreenShareTrack()).resolves.toBe(true)
+      expect(publishedKinds()).toEqual([Track.Source.ScreenShare])
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
     it('goes on sharing the video when it ends while it is being published', async () => {
       await join('a')
       const { video, audio } = prepareShare()

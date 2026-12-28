@@ -60,7 +60,8 @@ const endedAudio = new WeakSet<LocalTrack>()
 /** 共有を始めるときに呼ぶ。音声だけが終わっても、映像の共有は続けられるようにする */
 export const watchAudioEnd = (track: LocalTrack) => {
   if (track.kind !== Track.Kind.Audio) return
-  track.once(TrackEvent.Ended, () => endedAudio.add(track))
+  if (isEnded(track)) endedAudio.add(track)
+  else track.once(TrackEvent.Ended, () => endedAudio.add(track))
 }
 
 /**
