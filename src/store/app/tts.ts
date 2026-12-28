@@ -3,9 +3,8 @@ import { watch } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import { embeddingOrigin } from '/@/lib/apis'
-import { isAndroid, isIOS } from '/@/lib/dom/browser'
+import { isAndroid } from '/@/lib/dom/browser'
 import { parse } from '/@/lib/markdown/markdown'
-import { onGesture } from '/@/lib/qall/audio'
 import { format } from '/@/lib/tts/format'
 import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -72,15 +71,6 @@ const useTtsPinia = defineStore('ui/tts', () => {
     }, 5000)
   }
 
-  // iOSは、操作の中で一度読み上げるまで、読み上げを捨てる
-  if (isIOS()) {
-    const stopWaiting = onGesture(() => {
-      if (!rtcSettings.isTtsEnabled.value) return
-      stopWaiting()
-      speechSynthesis.speak(new SpeechSynthesisUtterance(''))
-    })
-  }
-
   const getVoiceRate = () => {
     const defaultRate = toNumber(rtcSettings.voiceRate.value)
     const size = queue.length
@@ -120,7 +110,7 @@ const useTtsPinia = defineStore('ui/tts', () => {
 
     const utter = createUtter(`${userDisplayName}さん: ${formattedText}`)
     speechSynthesis.speak(utter)
-    // 捨てられたら、終わったことは届かない
+    // iOSのように読み上げを捨てるブラウザからは、終わったことも届かない
     if (!speechSynthesis.speaking && !speechSynthesis.pending) return
 
     await new Promise<void>(resolve => {
