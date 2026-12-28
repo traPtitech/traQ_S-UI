@@ -28,7 +28,7 @@ export const createPlaybackContext = () => {
 
 /**
  * マイクを加工するcontext。sampleRateの指定があり、それで使えるなら、そのレートで作る。
- * Firefoxは、端末のレートと違うcontextにマイクをつなげない
+ * Firefox 147までは、端末のレートと違うcontextにマイクをつなげない
  */
 export const createMicrophoneContext = (sampleRate?: number) => {
   const context = new AudioContext()
@@ -99,13 +99,6 @@ export const hasLostSpeaker = async (player: AudioPlayer, deviceId: string) => {
 /** ブラウザが操作とみなすイベント。指ではpointerdownを操作とみなさない */
 const gestures = ['mousedown', 'pointerup', 'touchend', 'keydown'] as const
 
-/** 操作のたびに呼ぶ。返り値で、呼ぶのをやめる */
-export const onGesture = (handler: () => void) => {
-  gestures.forEach(type => document.addEventListener(type, handler))
-  return () =>
-    gestures.forEach(type => document.removeEventListener(type, handler))
-}
-
 export const resumePlayer = (player: AudioPlayer) => {
   const resuming = isElement(player) ? player.play() : player.resume()
   resuming.catch(() => undefined)
@@ -126,5 +119,7 @@ export const resumeOnGesture = (player: AudioPlayer) => {
     if (isStopped(player)) resumePlayer(player)
   }
   resume()
-  return onGesture(resume)
+  gestures.forEach(type => document.addEventListener(type, resume))
+  return () =>
+    gestures.forEach(type => document.removeEventListener(type, resume))
 }

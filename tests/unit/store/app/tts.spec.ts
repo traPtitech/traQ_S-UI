@@ -20,7 +20,7 @@ vi.mock('/@/store/app/rtcSettings', () => ({
 vi.mock('/@/lib/apis', () => ({ embeddingOrigin: '' }))
 const parse = vi.hoisted(() => vi.fn())
 vi.mock('/@/lib/markdown/markdown', () => ({ parse }))
-const browser = vi.hoisted(() => ({ isAndroid: vi.fn(), isIOS: vi.fn() }))
+const browser = vi.hoisted(() => ({ isAndroid: vi.fn() }))
 vi.mock('/@/lib/dom/browser', () => browser)
 vi.mock('/@/lib/tts/format', () => ({ format: (text: string) => text }))
 
@@ -59,7 +59,6 @@ describe('useTts', () => {
     isTtsEnabled.value = false
     synthesis.speaking = true
     browser.isAndroid.mockReturnValue(false)
-    browser.isIOS.mockReturnValue(false)
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -185,19 +184,6 @@ describe('useTts', () => {
 
     expect(synthesis.pause).toHaveBeenCalledTimes(count)
     expect(synthesis.resume).toHaveBeenCalledTimes(count)
-  })
-
-  it('lets iOS read by reading once in the first gesture after it is turned on', () => {
-    browser.isIOS.mockReturnValue(true)
-    useTts(createPinia())
-    const touch = () => document.dispatchEvent(new Event('touchend'))
-    touch()
-    expect(texts()).toEqual([])
-
-    isTtsEnabled.value = true
-    touch()
-    touch()
-    expect(texts()).toEqual([''])
   })
 
   it('does nothing on a browser without speech synthesis', async () => {
