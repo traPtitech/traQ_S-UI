@@ -224,7 +224,7 @@ export class Camera {
     this.screenTrack?.addEventListener('ended', notify('background'), {
       once: true
     })
-    // カメラが動いていても、加工に失敗すると加工後のトラックだけが終わる
+    // カメラが動いていても、加工に失敗すると、加工後のトラックだけが終わるブラウザがある
     this.track?.mediaStreamTrack.addEventListener(
       'ended',
       notify('processing'),

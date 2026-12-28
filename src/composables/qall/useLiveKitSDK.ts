@@ -29,8 +29,7 @@ import {
   isScreenShareSource,
   republishVideo,
   stopVideos,
-  withdrawTrack,
-  withdrawTracks
+  withdrawTrack
 } from './localTracks'
 import {
   readMicrophoneSettings,
@@ -38,11 +37,12 @@ import {
   startMicrophone,
   toggleMicrophone
 } from './microphone'
-import { sendScreenShareAttribute, startScreenShare } from './screenShare'
 import {
-  getScreenSharePairs,
-  hasScreenSharePair
-} from './screenShareAttributes'
+  endScreenShare,
+  sendScreenShareAttribute,
+  startScreenShare
+} from './screenShare'
+import { getScreenSharePairs } from './screenShareAttributes'
 
 type QallEventMap = {
   pushStamp: string
@@ -129,8 +129,7 @@ function handleTrackUnsubscribed(
 
 function handleLocalTrackUnpublished(
   target: CallSession,
-  publication: LocalTrackPublication,
-  participant: LocalParticipant
+  publication: LocalTrackPublication
 ) {
   // when local tracks are ended, update UI to remove them from rendering
   target.tracks.delete(publication.trackSid)
@@ -138,15 +137,7 @@ function handleLocalTrackUnpublished(
   const track = publication.track
   if (!track || !isEnded(track)) return
   // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
-  if (target.screenShares.has(track)) {
-    const videoSid = publication.trackSid
-    const [, ...rest] = target.stopVideoTrack(track)
-    void withdrawTracks(
-      participant,
-      rest,
-      hasScreenSharePair(participant, videoSid) ? videoSid : undefined
-    )
-  }
+  endScreenShare(target, track, publication.trackSid)
   target.forgetTrack(track)
 }
 
@@ -176,7 +167,11 @@ function handleActiveSpeakerChange(
   speakers: Participant[]
 ) {
   // show UI indicators when participant is speaking
-  target.speakerIdentities.value = speakers
+  const { localParticipant, remoteParticipants } = target.room
+  // LiveKitは、再接続の前に話していた人を残し続ける
+  target.speakerIdentities.value = speakers.filter(
+    s => s === localParticipant || s === remoteParticipants.get(s.identity)
+  )
 }
 
 // 自分で退出するときは先にsessionを外すので、ここに来るのは予期しない切断と、ページを離れたときだけ
@@ -241,6 +236,9 @@ async function handleParticipantDisconnected(
   participant: Participant
 ) {
   updateParticipants(target)
+  target.speakerIdentities.value = target.speakerIdentities.value.filter(
+    s => s.identity !== participant.identity
+  )
   if (isSoundboardIdentity(participant.identity)) return
   // 自分が再接続するときも全員の退出が届き、直後に再接続中になる
   await Promise.resolve()

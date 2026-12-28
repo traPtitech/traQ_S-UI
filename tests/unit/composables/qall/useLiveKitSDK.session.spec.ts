@@ -25,14 +25,14 @@ const fake = vi.hoisted(() => {
   /**
    * 指定した操作のn回目を失敗させるか、返ってこなくする。
    * lateは、効果が届いたあとに時間切れで失敗する。holdは、releaseするまで返ってこない。
-   * stopは、つながらないまま待ったLiveKitのように、公開するトラックを止めて失敗する
+   * rejectTwiceは、やり直しも失敗させる。stopは、つながらないまま待ったLiveKitのように、公開するトラックを止めて失敗する
    */
   const faults = {
     target: undefined as
       | {
           op: string
           index: number
-          mode: 'reject' | 'hang' | 'late' | 'hold' | 'stop'
+          mode: 'reject' | 'rejectTwice' | 'hang' | 'late' | 'hold' | 'stop'
         }
       | undefined,
     release: (): void => undefined,
@@ -44,8 +44,12 @@ const fake = vi.hoisted(() => {
     /** 渡したトラックを止めて失敗させられる操作 */
     stopOps: new Set<string>()
   }
-  const isTargeted = (op: string, index: number) =>
-    faults.target?.op === op && faults.target.index === index
+  const isTargeted = (op: string, index: number) => {
+    const { target } = faults
+    if (target?.op !== op) return false
+    const isSecond = target.mode === 'rejectTwice' && index === target.index + 1
+    return index === target.index || isSecond
+  }
   const checkpoint = async (op: string, track?: FakeTrack) => {
     const count = (faults.counts.get(op) ?? 0) + 1
     faults.counts.set(op, count)
@@ -59,7 +63,7 @@ const fake = vi.hoisted(() => {
     }
     if (mode === 'hang') await new Promise(() => undefined)
     if (mode === 'stop') track?.stop()
-    if (mode === 'reject' || mode === 'stop') {
+    if (mode === 'reject' || mode === 'rejectTwice' || mode === 'stop') {
       throw new Error(`injected failure of ${op}`)
     }
     return count
@@ -583,6 +587,13 @@ const publishedTracks = () =>
     room(0).localParticipant.trackPublications.values(),
     p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
   )
+/** やり直しても公開できないようにする */
+const failToPublish = () => {
+  const { publishTrack } = room(0).localParticipant
+  publishTrack
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockRejectedValueOnce(new Error('timeout'))
+}
 /** 決めるまで、どの音の出力先も決まらないようにする */
 const holdSinks = () => {
   const decided = defer<'applied'>()
@@ -717,20 +728,58 @@ describe('useLiveKitSDK sessions', () => {
     expect(disconnected).not.toHaveBeenCalled()
   })
 
-  it('does not carry the speakers over to the next call', async () => {
-    await join('a')
-    room(0).emit(RoomEvent.ActiveSpeakersChanged, [
-      { identity: 'other_device' }
-    ])
-    expect(sdk.speakerIdentities.value).toHaveLength(1)
+  describe('the speakers', () => {
+    const arrive = (index: number) => {
+      const speaker = { identity: 'other_device', attributes: {} }
+      room(index).remoteParticipants.set(speaker.identity, speaker)
+      return speaker
+    }
+    const speak = (index: number, ...speakers: object[]) => {
+      room(index).emit(RoomEvent.ActiveSpeakersChanged, speakers)
+      return sdk.speakerIdentities.value
+    }
 
-    await sdk.leaveRoom()
-    await join('b')
-    room(0).emit(RoomEvent.ActiveSpeakersChanged, [
-      { identity: 'other_device' }
-    ])
+    it('are the people in the call who are speaking', async () => {
+      await join('a')
+      const other = arrive(0)
+      const { localParticipant } = room(0)
+      expect(speak(0, localParticipant, other)).toEqual([
+        localParticipant,
+        other
+      ])
+      expect(speak(0, other)).toEqual([other])
+      expect(speak(0)).toEqual([])
+    })
 
-    expect(sdk.speakerIdentities.value).toEqual([])
+    it('are not carried over to the next call', async () => {
+      await join('a')
+      const other = arrive(0)
+      expect(speak(0, other)).toHaveLength(1)
+
+      await sdk.leaveRoom()
+      await join('b')
+
+      expect(speak(0, other)).toEqual([])
+    })
+
+    it('are not kept through a full reconnect', async () => {
+      await join('a')
+      const before = arrive(0)
+      speak(0, before)
+
+      room(0).remoteParticipants.clear()
+      room(0).emit(RoomEvent.ParticipantDisconnected, before)
+      const after = arrive(0)
+      room(0).emit(RoomEvent.ParticipantConnected, after)
+      room(0).emit(RoomEvent.Reconnected)
+      expect(sdk.speakerIdentities.value).toEqual([])
+
+      // LiveKitは、再接続の前に話していた人も一覧に残し続ける
+      expect(speak(0, before, room(0).localParticipant)).toEqual([
+        room(0).localParticipant
+      ])
+      expect(speak(0, after)).toEqual([after])
+    })
   })
 
   it('joins even if the sound effects cannot be loaded', async () => {
@@ -743,6 +792,19 @@ describe('useLiveKitSDK sessions', () => {
     }
     expect(sdk.isMicOn.value).toBe(true)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing about a pairing when a share without sound ends', async () => {
+    await join('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([video] as never)
+    await sdk.addScreenShareTrack()
+
+    video.end()
+    await settle()
+
+    expect(sdk.isScreenSharing.value).toBe(false)
+    expect(room(0).localParticipant.setAttributes).not.toHaveBeenCalled()
   })
 
   it('stops the screen share audio when the browser ends the video', async () => {
@@ -1047,6 +1109,32 @@ describe('useLiveKitSDK sessions', () => {
       })
       return answers
     }
+
+    it('unmutes only after it is published again when a reconnect came meanwhile', async () => {
+      const answers = await loseMicrophones()
+      const { localParticipant } = room(0)
+      const [track] = publishedTracks()
+      if (!track) throw new Error('The microphone is not published')
+      const unmuting = sdk.toggleMicTrack()
+      await vi.waitFor(() => expect(answers).toHaveLength(1))
+
+      // 公開し直す間にミュートを解除すると、前のSIDの解除として送られ、相手にはミュートのまま残る
+      await localParticipant.unpublishTrack(track, false)
+      const publish = localParticipant.publishTrack.getMockImplementation()
+      const republishing = defer()
+      localParticipant.publishTrack.mockImplementationOnce(async t => {
+        await republishing.promise
+        return publish?.(t) as never
+      })
+      at(answers, 0).resolve(microphone())
+      await settle()
+      expect(track.unmute).not.toHaveBeenCalled()
+
+      republishing.resolve()
+      await unmuting
+      expect(publishedTracks()).toEqual([track])
+      expect(sdk.isMicOn.value).toBe(true)
+    })
 
     it('shows that it is being prepared, and lets the button cancel it', async () => {
       const answers = await loseMicrophones()
@@ -2578,7 +2666,7 @@ describe('useLiveKitSDK sessions', () => {
       }
     ).track
     await localParticipant.unpublishTrack(micTrack, false)
-    localParticipant.publishTrack.mockRejectedValueOnce(new Error('timeout'))
+    failToPublish()
 
     room(0).emit(RoomEvent.Reconnected)
 
@@ -2597,6 +2685,81 @@ describe('useLiveKitSDK sessions', () => {
         p => (p as { track: unknown }).track === micTrack
       )
     ).toBe(true)
+  })
+
+  describe('when another track failed to be published again in a reconnect', () => {
+    /** LiveKitは、公開し直しを待っていた公開も失敗させる */
+    const failWaiting = () =>
+      room(0).localParticipant.publishTrack.mockRejectedValueOnce(
+        new Error('another track could not be published')
+      )
+
+    it.each([
+      ['the reconnect', false],
+      ['unmuting', true]
+    ])('publishes the microphone again on %s', async (_, isMuted) => {
+      await join('a')
+      if (isMuted) await sdk.toggleMicTrack()
+      const { localParticipant } = room(0)
+      const [track] = publishedTracks()
+      if (!track) throw new Error('The microphone is not published')
+      await localParticipant.unpublishTrack(track, false)
+      failWaiting()
+
+      if (isMuted) await sdk.toggleMicTrack()
+      else room(0).emit(RoomEvent.Reconnected)
+      await settle()
+
+      expect(publishedTracks()).toEqual([track])
+      expect(sdk.isMicOn.value).toBe(true)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('publishes the microphone that was being started', async () => {
+      const joining = sdk.joinRoom('a')
+      failWaiting()
+      await joining
+      await settle()
+
+      expect(sdk.isMicOn.value).toBe(true)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('publishes the camera and the screen share', async () => {
+      await join('a')
+      getUserMedia.mockResolvedValueOnce({
+        getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+      })
+      failWaiting()
+      await expect(sdk.addCameraTrack()).resolves.toBeTruthy()
+
+      shareTracks()
+      failWaiting()
+      await expect(sdk.addScreenShareTrack()).resolves.toBe(true)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('does not publish a track again that was stopped meanwhile', async () => {
+      await join('a')
+      const camera = new fake.FakeTrack('video', 'camera')
+      getUserMedia.mockResolvedValueOnce({ getVideoTracks: () => [camera] })
+      const { publishTrack } = room(0).localParticipant
+      publishTrack.mockClear()
+      const waiting = defer()
+      publishTrack.mockImplementationOnce(async () => {
+        await waiting.promise
+        throw new Error('another track could not be published')
+      })
+      const starting = sdk.addCameraTrack()
+      await vi.waitFor(() => expect(publishTrack).toHaveBeenCalled())
+
+      await sdk.stopCamera()
+      waiting.resolve()
+
+      await expect(starting).resolves.toBe(false)
+      expect(publishTrack).toHaveBeenCalledOnce()
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
   })
 
   describe('when LiveKit stops the microphone it could not publish', () => {
@@ -2746,7 +2909,11 @@ describe('useLiveKitSDK sessions', () => {
         await publishing.promise
         throw new Error('disconnected')
       })
-      .mockRejectedValueOnce(new Error('timeout'))
+      .mockRejectedValue(new Error('timeout'))
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    onTestFinished(() => {
+      if (publish) localParticipant.publishTrack.mockImplementation(publish)
+    })
 
     const unmuting = sdk.toggleMicTrack()
     room(0).emit(RoomEvent.Reconnected)
@@ -2795,7 +2962,7 @@ describe('useLiveKitSDK sessions', () => {
     ).track
     await sdk.toggleMicTrack()
     await localParticipant.unpublishTrack(micTrack, false)
-    localParticipant.publishTrack.mockRejectedValueOnce(new Error('timeout'))
+    failToPublish()
 
     await sdk.toggleMicTrack()
 
@@ -3921,10 +4088,25 @@ describe('useLiveKitSDK sessions', () => {
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 
-    it('stops it without publishing it when its video has ended', async () => {
+    it('ends it silently when the user stopped it before the reconnect', async () => {
       const { localParticipant, tracks } = await loseShare()
       const [picture, sound] = tracks
+      localParticipant.publishTrack.mockClear()
+
       picture.end()
+      expect(sdk.isScreenSharing.value).toBe(false)
+      expect(sound.stopped).toBe(true)
+
+      room(0).emit(RoomEvent.Reconnected)
+      await settle()
+      expect(localParticipant.publishTrack).not.toHaveBeenCalled()
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('stops it without publishing it when LiveKit had stopped its video', async () => {
+      const { localParticipant, tracks } = await loseShare()
+      const [picture, sound] = tracks
+      picture.stop()
       localParticipant.publishTrack.mockClear()
 
       room(0).emit(RoomEvent.Reconnected)
@@ -3956,8 +4138,8 @@ describe('useLiveKitSDK sessions', () => {
 
     it('stops it and tells the user when it fails again', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-      const { localParticipant, tracks } = await loseShare()
-      localParticipant.publishTrack.mockRejectedValueOnce(new Error('timeout'))
+      const { tracks } = await loseShare()
+      failToPublish()
 
       room(0).emit(RoomEvent.Reconnected)
       await settle()
@@ -4558,7 +4740,9 @@ describe('useLiveKitSDK with injected failures', () => {
       await step(() => sdk.addCameraTrack(undefined, 'original'))
       await step(() => sdk.addScreenShareTrack())
       const next = fake.FakeRoom.instances.at(-1)
-      next?.emit(RoomEvent.ActiveSpeakersChanged, [{ identity: 'speaker_b' }])
+      const speaker = { identity: 'speaker_b', attributes: {} }
+      next?.remoteParticipants.set(speaker.identity, speaker)
+      next?.emit(RoomEvent.ActiveSpeakersChanged, [speaker])
       const current = new Map(
         Array.from(listResources()).filter(([key]) => !previous.has(key))
       )
@@ -4634,6 +4818,7 @@ describe('useLiveKitSDK with injected failures', () => {
       for (let index = 1; index <= count; index++) {
         const modes = [
           'reject',
+          'rejectTwice',
           'hang',
           ...(fake.faults.lateOps.has(op) ? (['late'] as const) : []),
           ...(fake.faults.stopOps.has(op) ? (['stop'] as const) : [])

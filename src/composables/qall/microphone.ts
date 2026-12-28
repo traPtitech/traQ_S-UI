@@ -18,7 +18,12 @@ import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
-import { isEnded, isPublished, withdrawTrack } from './localTracks'
+import {
+  isEnded,
+  isPublished,
+  publishTrack,
+  withdrawTrack
+} from './localTracks'
 
 const { addErrorToast, addInfoToast } = useToastStore()
 const rtcSettings = useRtcSettings()
@@ -344,7 +349,7 @@ export const startMicrophone = async (target: CallSession) => {
     if (!opened) return
     target.audioOutput.settleMicrophone()
 
-    await localParticipant.publishTrack(opened.track, publishOptions)
+    await publishTrack(localParticipant, opened.track, publishOptions)
     if (microphone.isStopped) {
       await withdrawTrack(localParticipant, opened.track)
       return
@@ -385,7 +390,7 @@ const ensurePublished = async (target: CallSession, microphone: Microphone) => {
   if (isPublished(localParticipant, track)) return true
   if (!localParticipant.permissions?.canPublish) return false
   try {
-    await localParticipant.publishTrack(track, publishOptions)
+    await publishTrack(localParticipant, track, publishOptions)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to republish the microphone', e)
@@ -438,17 +443,21 @@ const unmuteMicrophone = async (
 ) => {
   const { isCancelled, finish } = target.start('microphone', () => undefined)
   try {
-    // 再接続で公開し直せなかったときは、公開し直してから戻す
-    if (!(await ensurePublished(target, microphone))) {
-      if (target.microphone !== microphone) return
-      forgetIfEnded(target, microphone)
+    const isReady = () =>
+      !!microphone.track &&
+      isPublished(target.room.localParticipant, microphone.track) &&
+      !microphone.isUnplugged
+    // 再接続で公開が外れているか、外れたマイクの代わりがなければ、直してから戻す。待つ間にまたそうなることもある
+    while (!isReady()) {
+      if (!(await ensurePublished(target, microphone))) {
+        if (target.microphone !== microphone) return
+        forgetIfEnded(target, microphone)
+        if (isCancelled()) return
+        addErrorToast('マイクの共有に失敗しました')
+        return
+      }
       if (isCancelled()) return
-      addErrorToast('マイクの共有に失敗しました')
-      return
-    }
-    if (isCancelled()) return
-    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す。待つ間にまた外れることもある
-    while (microphone.isUnplugged) {
+      if (!microphone.isUnplugged) continue
       const connected = await microphone.reconnect(isCancelled)
       if (isCancelled()) return
       if (connected?.usedFallback) notifyFallback(target)

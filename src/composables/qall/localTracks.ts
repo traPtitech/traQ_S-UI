@@ -1,7 +1,8 @@
 import type {
   LocalParticipant,
   LocalTrack,
-  LocalTrackPublication
+  LocalTrackPublication,
+  TrackPublishOptions
 } from 'livekit-client'
 import { AudioPresets, Track, TrackEvent } from 'livekit-client'
 
@@ -34,6 +35,25 @@ export const withdrawTrack = (
 export const isEnded = (track: LocalTrack) =>
   track.mediaStreamTrack.readyState === 'ended'
 
+/**
+ * トラックを公開する。LiveKitは再接続での公開し直しを待ってから公開し、
+ * ほかのトラックを公開し直せなくても投げるので、止まっていなければ一度だけやり直す
+ */
+export const publishTrack = async (
+  participant: LocalParticipant,
+  track: LocalTrack,
+  options: TrackPublishOptions
+) => {
+  try {
+    await participant.publishTrack(track, options)
+  } catch (e) {
+    if (isEnded(track)) throw e
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] failed to publish a track, retrying', e)
+    await participant.publishTrack(track, options)
+  }
+}
+
 /** 共有元の都合で終わった音声。つながらないまま待ったLiveKitが止めたものは含まない */
 const endedAudio = new WeakSet<LocalTrack>()
 
@@ -55,7 +75,8 @@ export const publishVideoMedia = async (
   if (endedAudio.has(track)) return
   if (!isVideo && isEnded(track)) throw new Error('The audio has been stopped')
   try {
-    await participant.publishTrack(
+    await publishTrack(
+      participant,
       track,
       isVideo
         ? { simulcast: true }

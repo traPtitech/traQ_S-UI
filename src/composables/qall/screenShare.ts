@@ -16,6 +16,7 @@ import {
 import {
   clearScreenSharePair,
   getScreenSharePairs,
+  hasScreenSharePair,
   sendScreenSharePair
 } from './screenShareAttributes'
 
@@ -91,6 +92,22 @@ export const sendScreenShareAttribute = async (
 const getVideoTrack = (tracks: LocalTrack[]) =>
   tracks.find(t => t.kind === Track.Kind.Video)
 
+/** 映像が終わった共有の、音声も止めて取り下げる */
+export const endScreenShare = (
+  target: CallSession,
+  video: LocalTrack,
+  videoSid = video.sid
+) => {
+  if (!target.screenShares.has(video)) return
+  const participant = target.room.localParticipant
+  const isPaired = !!videoSid && hasScreenSharePair(participant, videoSid)
+  void withdrawTracks(
+    participant,
+    target.stopVideoTrack(video),
+    isPaired ? videoSid : undefined
+  )
+}
+
 const publishScreenShare = async (
   target: CallSession,
   localTracks: LocalTrack[],
@@ -123,6 +140,8 @@ const publishScreenShare = async (
   if (videoTrack) {
     const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
     target.screenShares.set(videoTrack, audioTrack)
+    // 再接続で公開が外れている間に終わると、LiveKitは公開が外れたことを知らせない
+    videoTrack.once(TrackEvent.Ended, () => endScreenShare(target, videoTrack))
     void sendScreenShareAttribute(target, videoTrack)
   }
   return true
