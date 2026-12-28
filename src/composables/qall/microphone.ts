@@ -9,6 +9,7 @@ import {
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { resumeOnGesture } from '/@/lib/qall/audio'
+import { isDeviceMissing } from '/@/lib/qall/deviceError'
 import type { NoiseSuppressionType } from '/@/lib/webrtc/noiseSuppression'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
@@ -57,10 +58,7 @@ const getMicrophoneStream = async (
     })
     return { stream, usedFallback: false }
   } catch (e) {
-    const name = (e as { name?: unknown } | null)?.name
-    const isDeviceMissing =
-      name === 'OverconstrainedError' || name === 'NotFoundError'
-    if (!deviceId || !isDeviceMissing || !isWanted()) throw e
+    if (!deviceId || !isDeviceMissing(e) || !isWanted()) throw e
   }
 
   const stream = await navigator.mediaDevices.getUserMedia({

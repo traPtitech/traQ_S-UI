@@ -1,0 +1,138 @@
+import type { Track } from 'livekit-client'
+
+import { masterVolumeToGain, resumeOnGesture, resumePlayer } from './audio'
+import type { AudioOutput } from './audioOutput'
+
+export type Voice = {
+  setVolume: (volume: number) => void
+  stop: () => void
+}
+
+const createWebAudio = () => {
+  try {
+    const context = new AudioContext()
+    return { context, master: context.createGain() }
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] Web Audio is not available', e)
+    return undefined
+  }
+}
+
+const rampTo = ({ gain, context }: GainNode, volume: number) => {
+  gain.exponentialRampToValueAtTime(
+    Math.max(volume, 1e-44),
+    context.currentTime + 0.2
+  )
+}
+
+/**
+ * 1回の通話で受信した音声を鳴らす。1つのcontextにまとめ、出力先・主音量・再開を全員でそろえる
+ */
+export class ReceivedAudio {
+  /** なければ、audio要素からそのまま鳴らす。音量は100%までになる */
+  private readonly webAudio = createWebAudio()
+  private readonly stopResuming?: () => void
+  private readonly voices = new Set<Voice>()
+  /** 要素の音量には主音量も掛けておくので、変わったら掛け直す */
+  private readonly elementVolumes = new Map<HTMLMediaElement, number>()
+  private masterGain: number
+
+  constructor(
+    private readonly output: AudioOutput,
+    masterVolume: number
+  ) {
+    this.masterGain = masterVolumeToGain(masterVolume)
+    if (!this.webAudio) return
+    const { context, master } = this.webAudio
+    master.gain.value = this.masterGain
+    this.stopResuming = resumeOnGesture(context)
+    output.start(context, () => {
+      master.connect(context.destination)
+      resumePlayer(context)
+    })
+  }
+
+  setMasterVolume(masterVolume: number) {
+    this.masterGain = masterVolumeToGain(masterVolume)
+    if (this.webAudio) rampTo(this.webAudio.master, this.masterGain)
+    for (const element of this.elementVolumes.keys()) this.applyVolume(element)
+  }
+
+  play(track: Track, element: HTMLMediaElement, volume: number): Voice {
+    // chromeだと一回要素に入れないと上手く再生してくれない
+    track.attach(element)
+    // 出力先が決まる前や、contextからも鳴らすときに、要素から鳴らさない
+    element.muted = true
+    const playing = this.webAudio
+      ? this.playThroughContext(this.webAudio, track, volume)
+      : this.playThroughElement(element, volume)
+    const voice: Voice = {
+      setVolume: playing.setVolume,
+      stop: () => {
+        if (!this.voices.delete(voice)) return
+        playing.stop()
+        track.detach(element)
+      }
+    }
+    this.voices.add(voice)
+    return voice
+  }
+
+  close() {
+    this.voices.forEach(voice => voice.stop())
+    this.stopResuming?.()
+    if (!this.webAudio) return
+    const { context } = this.webAudio
+    this.output.remove(context)
+    context.close().catch(() => undefined)
+  }
+
+  private playThroughContext(
+    { context, master }: { context: AudioContext; master: GainNode },
+    track: Track,
+    volume: number
+  ): Voice {
+    const gain = context.createGain()
+    gain.gain.value = volume
+    // 同じ端末の画面共有は1つのMediaStreamにまとまって届き、最初の音声しか鳴らせない
+    const source = context.createMediaStreamSource(
+      new MediaStream([track.mediaStreamTrack])
+    )
+    source.connect(gain)
+    gain.connect(master)
+    return {
+      setVolume: v => rampTo(gain, v),
+      stop: () => {
+        source.disconnect()
+        gain.disconnect()
+      }
+    }
+  }
+
+  private playThroughElement(element: HTMLMediaElement, volume: number): Voice {
+    const setVolume = (v: number) => {
+      this.elementVolumes.set(element, v)
+      this.applyVolume(element)
+    }
+    setVolume(volume)
+    const stopResuming = resumeOnGesture(element)
+    this.output.start(element, () => {
+      element.muted = false
+      resumePlayer(element)
+    })
+    return {
+      setVolume,
+      stop: () => {
+        this.elementVolumes.delete(element)
+        stopResuming()
+        this.output.remove(element)
+      }
+    }
+  }
+
+  private applyVolume(element: HTMLMediaElement) {
+    const volume = this.elementVolumes.get(element) ?? 0
+    element.volume = Math.min(volume * this.masterGain, 1)
+  }
+}

@@ -7,18 +7,18 @@ const videoInputs = ref<MediaDeviceInfo[]>([])
 const chosenCameraId = ref('')
 const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
 
-/** 使うカメラ。まだ選んでいないか、選んだものがなければ先頭のカメラ */
-const selectedVideoInput = computed(
-  () =>
-    videoInputs.value.find(d => d.deviceId === chosenCameraId.value) ??
-    videoInputs.value[0]
-)
+/** 使うカメラ。まだ選んでいなければ先頭のカメラ。選んだものが外れていても、ほかのカメラに替えない */
 const selectedCameraId = computed({
-  get: () => selectedVideoInput.value?.deviceId ?? '',
+  get: () => chosenCameraId.value || (videoInputs.value[0]?.deviceId ?? ''),
   set: id => {
     chosenCameraId.value = id
   }
 })
+const isSelectedCameraMissing = computed(
+  () =>
+    chosenCameraId.value !== '' &&
+    videoInputs.value.every(d => d.deviceId !== chosenCameraId.value)
+)
 
 const updateVideoInputs = async () => {
   try {
@@ -36,7 +36,7 @@ const updateVideoInputs = async () => {
  */
 export const useCameraSettings = () => {
   const { addCameraTrack, backgroundFile } = useQall()
-  const { addErrorToast, addInfoToast } = useToastStore()
+  const { addErrorToast } = useToastStore()
 
   const startCamera = async () => {
     // 選んだつもりの背景なしで、実際の背景を映さない
@@ -44,24 +44,19 @@ export const useCameraSettings = () => {
       addErrorToast('背景画像を選択してください')
       return
     }
-    if (
-      chosenCameraId.value !== '' &&
-      selectedCameraId.value !== chosenCameraId.value
-    ) {
-      addInfoToast('選んだカメラが見つからないため、別のカメラを使います')
-    }
-    const isAdded = await addCameraTrack(
-      selectedVideoInput.value,
+    await addCameraTrack(
+      selectedCameraId.value,
       backgroundType.value,
       backgroundFile.value
     )
-    // 許可するまでカメラの名前とIDは分からないので、使えたら一覧を取り直す
-    if (isAdded) await updateVideoInputs()
+    // 許可するまで名前とIDは分からず、使えなかったカメラは外れているかもしれないので、一覧を取り直す
+    await updateVideoInputs()
   }
 
   return {
     videoInputs,
     selectedCameraId,
+    isSelectedCameraMissing,
     backgroundType,
     backgroundFile,
     updateVideoInputs,

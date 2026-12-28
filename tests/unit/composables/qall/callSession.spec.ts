@@ -4,6 +4,7 @@ import { CallSession } from '/@/composables/qall/callSession'
 import type { Camera } from '/@/composables/qall/camera'
 import type { Microphone } from '/@/composables/qall/microphone'
 import { AudioOutput } from '/@/lib/qall/audioOutput'
+import type { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 
 const createRoom = () => {
@@ -11,6 +12,7 @@ const createRoom = () => {
   return { room: { disconnect } as unknown as Room, disconnect }
 }
 
+const closeReceivedAudio = vi.fn()
 const createSession = (room: Room) =>
   new CallSession(
     room,
@@ -18,6 +20,7 @@ const createSession = (room: Room) =>
       () => '',
       () => undefined
     ),
+    { close: closeReceivedAudio } as unknown as ReceivedAudio,
     { deviceId: '', noiseSuppression: 'browser', noiseGateThreshold: -100 }
   )
 
@@ -29,6 +32,7 @@ const createMicrophone = (track?: object) =>
 
 describe('CallSession', () => {
   beforeEach(() => {
+    closeReceivedAudio.mockClear()
     vi.useFakeTimers()
   })
   afterEach(() => {
@@ -92,6 +96,7 @@ describe('CallSession', () => {
 
     const closing = session.close()
     expect(pending).toHaveBeenCalledOnce()
+    expect(closeReceivedAudio).toHaveBeenCalledOnce()
     expect(session.isClosed).toBe(true)
     expect(microphone.stop).toHaveBeenCalledOnce()
     expect(cameraTrack.stop).toHaveBeenCalled()

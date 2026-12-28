@@ -1,0 +1,321 @@
+import type { Track } from 'livekit-client'
+
+import { AudioOutput } from '/@/lib/qall/audioOutput'
+import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
+
+const settle = () => new Promise(r => setTimeout(r, 0))
+
+class FakeNode {
+  readonly outputs = new Set<unknown>()
+  readonly gain = {
+    value: 0,
+    exponentialRampToValueAtTime: vi.fn((value: number) => {
+      this.gain.value = value
+    })
+  }
+  constructor(
+    readonly context: FakeContext,
+    readonly tracks: unknown[] = []
+  ) {}
+  connect(node: unknown) {
+    this.outputs.add(node)
+  }
+  disconnect() {
+    this.outputs.clear()
+  }
+}
+
+class FakeContext {
+  static instances: FakeContext[] = []
+  state = 'running'
+  currentTime = 0
+  sinkId = ''
+  readonly destination = { name: 'speaker' }
+  readonly nodes: FakeNode[] = []
+  constructor() {
+    FakeContext.instances.push(this)
+  }
+  setSinkId = vi.fn(async (id: string) => {
+    if (id !== '' && !usable.has(id)) throw new DOMException('', 'NotFound')
+    this.sinkId = id
+  })
+  resume = vi.fn(async () => undefined)
+  close = vi.fn(async () => undefined)
+  private add(node: FakeNode) {
+    this.nodes.push(node)
+    return node
+  }
+  createGain = () => this.add(new FakeNode(this))
+  createMediaStreamSource = ({ tracks }: { tracks: unknown[] }) =>
+    this.add(new FakeNode(this, tracks))
+
+  /** 鳴っているトラックと、その大きさ */
+  get audible() {
+    const gainTo = (node: unknown): number => {
+      if (node === this.destination) return 1
+      if (!(node instanceof FakeNode)) return 0
+      const [next] = node.outputs
+      return node.gain.value * gainTo(next)
+    }
+    return this.nodes
+      .filter(node => node.tracks.length > 0 && node.outputs.size > 0)
+      .map(node => [node.tracks[0], gainTo([...node.outputs][0])])
+      .filter(([, gain]) => gain !== 0)
+  }
+}
+
+/** 使えるスピーカー */
+const usable = new Set<string>()
+
+const createVoice = (name: string) => {
+  const track = {
+    mediaStreamTrack: name,
+    // LiveKitと同じく、つなぐとすぐに鳴らし始める
+    attach: vi.fn((element: HTMLMediaElement) => {
+      element.muted = false
+    }),
+    detach: vi.fn()
+  }
+  const element = document.createElement('audio')
+  let sinkId = ''
+  Object.defineProperties(element, {
+    sinkId: { get: () => sinkId },
+    setSinkId: {
+      value: async (id: string) => {
+        if (id !== '' && !usable.has(id)) throw new DOMException('', 'NotFound')
+        sinkId = id
+      }
+    }
+  })
+  return {
+    track: track as typeof track & Track,
+    element,
+    /** 要素から鳴っている出力先 */
+    playedOn: () => (element.muted ? undefined : element.sinkId)
+  }
+}
+
+describe('ReceivedAudio', () => {
+  let chosen = ''
+  const onProblem = vi.fn()
+
+  const setUp = (masterVolume = 0.5) => {
+    const output = new AudioOutput(() => chosen, onProblem)
+    const received = new ReceivedAudio(output, masterVolume)
+    onTestFinished(() => {
+      received.close()
+      output.close()
+    })
+    return { output, received }
+  }
+
+  beforeEach(() => {
+    chosen = ''
+    usable.clear()
+    onProblem.mockClear()
+    FakeContext.instances.length = 0
+    vi.stubGlobal('AudioContext', FakeContext)
+    vi.stubGlobal(
+      'MediaStream',
+      class {
+        constructor(readonly tracks: unknown[]) {}
+      }
+    )
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('plays every voice through one context', async () => {
+    const { received } = setUp()
+    const [a, b] = [createVoice('a'), createVoice('b')]
+    const voiceA = received.play(a.track, a.element, 1)
+    received.play(b.track, b.element, 0.5)
+    await settle()
+
+    expect(FakeContext.instances).toHaveLength(1)
+    const context = FakeContext.instances[0]
+    expect(context?.audible).toEqual([
+      ['a', 1],
+      ['b', 0.5]
+    ])
+    // chromeだと一回要素に入れないと上手く再生してくれない
+    expect(a.track.attach).toHaveBeenCalledExactlyOnceWith(a.element)
+    expect([a.playedOn(), b.playedOn()]).toEqual([undefined, undefined])
+
+    voiceA.stop()
+    expect(a.track.detach).toHaveBeenCalledExactlyOnceWith(a.element)
+    expect(context?.audible).toEqual([['b', 0.5]])
+    // 残るのは、もう1人の声と、その音量と、主音量
+    expect(context?.nodes.filter(n => n.outputs.size > 0)).toHaveLength(3)
+    expect(context?.close).not.toHaveBeenCalled()
+
+    received.close()
+    expect(b.track.detach).toHaveBeenCalledExactlyOnceWith(b.element)
+    expect(context?.audible).toEqual([])
+    expect(context?.close).toHaveBeenCalledOnce()
+  })
+
+  it('follows the volume of each person and the master volume', async () => {
+    const { received } = setUp(0.5)
+    const [a, b] = [createVoice('a'), createVoice('b')]
+    const voiceA = received.play(a.track, a.element, 1)
+    received.play(b.track, b.element, 1)
+    await settle()
+
+    voiceA.setVolume(2)
+    received.setMasterVolume(0.25)
+    expect(FakeContext.instances[0]?.audible).toEqual([
+      ['a', 1],
+      ['b', 0.5]
+    ])
+  })
+
+  it('plays again on another speaker after the used one is gone', async () => {
+    usable.add('headset')
+    chosen = 'headset'
+    const { output, received } = setUp()
+    const a = createVoice('a')
+    received.play(a.track, a.element, 1)
+    await settle()
+    const context = FakeContext.instances[0]
+    if (!context) throw new Error('no context')
+    context.resume.mockClear()
+
+    // 使っているスピーカーが外れると、音が止まるブラウザがある
+    context.state = 'suspended'
+    usable.clear()
+    chosen = 'monitor'
+    output.settleMicrophone()
+    await settle()
+    expect(context.sinkId).toBe('')
+    expect(context.resume).toHaveBeenCalledOnce()
+  })
+
+  it('leaves its context alone once closed', async () => {
+    const { output, received } = setUp()
+    await settle()
+    const context = FakeContext.instances[0]
+    if (!context) throw new Error('no context')
+    received.close()
+    context.resume.mockClear()
+    context.state = 'suspended'
+
+    document.dispatchEvent(new Event('pointerup'))
+    output.update()
+    await settle()
+    expect(context.resume).not.toHaveBeenCalled()
+  })
+
+  it('plays nothing until the speaker is decided', async () => {
+    chosen = 'headset'
+    const { output, received } = setUp()
+    const a = createVoice('a')
+    received.play(a.track, a.element, 1)
+    await settle()
+    const context = FakeContext.instances[0]
+    expect(context?.audible).toEqual([])
+    expect(a.playedOn()).toBeUndefined()
+
+    usable.add('headset')
+    output.settleMicrophone()
+    await settle()
+    expect(context?.sinkId).toBe('headset')
+    expect(context?.audible).toEqual([['a', 1]])
+  })
+
+  describe('where Web Audio is not available', () => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        'AudioContext',
+        class {
+          constructor() {
+            throw new DOMException('', 'NotSupportedError')
+          }
+        }
+      )
+    })
+
+    it('plays every voice through its element on the chosen speaker', async () => {
+      usable.add('headset')
+      chosen = 'headset'
+      const { output, received } = setUp()
+      const [a, b] = [createVoice('a'), createVoice('b')]
+      const voiceA = received.play(a.track, a.element, 1)
+      // 出力先が決まる前に鳴らすと、既定のスピーカーから出る
+      expect(a.playedOn()).toBeUndefined()
+      await settle()
+      received.play(b.track, b.element, 1)
+      await settle()
+      expect([a.playedOn(), b.playedOn()]).toEqual(['headset', 'headset'])
+
+      usable.add('monitor')
+      chosen = 'monitor'
+      const play = vi.mocked(HTMLMediaElement.prototype.play).mockClear()
+      output.update()
+      await settle()
+      expect([a.playedOn(), b.playedOn()]).toEqual(['monitor', 'monitor'])
+      expect(play.mock.contexts).toEqual([a.element, b.element])
+
+      voiceA.stop()
+      chosen = 'headset'
+      output.update()
+      await settle()
+      expect([a.playedOn(), b.playedOn()]).toEqual(['monitor', 'headset'])
+      expect(onProblem).not.toHaveBeenCalled()
+    })
+
+    it('tells once when the chosen speaker cannot be used', async () => {
+      chosen = 'headset'
+      const { output, received } = setUp()
+      const [a, b] = [createVoice('a'), createVoice('b')]
+      received.play(a.track, a.element, 1)
+      received.play(b.track, b.element, 1)
+      await settle()
+      expect([a.playedOn(), b.playedOn()]).toEqual([undefined, undefined])
+
+      output.settleMicrophone()
+      await settle()
+      expect([a.playedOn(), b.playedOn()]).toEqual(['', ''])
+      expect(onProblem).toHaveBeenCalledExactlyOnceWith('fallback')
+    })
+
+    it('follows the volumes up to the loudest an element can be', () => {
+      const { received } = setUp(0.25)
+      const { track, element } = createVoice('a')
+      const voice = received.play(track, element, 1)
+      expect(element.volume).toBe(0.5)
+
+      voice.setVolume(0.5)
+      expect(element.volume).toBe(0.25)
+
+      received.setMasterVolume(1)
+      expect(element.volume).toBe(1)
+      voice.setVolume(2)
+      expect(element.volume).toBe(1)
+
+      voice.stop()
+      received.setMasterVolume(0)
+      expect(element.volume).toBe(1)
+    })
+
+    it('plays an element the browser stopped at the next gesture', async () => {
+      const { received } = setUp()
+      const { track, element } = createVoice('a')
+      const voice = received.play(track, element, 1)
+      await settle()
+      const play = vi.mocked(element.play)
+      play.mockClear()
+
+      document.dispatchEvent(new Event('pointerup'))
+      expect(play).toHaveBeenCalledOnce()
+
+      voice.stop()
+      document.dispatchEvent(new Event('pointerup'))
+      expect(play).toHaveBeenCalledOnce()
+    })
+  })
+})

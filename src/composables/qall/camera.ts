@@ -9,6 +9,7 @@ import {
   createScreenBackground
 } from '/@/lib/qall/cameraBackground'
 import { CameraTrack } from '/@/lib/qall/cameraTrack'
+import { isDeviceMissing } from '/@/lib/qall/deviceError'
 import { isScreenPickerClosed } from '/@/lib/qall/screenPicker'
 import { useToastStore } from '/@/store/ui/toast'
 
@@ -23,25 +24,41 @@ const { addErrorToast } = useToastStore()
 export type BackgroundType = 'original' | 'blur' | 'file' | 'screen'
 
 export type CameraOptions = {
-  device?: MediaDeviceInfo
+  /** 使うカメラ。空なら、許可する前などでIDが分からないので、ブラウザに任せる */
+  deviceId?: string
   backgroundType: BackgroundType
   backgroundFile?: File
 }
 
 /** 使えなくなったもの。カメラが外れたか、背景に映す画面の共有が終わったか */
 type CameraLoss = 'camera' | 'background'
+/** missing: 始めようとしたカメラがなかった */
+type CameraProblem = CameraLoss | 'missing'
 
-const lossMessages: Record<CameraLoss, string> = {
+const problemMessages: Record<CameraProblem, string> = {
   camera: 'カメラが使えなくなったため、カメラを止めました',
-  background: '背景に映す画面の共有が終わったため、カメラを止めました'
+  background: '背景に映す画面の共有が終わったため、カメラを止めました',
+  missing:
+    'カメラが見つからないため、共有を始められませんでした。カメラの接続と設定を確認してください'
 }
 
-class CameraLostError extends Error {
-  readonly loss: CameraLoss
+class CameraError extends Error {
+  readonly problem: CameraProblem
 
-  constructor(loss: CameraLoss) {
-    super(`The ${loss} is no longer available`)
-    this.loss = loss
+  constructor(problem: CameraProblem, options?: ErrorOptions) {
+    super(`The camera cannot be used (${problem})`, options)
+    this.problem = problem
+  }
+}
+
+/** 選んだカメラがなければ投げる。ほかのカメラに替えると、見せるつもりのない映像を公開してしまう */
+const getCameraStream = async (deviceId: string | undefined) => {
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      video: deviceId ? { deviceId: { exact: deviceId } } : true
+    })
+  } catch (e) {
+    throw isDeviceMissing(e) ? new CameraError('missing', { cause: e }) : e
   }
 }
 
@@ -79,9 +96,9 @@ export class Camera {
         if (this.stopIfLate() || !this.screen) return undefined
       }
       const source = await this.waitUnlessLost(
-        navigator.mediaDevices
-          .getUserMedia({ video: { deviceId: options.device?.deviceId } })
-          .then(stream => this.adoptSource(stream))
+        getCameraStream(options.deviceId).then(stream =>
+          this.adoptSource(stream)
+        )
       )
       if (!source) return undefined
       return await this.waitUnlessLost(this.process(source, options))
@@ -143,14 +160,14 @@ export class Camera {
   }
 
   /**
-   * 使えなくなったら、待つのをやめてカメラを止め、CameraLostErrorを投げる。
+   * 使えなくなったら、待つのをやめてカメラを止め、CameraErrorを投げる。
    * 終わった映像からは何も届かず、待っても終わらない
    */
   async waitUnlessLost<T>(operation: Promise<T>): Promise<T> {
     const lost = new Promise<never>((_, reject) => {
       this.onLost(loss => {
         this.stop()
-        reject(new CameraLostError(loss))
+        reject(new CameraError(loss))
       })
     })
     return await Promise.race([operation, lost])
@@ -202,7 +219,7 @@ const stopLostCamera = async (
   loss: CameraLoss
 ) => {
   if (target.isClosed || !target.cameras.has(track)) return
-  addErrorToast(lossMessages[loss])
+  addErrorToast(problemMessages[loss])
   await withdrawTracks(
     target.room.localParticipant,
     target.stopVideoTrack(track)
@@ -254,8 +271,8 @@ export const startCamera = async (
     // eslint-disable-next-line no-console
     console.error(e)
     addErrorToast(
-      e instanceof CameraLostError
-        ? lossMessages[e.loss]
+      e instanceof CameraError
+        ? problemMessages[e.problem]
         : 'カメラの共有に失敗しました'
     )
     return false

@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { type VueWrapper, flushPromises, mount } from '@vue/test-utils'
 
 import boolAttr from '/@/bool-attr'
 import AToggle from '/@/components/UI/AToggle.vue'
@@ -9,7 +9,10 @@ import QallTab from '/@/views/Settings/QallTab.vue'
 const toast = vi.hoisted(() => ({ addErrorToast: vi.fn() }))
 // 許可を求めて断られる
 const ensureDeviceIds = vi.hoisted(() =>
-  vi.fn(async (): Promise<MediaDeviceInfo[] | undefined> => undefined)
+  vi.fn(
+    async (_signal: AbortSignal): Promise<MediaDeviceInfo[] | undefined> =>
+      undefined
+  )
 )
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
 vi.mock('/@/store/app/rtcSettings', async () => {
@@ -129,6 +132,44 @@ describe('QallTab', () => {
     expect(toast.addErrorToast).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Microphone')
   })
+
+  it.each([
+    ['closed', (wrapper: VueWrapper) => wrapper.unmount()],
+    [
+      'hidden',
+      () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+    ]
+  ])(
+    'stops asking for the microphone when it is %s',
+    async (_, leave: (wrapper: VueWrapper) => void) => {
+      onTestFinished(() => {
+        vi.restoreAllMocks()
+      })
+      let answer = (): void => undefined
+      ensureDeviceIds.mockImplementationOnce(async () => {
+        await new Promise<void>(resolve => (answer = resolve))
+        return undefined
+      })
+      const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+      await flushPromises()
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
+        ?.vm.$emit('click')
+      const signal = ensureDeviceIds.mock.lastCall?.[0]
+      expect(signal?.aborted).toBe(false)
+
+      leave(wrapper)
+      expect(signal?.aborted).toBe(true)
+
+      answer()
+      await flushPromises()
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    }
+  )
 
   it('shows the chosen microphone as unplugged instead of nothing', async () => {
     const { audioInputDeviceId } = useRtcSettings()

@@ -166,9 +166,23 @@ const useDevicesInfo = () => {
   })
 
   const { addErrorToast } = useToastStore()
+  let asking: AbortController | undefined
+  const stopAsking = () => asking?.abort()
+  // 前面にないあいだ一覧を返さないブラウザがあるので、待たずにマイクを止める
+  useEventListener(document, 'visibilitychange', () => {
+    if (document.visibilityState === 'hidden') stopAsking()
+  })
+  onUnmounted(stopAsking)
+
   const requestPermission = async () => {
+    stopAsking()
+    const { signal } = (asking = new AbortController())
     // 使っている間しか名前を返さないブラウザがあるので、マイクを開いている間の一覧を使う
-    const listed = await ensureDeviceIds()
+    const listed = await ensureDeviceIds(signal)
+    if (signal.aborted) {
+      await fetchDeviceList()
+      return
+    }
     if (listed) {
       devices.value = listed
       fetchFailed.value = listed.length === 0

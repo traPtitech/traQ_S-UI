@@ -119,7 +119,7 @@ describe('QallView', () => {
     await buttonOf(wrapper, 'video-off')?.props('onClick')()
 
     expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(
-      cameras[0],
+      'back',
       'file',
       image
     )
@@ -204,7 +204,7 @@ describe('QallView', () => {
     ).toBe('back')
     await buttonOf(wrapper, 'video-off')?.props('onClick')()
     expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(
-      cameras[1],
+      'back',
       'blur',
       undefined
     )

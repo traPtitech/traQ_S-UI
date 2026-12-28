@@ -257,6 +257,8 @@ const fake = vi.hoisted(() => {
     }
     /** LiveKitと同じく、公開中のトラックを止めて外す */
     async disconnect() {
+      // LiveKitは、退出を送ってから切断するので、送れないと何も止めずに終わる
+      await checkpoint('disconnect')
       this.isConnected = false
       this.localParticipant.trackPublications.forEach(p =>
         (p as { track: FakeTrack }).track.stop()
@@ -290,11 +292,17 @@ const fake = vi.hoisted(() => {
   class FakeAudioContext {
     static instances: FakeAudioContext[] = []
     static initialState = 'running'
-    static onResume = async (): Promise<void> => undefined
+    static onResume = async (_context: unknown): Promise<void> => undefined
+    /** 受信した音声を出力先につないだら呼ばれる */
+    static onOutput = (_context: unknown): void => undefined
     closed = false
+    /** 受信した音声を鳴らすためのものなら、その音量 */
+    readonly gains: { value: number }[] = []
+    readonly destination = {}
+    readonly currentTime = 0
     state = FakeAudioContext.initialState
     resume = vi.fn(() => {
-      const resumed = FakeAudioContext.onResume()
+      const resumed = FakeAudioContext.onResume(this)
       return resumed.then(() => {
         this.state = 'running'
       })
@@ -304,6 +312,21 @@ const fake = vi.hoisted(() => {
     }
     async close() {
       this.closed = true
+    }
+    createGain() {
+      const gain = {
+        value: 0,
+        exponentialRampToValueAtTime: (value: number) => {
+          gain.value = value
+        }
+      }
+      this.gains.push(gain)
+      return {
+        context: this,
+        gain,
+        connect: () => FakeAudioContext.onOutput(this),
+        disconnect: () => undefined
+      }
     }
     createMediaStreamSource() {
       return { connect: () => undefined, disconnect: () => undefined }
@@ -397,7 +420,7 @@ vi.mock('/@/lib/dom/browser', () => ({
 vi.mock('/@/lib/webrtc/noiseSuppressorNodes', () => worklet)
 vi.mock('/@/lib/qall/audio', async importOriginal => ({
   ...(await importOriginal<typeof QallAudio>()),
-  setAudioContextSinkId: vi.fn(async () => 'applied')
+  applySinkId: vi.fn(async () => 'applied')
 }))
 vi.mock('/@/lib/qall/livekitLogger', () => ({
   configureLiveKitLogger: () => undefined
@@ -421,7 +444,7 @@ const toast = vi.hoisted(() => ({
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
 
 const { createLocalScreenTracks } = await import('livekit-client')
-const { setAudioContextSinkId } = await import('/@/lib/qall/audio')
+const { applySinkId } = await import('/@/lib/qall/audio')
 const { useRtcSettings } = await import('/@/store/app/rtcSettings')
 const rtcSettings = useRtcSettings()
 const { addInfoToast } = toast
@@ -450,7 +473,9 @@ const room = (index: number) => at(fake.FakeRoom.instances, index)
 /** 効果音のcontextは退出音のあとに閉じるので、分けて見る */
 const microphoneContexts = () =>
   fake.FakeAudioContext.instances.filter(
-    c => !fake.FakeMixer.instances.some(m => m.context === c)
+    c =>
+      c.gains.length === 0 &&
+      !fake.FakeMixer.instances.some(m => m.context === c)
   )
 
 /** 背景などに使うブラウザの機能。借りたものと返したものを数える */
@@ -505,6 +530,15 @@ const stubBrowserApis = () => {
 }
 
 const settle = () => new Promise(r => setTimeout(r, 0))
+/** 決めるまで、どの音の出力先も決まらないようにする */
+const holdSinks = () => {
+  const decided = defer<'applied'>()
+  vi.mocked(applySinkId).mockImplementation(() => decided.promise)
+  onTestFinished(() => {
+    vi.mocked(applySinkId).mockImplementation(async () => 'applied')
+  })
+  return () => decided.resolve('applied')
+}
 /** 参加して、後から用意するマイクと効果音も待つ */
 const join = async (name: string) => {
   const joined = await sdk.joinRoom(name)
@@ -533,6 +567,7 @@ describe('useLiveKitSDK sessions', () => {
     fake.FakeTrack.instances.length = 0
     fake.borrowed.clear()
     fake.faults.target = undefined
+    fake.faults.fired = false
     fake.faults.counts.clear()
     fake.log.length = 0
     vi.clearAllMocks()
@@ -568,6 +603,16 @@ describe('useLiveKitSDK sessions', () => {
     ])
   })
 
+  it('leaves even if the disconnect fails', async () => {
+    await join('a')
+    fake.faults.target = { op: 'disconnect', index: 1, mode: 'reject' }
+
+    await expect(sdk.leaveRoom()).resolves.toBeUndefined()
+
+    expect(fake.faults.fired).toBe(true)
+    expect(at(fake.FakeMixer.instances, 0).played).toContain('qall_end')
+  })
+
   it('does not let an old leave touch the next call', async () => {
     await expect(join('a')).resolves.toBe(true)
     const mixerA = at(fake.FakeMixer.instances, 0)
@@ -588,7 +633,7 @@ describe('useLiveKitSDK sessions', () => {
     expect(fake.log).not.toContain(`${roomB.name}.disconnect`)
     expect(sdk.tracksMap.value).toEqual(tracksOfB)
     expect(mixerB.played).not.toContain('qall_joined')
-    const contextsOfB = fake.FakeAudioContext.instances.slice(-2)
+    const contextsOfB = fake.FakeAudioContext.instances.slice(-3)
     expect(contextsOfB.every(c => !c.closed)).toBe(true)
   })
 
@@ -715,6 +760,26 @@ describe('useLiveKitSDK sessions', () => {
     }
   )
 
+  it('stops the screen share audio even if withdrawing it fails', async () => {
+    await join('a')
+    const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+    const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+    vi.mocked(createLocalScreenTracks).mockResolvedValue([
+      video,
+      audio
+    ] as never)
+    await sdk.addScreenShareTrack()
+
+    // 映像の取り下げの中で、音声を取り下げる
+    fake.faults.target = { op: 'unpublishTrack', index: 1, mode: 'reject' }
+    await room(0).localParticipant.unpublishTrack(video)
+    await settle()
+
+    expect(fake.faults.fired).toBe(true)
+    expect(audio.stopped).toBe(true)
+    expect(sdk.isScreenSharing.value).toBe(false)
+  })
+
   it('switches to another microphone when the used one is unplugged', async () => {
     const first = microphone()
     const second = microphone()
@@ -819,6 +884,43 @@ describe('useLiveKitSDK sessions', () => {
     await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
     expect(toast.addErrorToast).toHaveBeenCalledWith(
       'マイクが使えなくなりました。マイクを確認してください'
+    )
+  })
+
+  it('reports a lost microphone even if muting fails', async () => {
+    const first = microphone()
+    getUserMedia
+      .mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
+    await join('a')
+    const [published] =
+      room(0).localParticipant.publishTrack.mock.calls[0] ?? []
+    published?.mute.mockRejectedValueOnce(new Error('failed to mute'))
+
+    at(first.getAudioTracks(), 0).end()
+    await settle()
+
+    expect(published?.mute).toHaveBeenCalled()
+    expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+      'マイクが使えなくなりました。マイクを確認してください'
+    )
+  })
+
+  it('stops a microphone it could not connect', async () => {
+    const acquired = microphone()
+    getUserMedia.mockResolvedValueOnce(acquired)
+    vi.spyOn(
+      fake.FakeAudioContext.prototype,
+      'createMediaStreamSource'
+    ).mockImplementationOnce(() => {
+      throw new DOMException('', 'InvalidStateError')
+    })
+    await join('a')
+
+    expect(at(acquired.getAudioTracks(), 0).stopped).toBe(true)
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+      'マイクの共有に失敗しました'
     )
   })
 
@@ -1026,6 +1128,31 @@ describe('useLiveKitSDK sessions', () => {
     sdk.qallMitt.off('disconnected', disconnected)
   })
 
+  it('closes everything when the join fails', async () => {
+    fake.faults.target = { op: 'connect', index: 1, mode: 'reject' }
+    await expect(sdk.joinRoom('a')).rejects.toThrow('injected')
+
+    expect(fake.FakeAudioContext.instances.length).toBeGreaterThan(0)
+    expect(fake.FakeAudioContext.instances.every(c => c.closed)).toBe(true)
+    await expect(sdk.addCameraTrack()).resolves.toBe(false)
+    expect(getUserMedia).not.toHaveBeenCalled()
+  })
+
+  it('plays the voices at the master volume', async () => {
+    onTestFinished(() => {
+      rtcSettings.masterVolume.value = 1
+    })
+    rtcSettings.masterVolume.value = 0.25
+    await settle()
+    await join('a')
+    const { gains } = at(fake.FakeAudioContext.instances, 0)
+    expect(gains).toEqual([expect.objectContaining({ value: 0.5 })])
+
+    rtcSettings.masterVolume.value = 0.5
+    await settle()
+    expect(gains).toEqual([expect.objectContaining({ value: 1 })])
+  })
+
   it('fails a join that was disconnected before it finished', async () => {
     const disconnected = vi.fn()
     sdk.qallMitt.on('disconnected', disconnected)
@@ -1065,10 +1192,7 @@ describe('useLiveKitSDK sessions', () => {
   })
 
   it('can mute and leave while the sounds are not ready', async () => {
-    const decided = defer<'applied'>()
-    vi.mocked(setAudioContextSinkId).mockImplementationOnce(
-      () => decided.promise
-    )
+    const decideSinks = holdSinks()
     await expect(join('a')).resolves.toBe(true)
     expect(sdk.isMicOn.value).toBe(true)
     expect(fake.FakeMixer.instances).toHaveLength(0)
@@ -1078,7 +1202,7 @@ describe('useLiveKitSDK sessions', () => {
     await sdk.leaveRoom()
     expect(fake.log).toContain('room1.disconnect')
 
-    decided.resolve('applied')
+    decideSinks()
     await settle()
     expect(fake.FakeMixer.instances).toHaveLength(0)
   })
@@ -1107,10 +1231,12 @@ describe('useLiveKitSDK sessions', () => {
     /** 操作の直後かマイクを使っている間しか、contextを動かせないようにする */
     const holdSounds = () => {
       let isAllowed = false
-      const waiting = new Set<() => void>()
-      fake.FakeAudioContext.onResume = async () => {
-        if (!isAllowed) return new Promise(resolve => waiting.add(resolve))
-        waiting.forEach(resolve => resolve())
+      const waiting: [unknown, () => void][] = []
+      fake.FakeAudioContext.onResume = async context => {
+        if (!isAllowed) {
+          return new Promise(resolve => waiting.push([context, resolve]))
+        }
+        waiting.forEach(([c, resolve]) => c === context && resolve())
       }
       return () => {
         isAllowed = true
@@ -1767,7 +1893,7 @@ describe('useLiveKitSDK sessions', () => {
     await join('a')
     const mixerContextA = at(fake.FakeMixer.instances, 0).context
     const result = defer<'applied' | 'failed'>()
-    vi.mocked(setAudioContextSinkId).mockImplementation(async context =>
+    vi.mocked(applySinkId).mockImplementation(async context =>
       context === mixerContextA ? result.promise : 'applied'
     )
     rtcSettings.audioOutputDeviceId.value = 'missing'
@@ -2109,17 +2235,14 @@ describe('useLiveKitSDK sessions', () => {
   })
 
   it('plays no sound before the output device is decided', async () => {
-    const decided = defer<'applied'>()
-    vi.mocked(setAudioContextSinkId).mockImplementationOnce(
-      () => decided.promise
-    )
+    const decideSinks = holdSinks()
     const joining = sdk.joinRoom('a')
-    await vi.waitFor(() => expect(setAudioContextSinkId).toHaveBeenCalled())
+    await vi.waitFor(() => expect(applySinkId).toHaveBeenCalled())
     room(0).emit(RoomEvent.ParticipantConnected, { identity: 'other_device' })
     await new Promise(r => setTimeout(r, 0))
     expect(fake.FakeMixer.instances.flatMap(m => m.played)).toEqual([])
 
-    decided.resolve('applied')
+    decideSinks()
     await expect(joining).resolves.toBe(true)
     await vi.waitFor(() =>
       expect(fake.FakeMixer.instances.flatMap(m => m.played)).toEqual([
@@ -2131,52 +2254,44 @@ describe('useLiveKitSDK sessions', () => {
   describe('with a speaker that needs the microphone permission', () => {
     const sinks = new Map<unknown, string>()
     let isAllowed = false
-    /** 受信した音声を鳴らし始めて、鳴ったときの出力先を返す */
-    const startVoice = () => {
-      const context = {} as AudioContext
-      const playedOn: (string | undefined)[] = []
-      sdk.audioOutput.value?.start(context, () => {
-        const sink = sinks.get(context)
-        if (playedOn.at(-1) !== sink) playedOn.push(sink)
-      })
-      return playedOn
-    }
+    /** 受信した音声を鳴らした出力先 */
+    const voiceSinks: (string | undefined)[] = []
+    const { onOutput } = fake.FakeAudioContext
     const effectSinks = () =>
       fake.FakeMixer.instances.map(m => sinks.get(m.context))
 
     beforeEach(() => {
       sinks.clear()
+      voiceSinks.length = 0
+      fake.FakeAudioContext.onOutput = context => {
+        const sink = sinks.get(context)
+        if (voiceSinks.at(-1) !== sink) voiceSinks.push(sink)
+      }
       isAllowed = false
       rtcSettings.audioOutputDeviceId.value = 'headset'
-      vi.mocked(setAudioContextSinkId).mockImplementation(
-        async (context, deviceId) => {
-          if (deviceId !== '' && !isAllowed) return 'failed'
-          sinks.set(context, deviceId)
-          return 'applied'
-        }
-      )
+      vi.mocked(applySinkId).mockImplementation(async (context, deviceId) => {
+        if (deviceId !== '' && !isAllowed) return 'failed'
+        sinks.set(context, deviceId)
+        return 'applied'
+      })
     })
     afterEach(() => {
+      fake.FakeAudioContext.onOutput = onOutput
       rtcSettings.audioOutputDeviceId.value = ''
-      vi.mocked(setAudioContextSinkId).mockImplementation(async () => 'applied')
+      vi.mocked(applySinkId).mockImplementation(async () => 'applied')
     })
 
     it('plays the voices and the sounds on it once the microphone is allowed', async () => {
       const prompt = defer<ReturnType<typeof microphone>>()
       getUserMedia.mockImplementationOnce(async () => prompt.promise)
-      const joining = sdk.joinRoom('a')
-      // 先に参加していた人の声は、参加し終える前に届くことがある
-      const early = startVoice()
-      await joining
-      const late = startVoice()
-      await settle()
-      expect([early, late]).toEqual([[], []])
+      await join('a')
+      expect(voiceSinks).toEqual([])
 
       isAllowed = true
       prompt.resolve(microphone())
       await settle()
 
-      expect([early, late]).toEqual([['headset'], ['headset']])
+      expect(voiceSinks).toEqual(['headset'])
       expect(effectSinks()).toEqual(['headset'])
       expect(addInfoToast).not.toHaveBeenCalled()
     })
@@ -2200,11 +2315,10 @@ describe('useLiveKitSDK sessions', () => {
       async (_, prepare) => {
         const joining = sdk.joinRoom('a')
         prepare()
-        const voice = startVoice()
         await joining
         await settle()
 
-        expect(voice).toEqual([''])
+        expect(voiceSinks).toEqual([''])
         expect(effectSinks()).toEqual([''])
         expect(addInfoToast).toHaveBeenCalledOnce()
       }
@@ -2214,16 +2328,15 @@ describe('useLiveKitSDK sessions', () => {
       const prompt = defer<ReturnType<typeof microphone>>()
       getUserMedia.mockImplementationOnce(async () => prompt.promise)
       await joinGranted()
-      const voice = startVoice()
       await settle()
-      expect(voice).toEqual([])
+      expect(voiceSinks).toEqual([])
       expect(effectSinks()).toEqual([])
 
       isAllowed = true
       prompt.resolve(microphone())
       await settle()
 
-      expect(voice).toEqual(['headset'])
+      expect(voiceSinks).toEqual(['headset'])
       expect(effectSinks()).toEqual(['headset'])
     })
 
@@ -2232,10 +2345,9 @@ describe('useLiveKitSDK sessions', () => {
         new DOMException('denied', 'NotAllowedError')
       )
       await joinGranted()
-      const voice = startVoice()
       await settle()
 
-      expect(voice).toEqual([''])
+      expect(voiceSinks).toEqual([''])
       expect(effectSinks()).toEqual([''])
     })
 
@@ -2243,9 +2355,8 @@ describe('useLiveKitSDK sessions', () => {
       const joining = sdk.joinRoom('a')
       room(0).localParticipant.permissions = { canPublish: false }
       await joining
-      const voice = startVoice()
       await settle()
-      expect(voice).toEqual([''])
+      expect(voiceSinks).toEqual([''])
 
       isAllowed = true
       setCanPublish(0, true)
@@ -2256,8 +2367,6 @@ describe('useLiveKitSDK sessions', () => {
     it('moves the voices and the sounds to the speaker chosen during the call', async () => {
       isAllowed = true
       await join('a')
-      startVoice()
-      await settle()
       expect([...sinks.values()]).toEqual(['headset', 'headset'])
 
       rtcSettings.audioOutputDeviceId.value = 'monitor'
@@ -2268,13 +2377,11 @@ describe('useLiveKitSDK sessions', () => {
     it('does not keep the voices waiting for a microphone that was cancelled', async () => {
       getUserMedia.mockImplementationOnce(() => new Promise(() => undefined))
       await join('a')
-      const voice = startVoice()
-      await settle()
-      expect(voice).toEqual([])
+      expect(voiceSinks).toEqual([])
 
       await sdk.toggleMicTrack()
       await settle()
-      expect(voice).toEqual([''])
+      expect(voiceSinks).toEqual([''])
       expect(effectSinks()).toEqual([''])
 
       isAllowed = true
@@ -2345,6 +2452,24 @@ describe('useLiveKitSDK sessions', () => {
         )
       }
     )
+
+    it('does not show the real background for a video that cannot be loaded', async () => {
+      stubBrowserApis()
+      fake.faults.target = { op: 'loadVideo', index: 1, mode: 'reject' }
+      const { started, camera, startProcessing } = await startCamera(
+        'file',
+        file('video/mp4')
+      )
+
+      expect(started).toBe(false)
+      expect(startProcessing).not.toHaveBeenCalled()
+      expect(camera.stopped).toBe(true)
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        'カメラの共有に失敗しました'
+      )
+      await sdk.leaveRoom({ silent: true })
+      expect([...fake.borrowed.values()]).toEqual([])
+    })
 
     it('gives the video itself, as large as its picture', async () => {
       const { videoSize } = stubBrowserApis()
@@ -2915,37 +3040,49 @@ describe('useLiveKitSDK sessions', () => {
     expect(audio.stopped).toBe(true)
   })
 
-  it('withdraws a stopped track that LiveKit republishes', async () => {
-    await join('a')
-    const cameraTrack = new fake.FakeTrack('video', 'camera')
-    getUserMedia.mockImplementation(
-      async (constraints: MediaStreamConstraints) =>
-        constraints.video
-          ? { getVideoTracks: () => [cameraTrack] }
-          : microphone()
-    )
-    await sdk.addCameraTrack(undefined, 'original')
-    const { localParticipant } = room(0)
-    const published = Array.from(
-      localParticipant.trackPublications.values(),
-      p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
-    ).find(t => t.kind === 'video')
-    if (!published) throw new Error('camera is not published')
+  it.each([
+    ['', undefined],
+    [' even if the withdrawal fails', 'reject' as const]
+  ])(
+    'withdraws a stopped track that LiveKit republishes%s',
+    async (_, mode) => {
+      await join('a')
+      const cameraTrack = new fake.FakeTrack('video', 'camera')
+      getUserMedia.mockImplementation(
+        async (constraints: MediaStreamConstraints) =>
+          constraints.video
+            ? { getVideoTracks: () => [cameraTrack] }
+            : microphone()
+      )
+      await sdk.addCameraTrack(undefined, 'original')
+      const { localParticipant } = room(0)
+      const published = Array.from(
+        localParticipant.trackPublications.values(),
+        p => (p as { track: InstanceType<typeof fake.FakeTrack> }).track
+      ).find(t => t.kind === 'video')
+      if (!published) throw new Error('camera is not published')
 
-    // 公開し直しの途中で止めると、止まったトラックが公開される
-    await localParticipant.unpublishTrack(published, false)
-    await sdk.stopCamera()
-    await localParticipant.publishTrack(published)
+      // 公開し直しの途中で止めると、止まったトラックが公開される
+      await localParticipant.unpublishTrack(published, false)
+      await sdk.stopCamera()
+      fake.faults.counts.clear()
+      if (mode) fake.faults.target = { op: 'unpublishTrack', index: 1, mode }
+      const warn = vi.spyOn(console, 'warn').mockReturnValue()
+      onTestFinished(() => warn.mockRestore())
+      await localParticipant.publishTrack(published)
 
-    await vi.waitFor(() =>
-      expect(
-        Array.from(localParticipant.trackPublications.values()).some(
-          p => (p as { kind: string }).kind === 'video'
-        )
-      ).toBe(false)
-    )
-    expect(sdk.isCameraOn.value).toBe(false)
-  })
+      await vi.waitFor(() =>
+        expect(
+          Array.from(localParticipant.trackPublications.values()).some(
+            p => (p as { kind: string }).kind === 'video'
+          )
+        ).toBe(false)
+      )
+      await settle()
+      expect(sdk.isCameraOn.value).toBe(false)
+      expect(warn).toHaveBeenCalledTimes(mode ? 1 : 0)
+    }
+  )
 
   it('does not report a fallback microphone that is not used', async () => {
     rtcSettings.audioInputDeviceId.value = 'missing'
@@ -3024,6 +3161,48 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).toHaveBeenCalled()
   })
 
+  it.each(['OverconstrainedError', 'NotFoundError'])(
+    'does not use another camera when the chosen one is gone (%s)',
+    async name => {
+      await join('a')
+      const screen = new fake.FakeTrack('video')
+      // 背景の画面を選んでいる間に、選んだカメラが外れた
+      getDisplayMedia.mockResolvedValue(screenOf(screen))
+      getUserMedia.mockImplementation(
+        async ({ video }: MediaStreamConstraints) => {
+          const { deviceId } = Object(video)
+          if (deviceId?.exact === 'desk') throw new DOMException('', name)
+          return {
+            getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+          }
+        }
+      )
+
+      await expect(sdk.addCameraTrack('desk', 'screen')).resolves.toBe(false)
+
+      expect(getUserMedia).toHaveBeenLastCalledWith({
+        video: { deviceId: { exact: 'desk' } }
+      })
+      expect(screen.stopped).toBe(true)
+      expect(sdk.isCameraOn.value).toBe(false)
+      expect(fake.log).not.toContain('room1.publish video')
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('カメラが見つからない')
+      )
+    }
+  )
+
+  it('lets the browser choose the camera while its ID is not known', async () => {
+    await join('a')
+    getUserMedia.mockResolvedValueOnce({
+      getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+    })
+
+    await expect(sdk.addCameraTrack('', 'original')).resolves.toBe(true)
+
+    expect(getUserMedia).toHaveBeenLastCalledWith({ video: true })
+  })
+
   it('stays silent when the screen picker for the background is closed', async () => {
     await join('a')
     getDisplayMedia.mockRejectedValue(
@@ -3060,7 +3239,7 @@ describe('useLiveKitSDK with injected failures', () => {
       })
     )
   const emptyView = readView()
-  /** 返ってこない操作は待たずに次へ進む */
+  /** 返ってこない操作は待たずに次へ進む。返ってきたか */
   const step = async (run: () => Promise<unknown>) => {
     const running = run().catch(() => undefined)
     let waited = 0
@@ -3069,6 +3248,7 @@ describe('useLiveKitSDK with injected failures', () => {
       settled = true
     })
     while (!settled && waited++ < 20) await tick()
+    return settled
   }
 
   const reset = () => {
@@ -3120,7 +3300,16 @@ describe('useLiveKitSDK with injected failures', () => {
           [c, { label: 'audio context', isReleased: () => c.closed }] as const
       ),
       ...fake.FakeRoom.instances.map(
-        r => [r, { label: r.name, isReleased: () => !r.isConnected }] as const
+        r =>
+          [
+            r,
+            {
+              label: r.name,
+              // 切断できなければ、サーバーが気づくまでつながったままになる
+              isReleased: () =>
+                !r.isConnected || fake.faults.target?.op === 'disconnect'
+            }
+          ] as const
       ),
       ...Array.from(
         fake.borrowed,
@@ -3144,8 +3333,18 @@ describe('useLiveKitSDK with injected failures', () => {
       await step(() => sdk.joinRoom('a'))
       // マイクと効果音は、参加した後に用意する
       await ticks(20)
-      await step(() => sdk.addCameraTrack(undefined, 'file', image))
-      await step(() => sdk.addScreenShareTrack())
+      const cameraSettled = await step(() =>
+        sdk.addCameraTrack(undefined, 'file', image)
+      )
+      expectThat(
+        'the camera start ends once it settles',
+        sdk.isCameraStarting.value === !cameraSettled
+      )
+      const shareSettled = await step(() => sdk.addScreenShareTrack())
+      expectThat(
+        'the screen share start ends once it settles',
+        sdk.isScreenShareStarting.value === !shareSettled
+      )
       const current = fake.FakeRoom.instances[0]
       if (current) await step(() => current.republishAllTracks())
 
@@ -3306,10 +3505,9 @@ describe('useLiveKitSDK with injected failures', () => {
         .forEach(t =>
           violations.push(`${when} stops every track (${t.kind} ${t.source})`)
         )
-      // 残ってよいのは効果音のcontextだけ
       expectThat(
         `${when} closes the microphone contexts`,
-        fake.FakeAudioContext.instances.filter(c => !c.closed).length <= 1
+        microphoneContexts().every(c => c.closed)
       )
       expectThat(
         `${when} turns everything off`,
