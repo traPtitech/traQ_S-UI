@@ -4219,7 +4219,7 @@ describe('useLiveKitSDK with injected failures', () => {
     }
     const setCanPublish = async (canPublish: boolean) => {
       const target = fake.FakeRoom.instances[0]
-      // LiveKitは接続してからしか権限の変更を知らせない
+      // つながらなかった通話には届かない
       if (!target?.isConnected) return false
       const previous = target.localParticipant.permissions
       target.localParticipant.permissions = { canPublish }
