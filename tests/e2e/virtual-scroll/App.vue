@@ -232,6 +232,8 @@ window.virtualScrollHarness = {
 </script>
 
 <style lang="scss" module>
+@use '/@/components/Main/NavigationBar/channel-list-layout' as *;
+
 :global(html),
 :global(body),
 :global(#app) {
@@ -247,6 +249,7 @@ window.virtualScrollHarness = {
 }
 
 .panel {
+  container-type: inline-size;
   height: min(600px, calc(100dvh - 24px));
   background: var(--theme-background-primary-default);
 }
@@ -260,9 +263,11 @@ window.virtualScrollHarness = {
 }
 
 .scroller {
+  @include channel-list-layout;
+
   height: 100%;
   overflow-y: auto;
-  padding: 0 0 24px 8px;
+  padding-bottom: 24px;
   scrollbar-gutter: stable;
 }
 </style>
