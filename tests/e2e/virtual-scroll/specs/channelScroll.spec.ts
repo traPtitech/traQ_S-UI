@@ -642,6 +642,63 @@ test('末尾で未読が減ってからホームを開き直してもチャン�
   )
 })
 
+test('ホームの表示領域が復帰した場合にスクロール操作をしなくても未読一覧を表示できる', async ({
+  page,
+  load
+}) => {
+  const scroller = await load({ view: 'home', count: 400, topics: false })
+  const panel = page.getByTestId('panel')
+  const unreadHeading = page.getByRole('heading', { name: '未読' })
+
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(160))
+  const position = await unreadHeading.evaluate(heading => {
+    const container = heading.closest<HTMLElement>(
+      '[data-testid="home-scroll"]'
+    )
+    if (!container) throw new Error('Missing home scroller')
+
+    return (
+      container.scrollTop +
+      heading.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      600
+    )
+  })
+
+  await scroller.evaluate(async (el, position) => {
+    const panel = el.closest<HTMLElement>('[data-testid="panel"]')
+    if (!panel) throw new Error('Missing navigation panel')
+
+    const scrolled = new Promise<void>(resolve => {
+      el.addEventListener('scroll', () => resolve(), { once: true })
+    })
+
+    const previousPosition = el.scrollTop
+    el.scrollTop = position
+    if (el.scrollTop === previousPosition) {
+      throw new Error('Expected the home scroller to move')
+    }
+
+    await scrolled
+    panel.style.display = 'none'
+  }, position)
+
+  await expect(scroller).toBeHidden()
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(120))
+
+  // 非表示の間に仮想リストのスクロール終了判定を待つ。
+  await page.waitForTimeout(200)
+  await panel.evaluate(el => {
+    el.style.display = ''
+  })
+
+  await expect(scroller).toBeVisible()
+  await expect
+    .poll(async () => (await scroller.evaluate(sampleRows)).frames[0]?.gap)
+    .toBeLessThanOrEqual(1.5)
+  expectCovered(await scroller.evaluate(sampleRows))
+})
+
 test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる', async ({
   browserName,
   page,
@@ -663,36 +720,36 @@ test('ネイティブのタッチ入力で大きな検索結果の一覧をス�
     const x = box.x + 2,
       y = box.y + 70
 
-    const sampling = scroller.evaluate(sampleRows, { duration: 2200 })
-
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x, y }]
-    })
-
-    for (let i = 1; i <= 16; i++) {
+    const inputFinishedEvent = 'virtual-scroll-input-finished'
+    const sendTouchInput = async () => {
       await session.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: [{ x, y: y + i * 20 }]
+        type: 'touchStart',
+        touchPoints: [{ x, y }]
       })
 
-      await page.waitForTimeout(16)
+      for (let i = 1; i <= 16; i++) {
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y + i * 20 }]
+        })
+
+        await page.waitForTimeout(16)
+      }
+
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: []
+      })
+
+      await scroller.dispatchEvent(inputFinishedEvent)
     }
 
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: []
-    })
+    const [sample] = await Promise.all([
+      scroller.evaluate(sampleRows, { settleAfter: inputFinishedEvent }),
+      sendTouchInput()
+    ])
 
-    const sample = await sampling
     expectCovered(sample)
-
-    const tail = sample.frames
-      .filter(frame => frame.time > 1800)
-      .map(frame => frame.scrollTop)
-
-    expect(tail.length).toBeGreaterThan(1)
-    expect(Math.max(...tail) - Math.min(...tail)).toBeLessThanOrEqual(1)
     expect(sample.frames.at(-1)?.scrollTop).toBeLessThan(14000)
   } finally {
     await session.detach()

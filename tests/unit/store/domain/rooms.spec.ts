@@ -1,9 +1,10 @@
-import type { Channel, User } from '@traptitech/traq'
+import type { User } from '@traptitech/traq'
 
 import { ref } from 'vue'
 
 import { type Pinia, createPinia } from 'pinia'
 
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import { useRoomsStore } from '/@/store/domain/rooms'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useUsersStore } from '/@/store/entities/users'
@@ -53,7 +54,9 @@ describe('useRoomsStore', () => {
     usersMap.value = new Map()
     vi.mocked(useChannelsStore, { partial: true }).mockReturnValue({
       channelsMap: ref(
-        new Map([[channelId, { id: channelId, archived: false } as Channel]])
+        new Map([
+          [channelId, { id: channelId, archived: false } as NormalizedChannel]
+        ])
       )
     })
     vi.mocked(useUsersStore, { partial: true }).mockReturnValue({ usersMap })

@@ -1,36 +1,68 @@
 import { watch } from 'vue'
 import type { Ref } from 'vue'
 
-import { elementScroll, observeElementOffset } from '@tanstack/vue-virtual'
+import {
+  elementScroll,
+  observeElementOffset,
+  observeElementRect
+} from '@tanstack/vue-virtual'
+
+import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 
 export const createScrollCorrectionHandlers = (
   isVisible: Readonly<Ref<boolean>>
 ) => {
   let correctionOffset: number | undefined
+  let syncOffset: (() => void) | undefined
+
+  const observeRect: typeof observeElementRect<HTMLElement> = (
+    instance,
+    callback
+  ) => {
+    const element = instance.scrollElement
+    let wasCollapsed = false
+
+    return observeElementRect(instance, rect => {
+      if (instance.scrollElement !== element) return
+
+      const restored = wasCollapsed && rect.height > 0
+      wasCollapsed = rect.height === 0
+      callback(rect)
+
+      // 高さが戻ってもブラウザーが復元した位置の scroll イベントが来るとは限らない。
+      if (restored) syncOffset?.()
+    })
+  }
 
   const observeOffset: typeof observeElementOffset<HTMLElement> = (
     instance,
     callback
   ) => {
+    const element = instance.scrollElement
+    if (!element) return
+
+    const offsetSyncFrame = createAnimationFrameController()
     correctionOffset = undefined
-    let pendingOffsetSyncFrame: number | undefined
 
-    const cancelPendingOffsetSync = () => {
-      if (pendingOffsetSyncFrame === undefined) return
+    const syncCurrentOffset = () => {
+      offsetSyncFrame.cancel()
+      if (!isVisible.value) return
 
-      cancelAnimationFrame(pendingOffsetSyncFrame)
-      pendingOffsetSyncFrame = undefined
+      correctionOffset = undefined
+      callback(element.scrollTop, false)
     }
+
+    syncOffset = syncCurrentOffset
 
     const stopObserving = observeElementOffset(
       instance,
       (offset, isScrolling) => {
-        if (!isVisible.value) return
+        if (!isVisible.value || instance.scrollRect?.height === 0) return
 
         const isCorrection = offset === correctionOffset
         correctionOffset = undefined
 
-        if (isScrolling && !isCorrection) cancelPendingOffsetSync()
+        if (isScrolling && !isCorrection) offsetSyncFrame.cancel()
 
         // 補正による scroll をユーザーの操作として扱うと後続の高さ変更の補正が抜け落ちることがある。
         callback(offset, isScrolling && (!isCorrection || instance.isScrolling))
@@ -40,21 +72,17 @@ export const createScrollCorrectionHandlers = (
     const stopWatchingVisibility = watch(
       isVisible,
       (visible, _previous, onCleanup) => {
-        const element = instance.scrollElement
-        if (!visible || !element) return
+        if (!visible) return
 
         // v-show が反映されてからブラウザーが復元したスクロール位置を読み取る。
-        pendingOffsetSyncFrame = requestAnimationFrame(() => {
-          pendingOffsetSyncFrame = undefined
-          correctionOffset = undefined
-          callback(element.scrollTop, false)
-        })
+        offsetSyncFrame.request(syncCurrentOffset)
 
-        onCleanup(cancelPendingOffsetSync)
+        onCleanup(offsetSyncFrame.cancel)
       }
     )
 
     return () => {
+      syncOffset = undefined
       stopWatchingVisibility()
       stopObserving?.()
     }
@@ -74,5 +102,9 @@ export const createScrollCorrectionHandlers = (
         : undefined
   }
 
-  return { observeElementOffset: observeOffset, scrollToFn: scrollTo }
+  return {
+    observeElementRect: observeRect,
+    observeElementOffset: observeOffset,
+    scrollToFn: scrollTo
+  }
 }
