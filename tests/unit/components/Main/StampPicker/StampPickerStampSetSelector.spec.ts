@@ -50,7 +50,17 @@ const setup = () => {
     tab.element.dispatchEvent(event)
   }
 
-  return { wrapper, tab, pointer, capture }
+  const touchMove = () => {
+    const event = new TouchEvent('touchmove', {
+      bubbles: true,
+      cancelable: true
+    })
+
+    tab.element.dispatchEvent(event)
+    return event
+  }
+
+  return { wrapper, tab, pointer, capture, touchMove }
 }
 
 describe('StampPickerStampSetSelector', () => {
@@ -162,10 +172,11 @@ describe('StampPickerStampSetSelector', () => {
   })
 
   it('reorders tabs after a touch long press', () => {
-    const { wrapper, pointer } = setup()
+    const { wrapper, pointer, touchMove } = setup()
 
     pointer('pointerdown', 116, 'touch')
     pointer('pointermove', 180, 'touch', 350)
+    expect(touchMove().defaultPrevented).toBe(true)
     pointer('pointerup', 180, 'touch', 400)
 
     expect(wrapper.emitted('update:tabOrder')).toEqual([
@@ -176,10 +187,11 @@ describe('StampPickerStampSetSelector', () => {
   })
 
   it('leaves an immediate touch swipe to native scrolling', () => {
-    const { wrapper, pointer } = setup()
+    const { wrapper, pointer, touchMove } = setup()
 
     pointer('pointerdown', 116, 'touch')
     pointer('pointermove', 180, 'touch')
+    expect(touchMove().defaultPrevented).toBe(false)
     pointer('pointerup', 180, 'touch')
     expect(wrapper.emitted('update:tabOrder')).toBeUndefined()
     wrapper.unmount()
