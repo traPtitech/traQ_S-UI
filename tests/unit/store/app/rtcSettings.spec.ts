@@ -183,11 +183,61 @@ describe('rtcSettings migrations', () => {
     const { useRtcSettings } = await import('/@/store/app/rtcSettings')
     const { ensureDeviceIds, audioInputDeviceId } = useRtcSettings()
 
-    await expect(ensureDeviceIds()).resolves.toEqual([
+    const { signal } = new AbortController()
+    await expect(ensureDeviceIds(signal)).resolves.toEqual([
       { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }
     ])
     expect(audioInputDeviceId.value).toBe('mic')
     expect(capturing).toBe(false)
+  })
+
+  describe('when the permission probe is aborted', () => {
+    const stop = vi.fn()
+    const getUserMedia = vi.fn()
+    const enumerateDevices = vi.fn()
+    const stream = { getTracks: () => [{ stop }] }
+
+    beforeEach(() => {
+      vi.resetAllMocks()
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia, enumerateDevices }
+      })
+    })
+
+    it('stops the microphone without waiting for the list', async () => {
+      let list: (devices: unknown[]) => void = () => undefined
+      getUserMedia.mockResolvedValue(stream)
+      enumerateDevices.mockReturnValue(new Promise(resolve => (list = resolve)))
+      const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+      const { ensureDeviceIds, audioInputDeviceId } = useRtcSettings()
+      const controller = new AbortController()
+      const listing = ensureDeviceIds(controller.signal)
+      await vi.waitFor(() => expect(enumerateDevices).toHaveBeenCalled())
+      expect(stop).not.toHaveBeenCalled()
+
+      controller.abort()
+      expect(stop).toHaveBeenCalled()
+
+      list([{ kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }])
+      await expect(listing).resolves.toBeUndefined()
+      expect(audioInputDeviceId.value).toBe('')
+    })
+
+    it('stops a microphone that is allowed later', async () => {
+      let allow: (value: unknown) => void = () => undefined
+      getUserMedia.mockReturnValue(new Promise(resolve => (allow = resolve)))
+      const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+      const controller = new AbortController()
+      const listing = useRtcSettings().ensureDeviceIds(controller.signal)
+
+      controller.abort()
+      allow(stream)
+
+      await expect(listing).resolves.toBeUndefined()
+      expect(stop).toHaveBeenCalled()
+      expect(enumerateDevices).not.toHaveBeenCalled()
+    })
   })
 
   it('keeps the chosen microphone while it is unplugged', async () => {

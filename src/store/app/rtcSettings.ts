@@ -124,24 +124,30 @@ const useRtcSettingsPinia = defineStore('app/rtcSettings', () => {
   /**
    * マイクを開いて機器の一覧を取り、まだ選んでいなければ使えるマイクを選ぶ
    *
-   * @returns マイクを開いている間に取った一覧。取れなければundefined
+   * @param signal 中断すると、一覧を待たずにマイクを止める。後から取れたマイクも、その場で止める
+   * @returns マイクを開いている間に取った一覧。取れないか、中断したらundefined
    */
-  const ensureDeviceIds = async () => {
+  const ensureDeviceIds = async (signal: AbortSignal) => {
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
       return undefined
     }
+    const stop = () => stream.getTracks().forEach(track => track.stop())
+    signal.addEventListener('abort', stop)
     // 使っている間しか名前を返さないブラウザがあるので、止める前に一覧を取る
     try {
+      if (signal.aborted) return undefined
       const devices = await navigator.mediaDevices.enumerateDevices()
+      if (signal.aborted) return undefined
       selectAvailableAudioInput(devices)
       return devices
     } catch {
       return undefined
     } finally {
-      stream.getTracks().forEach(track => track.stop())
+      signal.removeEventListener('abort', stop)
+      stop()
     }
   }
 
