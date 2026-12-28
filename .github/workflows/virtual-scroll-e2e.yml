@@ -55,7 +55,7 @@ jobs:
           - os: windows-latest
             browsers: firefox
             projects: firefox
-          - os: macos-latest
+          - os: macos-26-intel
             name: desktop-and-mobile
             browsers: chromium firefox webkit
             projects: chromium firefox webkit mobile-webkit tablet-webkit
