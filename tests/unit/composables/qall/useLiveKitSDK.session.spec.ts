@@ -414,13 +414,16 @@ vi.mock('livekit-client', async importOriginal => {
 vi.mock('@shiguredo/virtual-background', () => ({
   VirtualBackgroundProcessor: fake.FakeProcessor
 }))
+const requestOptions = vi.hoisted((): unknown[] => [])
 vi.mock('/@/lib/apis', () => ({
   default: {
-    getQallEndpoints: async () => {
+    getQallEndpoints: async (options: unknown) => {
+      requestOptions.push(options)
       await fake.checkpoint('getQallEndpoints')
       return { data: { endpoint: 'wss://example' } }
     },
-    getLiveKitToken: async () => {
+    getLiveKitToken: async (_: string, __: boolean, options: unknown) => {
+      requestOptions.push(options)
       await fake.checkpoint('getLiveKitToken')
       return { data: { token: 'token' } }
     }
@@ -612,6 +615,14 @@ describe('useLiveKitSDK sessions', () => {
 
   afterEach(async () => {
     await sdk.leaveRoom({ silent: true })
+  })
+
+  it('gives up joining when the server does not answer', async () => {
+    requestOptions.length = 0
+
+    await join('a')
+
+    expect(requestOptions).toEqual([{ timeout: 10000 }, { timeout: 10000 }])
   })
 
   it('disconnects a room that finished connecting after the leave', async () => {
@@ -2106,6 +2117,59 @@ describe('useLiveKitSDK sessions', () => {
     expect(fake.log.filter(l => l.endsWith('publish audio'))).toHaveLength(1)
   })
 
+  it('keeps showing the microphone as being prepared when a cancelled one arrives', async () => {
+    const answers: ((stream: ReturnType<typeof microphone>) => void)[] = []
+    getUserMedia.mockImplementation(
+      () => new Promise(resolve => answers.push(resolve))
+    )
+    await join('a')
+    await sdk.toggleMicTrack()
+    void sdk.toggleMicTrack()
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+
+    answers[0]?.(microphone())
+    await settle()
+
+    expect(sdk.isMicStarting.value).toBe(true)
+    answers[1]?.(microphone())
+    await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(true))
+    expect(sdk.isMicStarting.value).toBe(false)
+  })
+
+  it('withdraws a camera stopped while it was being published again', async () => {
+    await join('a')
+    getUserMedia.mockResolvedValueOnce({
+      getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+    })
+    await sdk.addCameraTrack()
+    const { localParticipant } = room(0)
+    const camera = publishedTracks().find(t => t.kind === 'video')
+    if (!camera) throw new Error('the camera is not published')
+    await localParticipant.unpublishTrack(camera, false)
+    const publish = localParticipant.publishTrack.getMockImplementation()
+    const publishing = defer()
+    localParticipant.publishTrack.mockImplementationOnce(async track => {
+      await publishing.promise
+      if (!publish) throw new Error('publishTrack is not implemented')
+      return publish(track)
+    })
+
+    room(0).emit(RoomEvent.Reconnected)
+    await vi.waitFor(() =>
+      expect(localParticipant.publishTrack).toHaveBeenLastCalledWith(
+        camera,
+        expect.anything()
+      )
+    )
+    await sdk.stopCamera()
+    publishing.resolve()
+    await settle()
+
+    expect(publishedTracks()).not.toContain(camera)
+    expect(sdk.isCameraOn.value).toBe(false)
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
   it('publishes the microphone again when LiveKit could not republish it', async () => {
     await join('a')
     const { localParticipant } = room(0)
@@ -3106,6 +3170,22 @@ describe('useLiveKitSDK sessions', () => {
     disconnect()
     await settle()
     expect(played).toEqual(['qall_joined', 'qall_left'])
+  })
+
+  it('does not treat a sound effect as someone who joins and leaves', async () => {
+    const effect = { identity: 'soundboard-1', attributes: {} }
+    await join('a')
+    const { played } = at(fake.FakeMixer.instances, 0)
+    played.length = 0
+
+    room(0).remoteParticipants.set(effect.identity, effect)
+    room(0).emit(RoomEvent.ParticipantConnected, effect)
+    expect(sdk.participantIdentities.value).toEqual(['me_device'])
+    room(0).remoteParticipants.delete(effect.identity)
+    room(0).emit(RoomEvent.ParticipantDisconnected, effect)
+    await settle()
+
+    expect(played).toEqual([])
   })
 
   describe('when only the audio of a screen share ends', () => {

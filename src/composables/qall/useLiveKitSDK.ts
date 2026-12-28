@@ -1,4 +1,4 @@
-import { type Ref, computed, ref, shallowRef, toRaw, watch } from 'vue'
+import { type Ref, computed, ref, shallowRef, watch } from 'vue'
 
 import type {
   LocalParticipant,
@@ -137,7 +137,7 @@ function handleLocalTrackUnpublished(
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
   // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
-  const track = publication.track && toRaw(publication.track)
+  const track = publication.track
   const current = session.value
   if (!current || !track || !isEnded(track)) return
   // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
@@ -157,10 +157,9 @@ function handleLocalTrackPublished(
   publication: LocalTrackPublication,
   participant: LocalParticipant
 ) {
-  // when local tracks are ended, update UI to remove them from rendering
-  if (!publication.track) return
+  const { track } = publication
+  if (!track) return
   // 止めた後にLiveKitが公開し直してきたトラックは、映らないので取り下げる
-  const track = toRaw(publication.track)
   if (isEnded(track)) {
     void withdrawTrack(participant, track)
     return
@@ -294,6 +293,9 @@ const startSoundEffects = async (
   }
 }
 
+/** 返ってこないと、ほかの通話にも参加できないままになる */
+const JOIN_REQUEST_TIMEOUT_MS = 10000
+
 /**
  * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない
  *
@@ -322,8 +324,10 @@ const joinRoom = async (
   void replaceSession(newSession, { silent: true })
   const isCurrent = () => session.value === newSession
   try {
-    const endpoint = (await apis.getQallEndpoints()).data.endpoint
-    const token = (await apis.getLiveKitToken(roomName, isWebinar)).data.token
+    const options = { timeout: JOIN_REQUEST_TIMEOUT_MS }
+    const endpoint = (await apis.getQallEndpoints(options)).data.endpoint
+    const token = (await apis.getLiveKitToken(roomName, isWebinar, options))
+      .data.token
     if (!isCurrent()) return false
 
     // set up event listeners

@@ -1,9 +1,4 @@
-export const noiseSuppressionTypes = [
-  'browser',
-  'rnnoise',
-  'speex',
-  'none'
-] as const
+const noiseSuppressionTypes = ['browser', 'rnnoise', 'speex', 'none'] as const
 export type NoiseSuppressionType = (typeof noiseSuppressionTypes)[number]
 
 export const isNoiseSuppressionType = (

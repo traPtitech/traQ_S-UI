@@ -1,5 +1,3 @@
-import { toRaw } from 'vue'
-
 import type {
   LocalParticipant,
   LocalTrack,
@@ -134,7 +132,7 @@ const unpublishVideo = async (
   target: CallSession,
   publication: LocalTrackPublication
 ) => {
-  const track = publication.track && toRaw(publication.track)
+  const track = publication.track
   if (!track) return
   const { localParticipant } = target.room
   const videoSid = publication.trackSid

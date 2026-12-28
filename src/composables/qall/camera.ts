@@ -28,7 +28,7 @@ const virtualBackgroundAssetsPath =
 
 const { addErrorToast } = useToastStore()
 
-export type CameraOptions = {
+type CameraOptions = {
   /** 使うカメラ。空なら、許可する前などでIDが分からないので、ブラウザに任せる */
   deviceId?: string
   backgroundType: BackgroundType

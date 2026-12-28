@@ -45,13 +45,12 @@ const { addErrorToast, addInfoToast, addToast } = useToastStore()
 const { usersMap } = useUsersStore()
 const { addQueue, stop: stopReading } = useTts()
 
-const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
 
 messageMitt.on('addMessage', ({ message }) => {
   if (!rtcSettings.isTtsEnabled.value) return
   if (callingChannel.value !== message.channelId) return
-  if (meStore.myId.value === message.userId) return
+  if (myId.value === message.userId) return
 
   const userDisplayName =
     usersMap.value.get(message.userId)?.displayName ?? 'はてな'
