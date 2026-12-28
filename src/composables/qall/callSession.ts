@@ -205,6 +205,14 @@ export class CallSession {
     microphone?.stop()
   }
 
+  /** 効果音を鳴らす。スピーカーを決め直している間は、前のスピーカーから鳴らさない */
+  async playSound(key: string) {
+    const { mixer, mixerContext } = this
+    if (!mixer || !mixerContext) return
+    if (!this.audioOutput.isDecided(mixerContext)) return
+    await mixer.playFileSource(key)
+  }
+
   releaseLocalMedia() {
     this.stopMicrophone()
     this.stopUnpublishedVideo('camera')
@@ -214,6 +222,7 @@ export class CallSession {
   async close({ silent = false }: { silent?: boolean } = {}) {
     if (this.closed) return
     this.closed = true
+    const endSound = silent ? undefined : this.playSound('qall_end').catch(noop)
     this.receivedAudio.close()
     this.audioOutput.close()
     const cleanups = Array.from(this.pendingCleanups)
@@ -226,10 +235,10 @@ export class CallSession {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to disconnect', e)
     })
-    if (!silent && this.mixer) {
+    if (endSound) {
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([
-        this.mixer.playFileSource('qall_end').catch(noop),
+        endSound,
         new Promise<void>(resolve => {
           timer = setTimeout(resolve, END_SOUND_TIMEOUT_MS)
         })

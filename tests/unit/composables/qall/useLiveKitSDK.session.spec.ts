@@ -287,7 +287,7 @@ const fake = vi.hoisted(() => {
     static instances: FakeAudioContext[] = []
     static initialState = 'running'
     static onResume = async (_context: unknown): Promise<void> => undefined
-    /** 受信した音声を出力先につないだら呼ばれる */
+    /** 受信した音声を鳴らし始めたら呼ばれる */
     static onOutput = (_context: unknown): void => undefined
     closed = false
     /** 受信した音声を鳴らすためのものなら、その音量 */
@@ -318,7 +318,9 @@ const fake = vi.hoisted(() => {
       return {
         context: this,
         gain,
-        connect: () => FakeAudioContext.onOutput(this),
+        connect: (node: unknown) => {
+          if (node !== this.destination) FakeAudioContext.onOutput(this)
+        },
         disconnect: () => undefined
       }
     }
@@ -1949,19 +1951,26 @@ describe('useLiveKitSDK sessions', () => {
     const { onOutput } = fake.FakeAudioContext
     const effectSinks = () =>
       fake.FakeMixer.instances.map(m => sinks.get(m.context))
+    const playVoice = () =>
+      sdk.receivedAudio.value?.play(
+        { attach: vi.fn(), detach: vi.fn() } as never,
+        document.createElement('audio'),
+        1
+      )
 
     beforeEach(() => {
+      vi.stubGlobal('MediaStream', class {})
       sinks.clear()
       voiceSinks.length = 0
       fake.FakeAudioContext.onOutput = context => {
-        const sink = sinks.get(context)
-        if (voiceSinks.at(-1) !== sink) voiceSinks.push(sink)
+        voiceSinks.push(sinks.get(context))
       }
       isAllowed = false
       rtcSettings.audioOutputDeviceId.value = 'headset'
       vi.mocked(applySinkId).mockImplementation(async (context, deviceId) => {
         if (deviceId !== '' && !isAllowed) return 'failed'
         sinks.set(context, deviceId)
+        Object.assign(context, { sinkId: deviceId })
         return 'applied'
       })
     })
@@ -1975,6 +1984,7 @@ describe('useLiveKitSDK sessions', () => {
       const prompt = defer<ReturnType<typeof microphone>>()
       getUserMedia.mockImplementationOnce(async () => prompt.promise)
       await join('a')
+      playVoice()
       expect(voiceSinks).toEqual([])
 
       isAllowed = true
@@ -2006,6 +2016,7 @@ describe('useLiveKitSDK sessions', () => {
         const joining = sdk.joinRoom('a')
         prepare()
         await joining
+        playVoice()
         await settle()
 
         expect(voiceSinks).toEqual([''])
@@ -2024,9 +2035,43 @@ describe('useLiveKitSDK sessions', () => {
       expect([...sinks.values()]).toEqual(['monitor', 'monitor'])
     })
 
+    it('starts nothing on the previous speaker while another one is being applied', async () => {
+      isAllowed = true
+      await join('a')
+      await settle()
+      playVoice()
+      const { played } = at(fake.FakeMixer.instances, 0)
+      const enter = (identity: string) =>
+        room(0).emit(RoomEvent.ParticipantConnected, { identity })
+      expect([voiceSinks, played]).toEqual([['headset'], ['qall_start']])
+
+      const applySink = vi.mocked(applySinkId).getMockImplementation()
+      if (!applySink) throw new Error('applySinkId is not implemented')
+      const applying = defer()
+      vi.mocked(applySinkId).mockImplementation(async (...args) => {
+        await applying.promise
+        return applySink(...args)
+      })
+      rtcSettings.audioOutputDeviceId.value = 'monitor'
+      playVoice()
+      enter('b_device')
+      await settle()
+      playVoice()
+      enter('c_device')
+      await settle()
+      expect([voiceSinks, played]).toEqual([['headset'], ['qall_start']])
+
+      applying.resolve()
+      await settle()
+      enter('d_device')
+      expect(voiceSinks).toEqual(['headset', 'monitor', 'monitor'])
+      expect(played).toEqual(['qall_start', 'qall_joined'])
+    })
+
     it('does not keep the voices waiting for a microphone that was cancelled', async () => {
       getUserMedia.mockImplementationOnce(() => new Promise(() => undefined))
       await join('a')
+      playVoice()
       expect(voiceSinks).toEqual([])
 
       await sdk.toggleMicTrack()

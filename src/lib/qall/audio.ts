@@ -13,7 +13,9 @@ const isElement = (player: AudioPlayer) => player instanceof HTMLMediaElement
 
 export type SinkIdResult = 'applied' | 'unsupported' | 'failed'
 
-const getSinkId = (player: AudioPlayer) => (player as WithSinkId).sinkId ?? ''
+/** 出力先がこのスピーカーになっているか */
+export const isUsing = (player: AudioPlayer, deviceId: string) =>
+  ((player as WithSinkId).sinkId ?? '') === deviceId
 
 export const applySinkId = async (
   player: AudioPlayer,
@@ -22,7 +24,7 @@ export const applySinkId = async (
   const target = player as WithSinkId
   if (typeof target.setSinkId !== 'function') return 'unsupported'
   if (!isElement(player) && player.state === 'closed') return 'unsupported'
-  if (deviceId === getSinkId(player)) return 'applied'
+  if (isUsing(player, deviceId)) return 'applied'
   try {
     await target.setSinkId(deviceId)
     return 'applied'
@@ -38,7 +40,7 @@ export const applySinkId = async (
  * 前面にないと一覧を返さないブラウザがあるので、まだ使っていなければ一覧を待たない
  */
 export const hasLostSpeaker = async (player: AudioPlayer, deviceId: string) => {
-  if (deviceId === '' || deviceId !== getSinkId(player)) return false
+  if (deviceId === '' || !isUsing(player, deviceId)) return false
   try {
     const devices = await navigator.mediaDevices.enumerateDevices()
     const ids = devices

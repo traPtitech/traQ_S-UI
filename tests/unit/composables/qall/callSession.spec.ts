@@ -24,6 +24,20 @@ const createSession = (room: Room) =>
     { deviceId: '', noiseSuppression: 'browser', noiseGateThreshold: -100 }
   )
 
+/** 出力先の決まった効果音を持たせる */
+const addMixer = async (
+  session: CallSession,
+  playFileSource: () => Promise<void>
+) => {
+  const context = { close: vi.fn(async () => undefined) }
+  session.mixerContext = context as unknown as AudioContext
+  session.mixer = { playFileSource } as unknown as AudioStreamMixer
+  await new Promise<void>(resolve =>
+    session.audioOutput.start(context as unknown as AudioContext, resolve)
+  )
+  return context
+}
+
 const createTrack = () => ({ stop: vi.fn() })
 
 const createCamera = () => createTrack() as unknown as Camera
@@ -45,10 +59,8 @@ describe('CallSession', () => {
 
     const microphone = createMicrophone()
     session.adoptMicrophone(microphone)
-    const mixerContext = { close: vi.fn(async () => undefined) }
-    session.mixerContext = mixerContext as unknown as AudioContext
-    const mixer = { playFileSource: vi.fn(async () => undefined) }
-    session.mixer = mixer as unknown as AudioStreamMixer
+    const playFileSource = vi.fn(async () => undefined)
+    const mixerContext = await addMixer(session, playFileSource)
     const camera = createCamera()
     const cameraTrack = createTrack()
     session.cameras.set(cameraTrack as never, camera)
@@ -71,7 +83,7 @@ describe('CallSession', () => {
     expect(shareVideo.stop).toHaveBeenCalled()
     expect(shareAudio.stop).toHaveBeenCalled()
     expect(disconnect).toHaveBeenCalledOnce()
-    expect(mixer.playFileSource).toHaveBeenCalledWith('qall_end')
+    expect(playFileSource).toHaveBeenCalledWith('qall_end')
     expect(mixerContext.close).not.toHaveBeenCalled()
     await vi.runAllTimersAsync()
     expect(mixerContext.close).toHaveBeenCalledOnce()
@@ -107,13 +119,11 @@ describe('CallSession', () => {
 
   it('closes the audio context even if the end sound never finishes', async () => {
     const session = createSession(createRoom().room)
-    session.mixer = {
-      playFileSource: vi.fn(() => new Promise<void>(() => undefined))
-    } as unknown as AudioStreamMixer
-    const mixerContext = { close: vi.fn(async () => undefined) }
-    session.mixerContext = mixerContext as unknown as AudioContext
+    const playFileSource = vi.fn(() => new Promise<void>(() => undefined))
+    const mixerContext = await addMixer(session, playFileSource)
 
     const closing = session.close()
+    expect(playFileSource).toHaveBeenCalledOnce()
     await vi.runAllTimersAsync()
     await closing
 
@@ -122,10 +132,10 @@ describe('CallSession', () => {
 
   it('does not play the end sound when silent', async () => {
     const session = createSession(createRoom().room)
-    const mixer = { playFileSource: vi.fn(async () => undefined) }
-    session.mixer = mixer as unknown as AudioStreamMixer
+    const playFileSource = vi.fn(async () => undefined)
+    await addMixer(session, playFileSource)
     await session.close({ silent: true })
-    expect(mixer.playFileSource).not.toHaveBeenCalled()
+    expect(playFileSource).not.toHaveBeenCalled()
   })
 
   it('closes only once', async () => {

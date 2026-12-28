@@ -1,4 +1,4 @@
-import { type AudioPlayer, applySinkId, hasLostSpeaker } from './audio'
+import { type AudioPlayer, applySinkId, hasLostSpeaker, isUsing } from './audio'
 
 /** fallback: 既定のスピーカーで代わりに鳴らす。failed: 出力先を変えられなかった */
 export type SpeakerProblem = 'fallback' | 'failed'
@@ -6,6 +6,8 @@ export type SpeakerProblem = 'fallback' | 'failed'
 type Playback = {
   play: () => void
   attempt: number
+  /** 今の出力先を決めたときの設定。決まっていなければundefined */
+  decidedFor?: string
 }
 
 /**
@@ -37,6 +39,12 @@ export class AudioOutput {
   start(player: AudioPlayer, play: () => void) {
     this.playbacks.set(player, { play, attempt: 0 })
     void this.apply(player)
+  }
+
+  /** 今の設定での出力先が決まっているか。決まっていなければ、前のスピーカーにつながっているかもしれない */
+  isDecided(player: AudioPlayer) {
+    const decidedFor = this.playbacks.get(player)?.decidedFor
+    return decidedFor !== undefined && decidedFor === this.getDeviceId()
   }
 
   remove(player: AudioPlayer) {
@@ -76,9 +84,11 @@ export class AudioOutput {
     const isLost = await hasLostSpeaker(player, deviceId)
     if (!isLatest()) return
 
+    if (isLost || !isUsing(player, deviceId)) playback.decidedFor = undefined
     const switching = this.switchTo(player, deviceId, isLost, isLatest)
     this.switching.set(player, switching)
     if (!(await switching) || !isLatest()) return
+    playback.decidedFor = deviceId
     playback.play()
   }
 

@@ -227,6 +227,125 @@ describe('ReceivedAudio', () => {
     expect(context?.audible).toEqual([['a', 1]])
   })
 
+  describe('while another speaker is being chosen', () => {
+    /** ヘッドセットで1人の声が鳴っている */
+    const setUpPlaying = async () => {
+      usable.add('headset')
+      chosen = 'headset'
+      const { output, received } = setUp()
+      output.settleMicrophone()
+      const a = createVoice('a')
+      received.play(a.track, a.element, 1)
+      await settle()
+      const context = FakeContext.instances[0]
+      if (!context) throw new Error('no context')
+      expect(context.audible).toEqual([['a', 1]])
+      const choose = async (id: string) => {
+        chosen = id
+        output.update()
+        await settle()
+      }
+      const enter = (name: string) => {
+        const { track, element } = createVoice(name)
+        return received.play(track, element, 1)
+      }
+      return { context, choose, enter }
+    }
+
+    it('does not start a new voice on the previous one, and keeps the others playing', async () => {
+      const { context, choose, enter } = await setUpPlaying()
+      let apply = (): void => undefined
+      context.setSinkId.mockImplementationOnce(async id => {
+        await new Promise<void>(resolve => {
+          apply = resolve
+        })
+        context.sinkId = id
+      })
+
+      await choose('monitor')
+      enter('b')
+      enter('c').stop()
+      await settle()
+      expect(context.audible).toEqual([['a', 1]])
+
+      apply()
+      await settle()
+      expect(context.sinkId).toBe('monitor')
+      expect(context.audible).toEqual([
+        ['a', 1],
+        ['b', 1]
+      ])
+      // 2人の声と、その音量と、主音量だけが残る
+      expect(context.nodes.filter(n => n.outputs.size > 0)).toHaveLength(5)
+    })
+
+    it('does not start a new voice on a speaker being left again', async () => {
+      const { context, choose, enter } = await setUpPlaying()
+      let apply = (): void => undefined
+      context.setSinkId.mockImplementation(async id => {
+        await new Promise<void>(resolve => {
+          apply = resolve
+        })
+        context.sinkId = id
+      })
+
+      await choose('monitor')
+      await choose('headset')
+      enter('b')
+      expect(context.audible).toEqual([['a', 1]])
+      apply()
+      await settle()
+      expect(context.sinkId).toBe('monitor')
+      expect(context.audible).toEqual([['a', 1]])
+
+      apply()
+      await settle()
+      expect(context.sinkId).toBe('headset')
+      expect(context.audible).toEqual([
+        ['a', 1],
+        ['b', 1]
+      ])
+    })
+
+    it('keeps a new voice waiting after no speaker could be used', async () => {
+      const { context, choose, enter } = await setUpPlaying()
+      const setSinkId = context.setSinkId.getMockImplementation()
+      if (!setSinkId) throw new Error('setSinkId is not implemented')
+      context.setSinkId.mockRejectedValue(new DOMException('', 'AbortError'))
+
+      await choose('monitor')
+      expect(onProblem).toHaveBeenCalledExactlyOnceWith('failed')
+      enter('b')
+      await settle()
+      expect(context.audible).toEqual([['a', 1]])
+
+      context.setSinkId.mockImplementation(setSinkId)
+      await choose('headset')
+      expect(context.sinkId).toBe('headset')
+      expect(context.audible).toEqual([
+        ['a', 1],
+        ['b', 1]
+      ])
+    })
+  })
+
+  it('starts a new voice at once while only the connected devices are listed again', async () => {
+    usable.add('headset')
+    chosen = 'headset'
+    const { output, received } = setUp()
+    await settle()
+    // 前面にないあいだ、一覧を返さないブラウザがある
+    vi.stubGlobal('navigator', {
+      mediaDevices: { enumerateDevices: () => new Promise(() => undefined) }
+    })
+    output.update()
+    await settle()
+
+    const a = createVoice('a')
+    received.play(a.track, a.element, 1)
+    expect(FakeContext.instances[0]?.audible).toEqual([['a', 1]])
+  })
+
   describe('where Web Audio is not available', () => {
     beforeEach(() => {
       vi.stubGlobal(

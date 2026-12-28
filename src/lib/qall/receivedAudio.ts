@@ -34,6 +34,8 @@ export class ReceivedAudio {
   private readonly webAudio = createWebAudio()
   private readonly stopResuming?: () => void
   private readonly voices = new Set<Voice>()
+  /** 出力先が決まるまで、鳴らすのを待っている音声 */
+  private readonly waiting = new Set<() => void>()
   /** 要素の音量には主音量も掛けておくので、変わったら掛け直す */
   private readonly elementVolumes = new Map<HTMLMediaElement, number>()
   private masterGain: number
@@ -46,9 +48,11 @@ export class ReceivedAudio {
     if (!this.webAudio) return
     const { context, master } = this.webAudio
     master.gain.value = this.masterGain
+    master.connect(context.destination)
     this.stopResuming = resumeOnGesture(context)
     output.start(context, () => {
-      master.connect(context.destination)
+      this.waiting.forEach(connect => connect())
+      this.waiting.clear()
       resumePlayer(context)
     })
   }
@@ -100,10 +104,14 @@ export class ReceivedAudio {
       new MediaStream([track.mediaStreamTrack])
     )
     source.connect(gain)
-    gain.connect(master)
+    const connect = () => gain.connect(master)
+    // 決め直している間も鳴っている音声は止めないので、masterは前のスピーカーにつながっている
+    if (this.output.isDecided(context)) connect()
+    else this.waiting.add(connect)
     return {
       setVolume: v => rampTo(gain, v),
       stop: () => {
+        this.waiting.delete(connect)
         source.disconnect()
         gain.disconnect()
       }
