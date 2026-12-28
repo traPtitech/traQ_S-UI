@@ -2,19 +2,21 @@
   <div ref="tabStrip" :class="$style.scrollArea">
     <div :class="[$style.row, { [$style.dragging]: isDragging }]">
       <div
-        ref="tabList"
         :class="$style.tabList"
         role="group"
         aria-label="スタンプ一覧の切り替え"
+        v-bind="listListeners"
         @contextmenu="onTabContextMenu"
+        @dragstart.prevent
       >
         <StampPickerStampSetSelectorItem
-          v-for="set in stampSets"
+          v-for="(set, index) in stampSets"
           :key="getStampSetKey(set)"
           :class="$style.item"
-          :data-id="getStampSetKey(set)"
+          :style="{ '--offset': `${offset(index) * 100}%` }"
           :stamp-set="set"
           :is-active="getStampSetKey(currentStampSet) === getStampSetKey(set)"
+          @pointerdown="onPointerDown($event, index)"
           @click="currentStampSet = set"
         />
       </div>
@@ -35,10 +37,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, useCssModule, useTemplateRef } from 'vue'
+import { useTemplateRef } from 'vue'
 
 import AIcon from '/@/components/UI/AIcon.vue'
-import { useSortable } from '/@/composables/dom/useSortable'
 import {
   type StampPickerTab,
   type StampSet,
@@ -46,6 +47,7 @@ import {
 } from '/@/store/ui/stampPickerSettings'
 
 import StampPickerStampSetSelectorItem from './StampPickerStampSetSelectorItem.vue'
+import { useStampTabReorder } from './composables/useStampTabReorder'
 
 const currentStampSet = defineModel<StampSet>('currentStampSet', {
   required: true
@@ -58,26 +60,11 @@ const props = defineProps<{
   sortable: boolean
 }>()
 
-const TOUCH_REORDER_DELAY = 350
 const tabStrip = useTemplateRef('tabStrip')
-const tabList = useTemplateRef('tabList')
-const styles = useCssModule()
-const { isDragging } = useSortable(
-  computed(() => (props.sortable ? tabList.value : null)),
-  ids => {
-    tabOrder.value = ids
-  },
-  {
-    sortOutside: 'horizontal',
-    scroll: tabStrip,
-    delay: TOUCH_REORDER_DELAY,
-    delayOnTouchOnly: true,
-    // タッチの並べ替えが始まったら touchmove でブラウザーのスクロールを止める
-    supportPointer: false,
-    touchStartThreshold: 4,
-    fallbackTolerance: 4,
-    fallbackClass: styles.dragPreview
-  }
+const { isDragging, offset, onPointerDown, listListeners } = useStampTabReorder(
+  tabStrip,
+  props,
+  tabOrder
 )
 
 const onTabContextMenu = (event: PointerEvent) => {
@@ -149,8 +136,9 @@ const resetTabOrder = () => {
 .dragging .resetButton {
   visibility: hidden;
 }
-.dragPreview {
-  visibility: hidden;
+.dragging .item {
+  transform: translateX(var(--offset));
+  transition: transform 150ms ease;
 }
 :global(html):has(.dragging),
 :global(html):has(.dragging) * {
