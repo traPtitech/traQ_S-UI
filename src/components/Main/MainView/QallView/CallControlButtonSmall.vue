@@ -6,6 +6,10 @@ const props = defineProps({
     type: String,
     default: ''
   },
+  label: {
+    type: String,
+    required: true
+  },
   onClick: {
     type: Function,
     default: null
@@ -22,7 +26,12 @@ function handleClick() {
 </script>
 
 <template>
-  <button :class="$style.callControlBtnSmall" @click="handleClick">
+  <button
+    :class="$style.callControlBtnSmall"
+    :title="label"
+    :aria-label="label"
+    @click="handleClick"
+  >
     <AIcon
       v-if="icon"
       :name="icon"

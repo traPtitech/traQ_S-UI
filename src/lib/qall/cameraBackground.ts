@@ -1,3 +1,17 @@
+import { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
+
+import { canShareScreen } from './screenPicker'
+
+export type ProcessedBackground = 'blur' | 'file' | 'screen'
+export type BackgroundType = 'original' | ProcessedBackground
+
+/** この端末で使える背景 */
+export const getSupportedBackgrounds = (): BackgroundType[] => {
+  if (!VirtualBackgroundProcessor.isSupported()) return ['original']
+  const backgrounds: BackgroundType[] = ['original', 'blur', 'file']
+  return canShareScreen() ? [...backgrounds, 'screen'] : backgrounds
+}
+
 /** 背景を片付ける関数を渡す。読み込み中に片付けると、読み込みは失敗する */
 type Hold = (dispose: () => void) => void
 

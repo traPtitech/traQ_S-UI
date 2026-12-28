@@ -176,9 +176,12 @@ const useDevicesInfo = () => {
   }
   const fetchDeviceList = async () => {
     const list = ++latestList
-    const listed = await navigator.mediaDevices
-      .enumerateDevices()
-      .catch(() => undefined)
+    let listed: MediaDeviceInfo[] | undefined
+    try {
+      listed = await navigator.mediaDevices.enumerateDevices()
+    } catch {
+      listed = undefined
+    }
     // 先に始めた取得が後から返ってきても、新しい一覧を戻さない
     if (list === latestList) showDevices(listed)
   }

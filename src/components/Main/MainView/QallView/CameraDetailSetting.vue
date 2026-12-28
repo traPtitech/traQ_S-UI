@@ -3,6 +3,7 @@ import ClickOutside from '/@/components/UI/ClickOutside'
 import FormButton from '/@/components/UI/FormButton.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import { useQall } from '/@/composables/qall/useQall'
+import type { BackgroundType } from '/@/lib/qall/cameraBackground'
 
 defineProps<{
   open: boolean
@@ -12,7 +13,15 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
+const backgroundNames: Record<BackgroundType, string> = {
+  original: '何もしない',
+  blur: 'ぼかし',
+  file: 'ファイル',
+  screen: '画面配信'
+}
+
 const {
+  supportedBackgrounds,
   videoInputs,
   selectedCameraId,
   isSelectedCameraMissing,
@@ -20,7 +29,7 @@ const {
   backgroundFile,
   startCamera
 } = useCameraSettings()
-const { isCameraStarting } = useQall()
+const { isCameraOn, isCameraStarting } = useQall()
 
 const handleFileChange = (e: Event) => {
   const target = e.target as HTMLInputElement
@@ -55,7 +64,6 @@ const handleClose = () => {
                 id="camera-select"
                 v-model="selectedCameraId"
                 :class="$style.input"
-                @change="handleClose"
               >
                 <option value="" disabled>選択してください</option>
                 <option
@@ -77,48 +85,19 @@ const handleClose = () => {
             <div :class="$style.formItem">
               <label :class="$style.formItemLabel">背景を選択</label>
               <div :class="$style.radioGroup">
-                <div :class="$style.radioItem">
+                <div
+                  v-for="type in supportedBackgrounds"
+                  :key="type"
+                  :class="$style.radioItem"
+                >
                   <input
-                    id="original"
+                    :id="type"
                     v-model="backgroundType"
                     type="radio"
-                    value="original"
+                    :value="type"
                   />
-                  <label for="original" :class="$style.radioLabel">
-                    <span>何もしない</span>
-                  </label>
-                </div>
-                <div :class="$style.radioItem">
-                  <input
-                    id="blur"
-                    v-model="backgroundType"
-                    type="radio"
-                    value="blur"
-                  />
-                  <label for="blur" :class="$style.radioLabel">
-                    <span>ぼかし</span>
-                  </label>
-                </div>
-                <div :class="$style.radioItem">
-                  <input
-                    id="file"
-                    v-model="backgroundType"
-                    type="radio"
-                    value="file"
-                  />
-                  <label for="file" :class="$style.radioLabel">
-                    <span>ファイル</span>
-                  </label>
-                </div>
-                <div :class="$style.radioItem">
-                  <input
-                    id="screen"
-                    v-model="backgroundType"
-                    type="radio"
-                    value="screen"
-                  />
-                  <label for="screen" :class="$style.radioLabel">
-                    <span>画面配信</span>
+                  <label :for="type" :class="$style.radioLabel">
+                    <span>{{ backgroundNames[type] }}</span>
                   </label>
                 </div>
               </div>
@@ -138,6 +117,9 @@ const handleClose = () => {
                 選択中: {{ backgroundFile.name }}
               </p>
             </div>
+            <p v-if="isCameraOn" :class="$style.note">
+              ここでの変更は、今のカメラには反映されません。次に追加するカメラから使います。
+            </p>
           </div>
         </div>
 
@@ -247,6 +229,11 @@ const handleClose = () => {
 .fileName {
   font-size: 0.875rem;
   color: $theme-text-secondary-default;
+}
+
+.note {
+  @include color-ui-secondary;
+  @include size-caption;
 }
 
 .actions {

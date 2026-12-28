@@ -14,6 +14,7 @@ import mitt from 'mitt'
 import apis from '/@/lib/apis'
 import { resumeOnGesture } from '/@/lib/qall/audio'
 import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
+import type { BackgroundType } from '/@/lib/qall/cameraBackground'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
@@ -22,7 +23,7 @@ import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
 import { CallSession, type VideoKind } from './callSession'
-import { type BackgroundType, startCamera } from './camera'
+import { startCamera } from './camera'
 import {
   isEnded,
   isScreenShareSource,
@@ -502,7 +503,7 @@ const addCameraTrack = async (
   deviceId?: string,
   backgroundType: BackgroundType = 'original',
   backgroundFile?: File
-): Promise<boolean> => {
+) => {
   if (isCameraStarting.value) return false
   const target = sessionForVideo()
   if (!target) return false

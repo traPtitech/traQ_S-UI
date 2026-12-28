@@ -5,6 +5,8 @@ import {
 import type { LocalVideoTrack } from 'livekit-client'
 
 import {
+  type BackgroundType,
+  type ProcessedBackground,
   createFileBackground,
   createScreenBackground
 } from '/@/lib/qall/cameraBackground'
@@ -25,9 +27,6 @@ const virtualBackgroundAssetsPath =
   'https://cdn.jsdelivr.net/npm/@shiguredo/virtual-background@latest/dist'
 
 const { addErrorToast } = useToastStore()
-
-type ProcessedBackground = 'blur' | 'file' | 'screen'
-export type BackgroundType = 'original' | ProcessedBackground
 
 export type CameraOptions = {
   /** 使うカメラ。空なら、許可する前などでIDが分からないので、ブラウザに任せる */
@@ -193,6 +192,11 @@ export class Camera {
     return this.isStopped
   }
 
+  /** 使っているカメラ */
+  get deviceId() {
+    return this.source?.getSettings().deviceId
+  }
+
   private get screenTrack() {
     return this.screen?.getVideoTracks()[0]
   }
@@ -270,19 +274,20 @@ const publishCamera = async (
   return camera.onLost(loss => void stopLostCamera(target, track, loss))
 }
 
-/** @returns カメラを始められたか */
+/** @returns 始めたカメラのID。始められなければfalse */
 export const startCamera = async (
   target: CallSession,
   options: CameraOptions
-): Promise<boolean> => {
+): Promise<{ deviceId: string | undefined } | false> => {
   const camera = new Camera()
   const { isCancelled, finish } = target.start('camera', () => camera.stop())
   try {
     const track = await camera.open(options)
     if (!track) return false
-    return await camera.waitUnlessLost(
+    const isStarted = await camera.waitUnlessLost(
       target.runVideoOperation(() => publishCamera(target, camera, track))
     )
+    return isStarted && { deviceId: camera.deviceId }
   } catch (e) {
     // 取り消しで止めたトラックの公開が失敗しても知らせない
     if (isCancelled()) return false

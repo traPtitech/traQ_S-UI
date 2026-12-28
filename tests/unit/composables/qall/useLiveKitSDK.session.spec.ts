@@ -123,6 +123,9 @@ const fake = vi.hoisted(() => {
     get readyState() {
       return this.stopped ? 'ended' : 'live'
     }
+    getSettings() {
+      return { deviceId: `${this.source}-id` }
+    }
     get mediaStreamTrack(): {
       readyState: string
       addEventListener: (type: string, listener: () => void) => void
@@ -1177,6 +1180,19 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
+  it('tells when the system does not allow capturing the screen', async () => {
+    await join('a')
+    vi.mocked(createLocalScreenTracks).mockRejectedValueOnce(
+      new DOMException('Permission denied by system', 'NotAllowedError')
+    )
+
+    await expect(sdk.addScreenShareTrack()).resolves.toBe(false)
+
+    expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+      'スクリーン共有に失敗しました'
+    )
+  })
+
   it('stops the camera whose background processing broke', async () => {
     await join('a')
     const camera = new fake.FakeTrack('video', 'camera')
@@ -1800,7 +1816,7 @@ describe('useLiveKitSDK sessions', () => {
       const { camera, screen, permission, starting } = await prepare()
       permission.resolve()
       await loadBackground()
-      await expect(starting).resolves.toBe(true)
+      await expect(starting).resolves.toBeTruthy()
       expect(publishedCameras()).toHaveLength(1)
 
       screen.end()
@@ -1916,7 +1932,7 @@ describe('useLiveKitSDK sessions', () => {
     expect(audio.stopped).toBe(true)
     expect(sdk.isScreenShareStarting.value).toBe(false)
     publishing.resolve()
-    await expect(startingCamera).resolves.toBe(true)
+    await expect(startingCamera).resolves.toBeTruthy()
     await expect(sharing).resolves.toBe(false)
     expect(localParticipant.publishTrack).toHaveBeenCalledTimes(2)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
@@ -1931,7 +1947,9 @@ describe('useLiveKitSDK sessions', () => {
           ? { getVideoTracks: () => [cameraTrack] }
           : microphone()
     )
-    await expect(sdk.addCameraTrack(undefined, 'original')).resolves.toBe(true)
+    await expect(
+      sdk.addCameraTrack(undefined, 'original')
+    ).resolves.toBeTruthy()
     expect(sdk.isCameraOn.value).toBe(true)
 
     vi.useFakeTimers({ toFake: ['setTimeout'] })
@@ -2402,7 +2420,7 @@ describe('useLiveKitSDK sessions', () => {
         backgroundFile
       )
 
-      expect(started).toBe(true)
+      expect(started).toBeTruthy()
       expect(startProcessing.mock.calls[0]?.[1]).toEqual(options)
     })
 
@@ -2411,9 +2429,9 @@ describe('useLiveKitSDK sessions', () => {
       const camera = new fake.FakeTrack('video', 'camera')
       getUserMedia.mockResolvedValue({ getVideoTracks: () => [camera] })
 
-      await expect(sdk.addCameraTrack(undefined, 'original')).resolves.toBe(
-        true
-      )
+      await expect(
+        sdk.addCameraTrack(undefined, 'original')
+      ).resolves.toBeTruthy()
       expect(fake.FakeProcessor.instances).toEqual([])
       const { calls } = room(0).localParticipant.publishTrack.mock
       expect(calls.at(-1)?.[0]).toMatchObject({ inner: camera })
@@ -3371,7 +3389,9 @@ describe('useLiveKitSDK sessions', () => {
       getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
     })
 
-    await expect(sdk.addCameraTrack('', 'original')).resolves.toBe(true)
+    await expect(sdk.addCameraTrack('', 'original')).resolves.toEqual({
+      deviceId: 'camera-id'
+    })
 
     expect(getUserMedia).toHaveBeenLastCalledWith({ video: true })
   })

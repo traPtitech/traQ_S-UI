@@ -146,6 +146,55 @@ describe('AudioTab', () => {
     )
   })
 
+  it('lets a file of the same name be chosen again after fixing it', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    const input = wrapper.get<HTMLInputElement>('input[type="file"]').element
+    // 値が残っていると、同じ名前のファイルを選んでもブラウザは何も知らせない
+    let value = 'C:\\fakepath\\sound.mp3'
+    Object.defineProperty(input, 'value', {
+      get: () => value,
+      set: v => (value = v)
+    })
+    const valueWhenOpened = vi.fn()
+    input.click = () => valueWhenOpened(value)
+
+    wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === '音声ファイルを選択')
+      ?.vm.$emit('click')
+
+    expect(valueWhenOpened).toHaveBeenCalledExactlyOnceWith('')
+  })
+
+  it('is ready for the next file without waiting for the list', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    apis.postSoundboard.mockResolvedValueOnce(undefined)
+    apis.getSoundboardList.mockReturnValueOnce(new Promise(() => undefined))
+
+    wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === 'アップロード')
+      ?.vm.$emit('click')
+    await flushPromises()
+
+    expect(apis.getSoundboardList).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('#audioName').exists()).toBe(false)
+    expect(
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === '音声ファイルを選択')
+        ?.props('disabled')
+    ).toBe(false)
+  })
+
+  it('shows which files are accepted before choosing one', () => {
+    const wrapper = mount(AudioTab, { global: { plugins: [boolAttr] } })
+
+    expect(wrapper.text()).toContain(
+      '30秒以内の mp3 / wav / ogg に対応しています'
+    )
+  })
+
   it('tells which files are accepted only when the server rejects the file', async () => {
     const upload = async (status: number) => {
       const wrapper = await selectFile('sound.mp3')

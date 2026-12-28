@@ -38,6 +38,10 @@ describe('ParticipantList', () => {
     setVolume.mockClear()
     const row = mountRow(true, device)
     expect(row.text()).toBe(`User${label}`)
+    const name = row.get('input[type="range"]').attributes('aria-label')
+    expect(name).toBe(
+      perDevice ? 'User (端末2) の音量 (通話中のみ)' : 'User の音量'
+    )
 
     await row.get('input[type="range"]').setValue('0.5')
 

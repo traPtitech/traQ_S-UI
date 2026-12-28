@@ -20,6 +20,7 @@
           :disabled="isUploading"
           @click="openFileDialog"
         />
+        <p>{{ supportedSounds }}</p>
       </div>
       <div v-if="selectedFile" :class="$style.fileInfo">
         <p>選択されたファイル: {{ selectedFile.name }}</p>
@@ -99,6 +100,7 @@ import { useToastStore } from '/@/store/ui/toast'
 
 /** サーバーが受け付ける名前の長さ */
 const soundNameMaxLength = 32
+const supportedSounds = '30秒以内の mp3 / wav / ogg に対応しています'
 
 // UI・状態
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -139,7 +141,10 @@ const { addErrorToast, addSuccessToast } = useToastStore()
  * ファイル選択ダイアログを開く
  */
 const openFileDialog = () => {
-  fileInput.value?.click()
+  if (!fileInput.value) return
+  // 直した同じ名前のファイルも選び直せるようにする
+  fileInput.value.value = ''
+  fileInput.value.click()
 }
 
 /**
@@ -183,14 +188,14 @@ const handleUpload = async () => {
       stampId.value || undefined
     )
     addSuccessToast('アップロードが完了しました')
-    await loadSoundboardList() // サウンド一覧を再取得
-    resetUploadForm() // フォームリセット
+    resetUploadForm()
+    void loadSoundboardList()
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[Soundboard] failed to upload', e)
     addErrorToast(
       isAxiosError(e) && e.response?.status === 400
-        ? 'アップロードできない音声です (30秒以内の mp3 / wav / ogg に対応しています)'
+        ? `アップロードできない音声です (${supportedSounds})`
         : 'アップロードに失敗しました'
     )
   } finally {
@@ -202,9 +207,6 @@ const resetUploadForm = () => {
   selectedFile.value = null
   audioName.value = ''
   stampId.value = ''
-  if (fileInput.value) {
-    fileInput.value.value = ''
-  }
 }
 
 /**

@@ -8,6 +8,10 @@ const props = defineProps({
     type: String,
     default: ''
   },
+  label: {
+    type: String,
+    required: true
+  },
   onClick: {
     type: Function,
     default: null
@@ -60,6 +64,8 @@ function handleClick() {
   <button
     :class="buttonClass"
     :style="buttonStyle"
+    :title="label"
+    :aria-label="label"
     :aria-busy="isStarting"
     @click="handleClick"
   >
