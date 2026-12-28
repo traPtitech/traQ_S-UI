@@ -68,7 +68,7 @@ describe('noiseSuppressorNodes', () => {
         )
         .mockResolvedValue(emptyModule)
       const creating = nodes[create](context)
-      expect(timeout).toHaveBeenCalledExactlyOnceWith(5000)
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(60000)
 
       limit.abort()
       await expect(creating).rejects.toThrow()

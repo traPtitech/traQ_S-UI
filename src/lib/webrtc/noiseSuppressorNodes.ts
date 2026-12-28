@@ -20,8 +20,11 @@ const checkWasm = (binary: ArrayBuffer) => {
   return binary
 }
 
-/** 途中で止まった取得を待ち続けると、次に使うときも取得し直せない */
-const DOWNLOAD_TIMEOUT_MS = 5000
+/**
+ * 途中で止まった取得を待ち続けると、次に使うときも取得し直せない。
+ * マイクは先に使い始めているので、遅い回線でも終わるように長く待つ
+ */
+const DOWNLOAD_TIMEOUT_MS = 60000
 const withTimeout = () => ({ signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) })
 
 let rnnoiseWasmBinary: Promise<ArrayBuffer> | undefined
