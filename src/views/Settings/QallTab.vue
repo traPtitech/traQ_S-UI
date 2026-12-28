@@ -240,8 +240,10 @@ const useVoices = () => {
   const { voiceName } = useRtcSettings()
   const speechSynthesis = getSpeechSynthesis()
   const getVoicesAndSetDefault = () => {
+    // Androidではja_JPになる
     const voices =
-      speechSynthesis?.getVoices().filter(v => v.lang === 'ja-JP') ?? []
+      speechSynthesis?.getVoices().filter(v => /^ja([-_]|$)/i.test(v.lang)) ??
+      []
 
     // 選んだ声がまだ読み込まれていないこともあるので、選んでいないときだけセットする
     if (voiceName.value === '') {

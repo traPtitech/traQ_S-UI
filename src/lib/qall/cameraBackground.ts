@@ -79,6 +79,8 @@ export const createFileBackground = async (file: File, hold: Hold) => {
   if (file.type.startsWith('video/')) {
     const url = URL.createObjectURL(file)
     const video = document.createElement('video')
+    // ないと、iPhoneでは全画面で開く
+    video.playsInline = true
     video.src = url
     video.muted = true
     video.loop = true

@@ -3012,6 +3012,8 @@ describe('useLiveKitSDK sessions', () => {
   })
 
   describe('camera background', () => {
+    const unreadable =
+      '背景のファイルを読み込めないため、カメラを始められませんでした。ほかのファイルを選んでください'
     const file = (type: string) => new File(['x'], 'background', { type })
     const startCamera = async (
       ...[type, backgroundFile]: [
@@ -3068,12 +3070,16 @@ describe('useLiveKitSDK sessions', () => {
     })
 
     it.each([
-      ['no file', undefined],
-      ['a file without a type', file('')],
-      ['a file that is neither an image nor a video', file('application/pdf')]
+      ['no file', undefined, 'カメラの共有に失敗しました'],
+      ['a file without a type', file(''), unreadable],
+      [
+        'a file that is neither an image nor a video',
+        file('application/pdf'),
+        unreadable
+      ]
     ])(
       'does not show the real background for %s',
-      async (_, backgroundFile) => {
+      async (_, backgroundFile, message) => {
         stubBrowserApis()
         const { started, camera, startProcessing } = await startCamera(
           'file',
@@ -3083,28 +3089,36 @@ describe('useLiveKitSDK sessions', () => {
         expect(started).toBe(false)
         expect(startProcessing).not.toHaveBeenCalled()
         expect(camera.stopped).toBe(true)
-        expect(toast.addErrorToast).toHaveBeenCalledWith(
-          'カメラの共有に失敗しました'
-        )
+        expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(message)
       }
     )
 
-    it('does not show the real background for a video that cannot be loaded', async () => {
+    it.each([
+      ['loadVideo', 'video/mp4'],
+      ['createImageBitmap', 'image/svg+xml']
+    ])('tells that the file cannot be read (%s)', async (op, type) => {
       stubBrowserApis()
-      fake.faults.target = { op: 'loadVideo', index: 1, mode: 'reject' }
+      fake.faults.target = { op, index: 1, mode: 'reject' }
       const { started, camera, startProcessing } = await startCamera(
         'file',
-        file('video/mp4')
+        file(type)
       )
 
       expect(started).toBe(false)
       expect(startProcessing).not.toHaveBeenCalled()
       expect(camera.stopped).toBe(true)
-      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
-        'カメラの共有に失敗しました'
-      )
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(unreadable)
       await sdk.leaveRoom({ silent: true })
       expect([...fake.borrowed.values()]).toEqual([])
+    })
+
+    it('plays the video without opening it in full screen', async () => {
+      stubBrowserApis()
+      const { startProcessing } = await startCamera('file', file('video/mp4'))
+
+      expect(startProcessing.mock.calls[0]?.[1]).toMatchObject({
+        backgroundImage: { playsInline: true }
+      })
     })
 
     it('gives the video itself, as large as its picture', async () => {

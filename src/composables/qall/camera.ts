@@ -37,8 +37,8 @@ type CameraOptions = {
 
 /** 使えなくなったもの。カメラが外れたか、背景に映す画面の共有が終わったか、加工が止まったか */
 type CameraLoss = 'camera' | 'background' | 'processing'
-/** missing: 始めようとしたカメラがなかった */
-type CameraProblem = CameraLoss | 'missing' | 'denied'
+/** missing: 始めようとしたカメラがなかった。unreadable: 背景のファイルを読めなかった */
+type CameraProblem = CameraLoss | 'missing' | 'denied' | 'unreadable'
 
 const problemMessages: Record<CameraProblem, string> = {
   camera: 'カメラが使えなくなったため、カメラを止めました',
@@ -46,7 +46,9 @@ const problemMessages: Record<CameraProblem, string> = {
   processing: '背景を加工できなくなったため、カメラを止めました',
   denied: 'カメラの使用が許可されていません。ブラウザの設定を確認してください',
   missing:
-    'カメラが見つからないため、共有を始められませんでした。カメラの接続と設定を確認してください'
+    'カメラが見つからないため、共有を始められませんでした。カメラの接続と設定を確認してください',
+  unreadable:
+    '背景のファイルを読み込めないため、カメラを始められませんでした。ほかのファイルを選んでください'
 }
 
 class CameraError extends Error {
@@ -166,7 +168,11 @@ export class Camera {
     }
     if (type === 'file') {
       if (!file) throw new Error('The background file is not selected')
-      return { backgroundImage: await createFileBackground(file, hold) }
+      try {
+        return { backgroundImage: await createFileBackground(file, hold) }
+      } catch (e) {
+        throw new CameraError('unreadable', { cause: e })
+      }
     }
     if (!this.screen) throw new Error('The background screen is not selected')
     return { backgroundImage: await createScreenBackground(this.screen, hold) }
