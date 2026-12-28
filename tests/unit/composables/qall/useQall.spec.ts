@@ -264,7 +264,10 @@ describe('useQall', () => {
     })
 
     it('is not in a call it left before connecting', async () => {
-      const { joinQall, callingChannel } = await setUp(async () => undefined)
+      const { joinQall, callingChannel } = await setUp(async channelId => {
+        await connect(channelId)
+        session.value = undefined
+      })
 
       await joinQall('a')
 

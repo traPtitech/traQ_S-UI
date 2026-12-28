@@ -192,7 +192,7 @@ export class Microphone {
 
   /**
    * マイクを取って加工につなぎ、前のマイクは止める。
-   * 待つ間に止められるか取り消されるか、後から取り始めたマイクがつながっていたらundefined
+   * 待つ間に止められるか取り消されるか、後から取り始めたマイクに任せたらundefined
    */
   private async connect(
     context: AudioContext,
@@ -226,13 +226,14 @@ export class Microphone {
       return { usedFallback: acquired.usedFallback }
     } catch (e) {
       discard()
+      if (attempt < this.lastAttempt) return undefined
       throw e
     }
   }
 
   /**
-   * 外れたマイクの代わりに、別のマイクを同じ加工につなぐ。
-   * 止められたか取り消されたか、ほかのつなぎ直しでつながっていたらundefined
+   * 外れたマイクの代わりに、別のマイクを同じ加工につなぐ。重なったら、最後に始めたものを優先する。
+   * 止められたか取り消されたか、ほかのつなぎ直しに任せたらundefined
    */
   async reconnect(isCancelled: () => boolean = () => false) {
     const { context, input, stream } = this
@@ -240,9 +241,7 @@ export class Microphone {
     try {
       return await this.connect(context, input, isCancelled)
     } catch (e) {
-      if (this.isStopped || isCancelled() || this.stream !== stream) {
-        return undefined
-      }
+      if (this.isStopped || this.stream !== stream) return undefined
       throw e
     }
   }
