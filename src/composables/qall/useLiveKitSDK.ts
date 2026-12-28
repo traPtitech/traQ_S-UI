@@ -17,6 +17,7 @@ import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
 import type { BackgroundType } from '/@/lib/qall/cameraBackground'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
+import { LONG_NOTICE_MS } from '/@/lib/qall/notice'
 import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 import { parseIsWebinar } from '/@/lib/qall/webinar'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
@@ -72,12 +73,19 @@ export type TrackInfo = (
   identity: string
 }
 
+/** LiveKitにつながっている端末 */
+type CallParticipant = {
+  identity: string
+  isLocal: boolean
+  canPublish: boolean
+}
+
 const session = shallowRef<CallSession>()
 const room = computed(() => session.value?.room)
 const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
 const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
-const participantIdentities = ref<string[]>([])
-const localIdentity = ref('')
+/** 効果音を除く、通話にいる全員。traQのルームの一覧は、遅れたり届かなかったりする */
+const participants = ref<CallParticipant[]>([])
 const canPublish = ref(false)
 const isWebinar = ref(false)
 /** 参加者の属性にある、画面共有の映像と音声のSIDの対応 */
@@ -96,18 +104,21 @@ const receivedAudio = computed(() => session.value?.receivedAudio)
 
 /**
  * 参加者の一覧と画面共有の対応を読み直す。
- * 参加・再接続したときにすでにある属性は変更として届かないので、変わった分だけでなく全員分を読む
+ * 参加・再接続したときにすでにある属性や権限は変更として届かないので、変わった分だけでなく全員分を読む
  */
 const updateParticipants = () => {
   const current = room.value
-  const participants: Participant[] = current
+  const connected: Participant[] = current
     ? [current.localParticipant, ...current.remoteParticipants.values()]
     : []
-  localIdentity.value = current?.localParticipant.identity ?? ''
-  participantIdentities.value = participants
-    .map(p => p.identity)
-    .filter(identity => identity !== '' && !isSoundboardIdentity(identity))
-  screenSharePairs.value = new Map(participants.flatMap(getScreenSharePairs))
+  participants.value = connected
+    .filter(p => p.identity !== '' && !isSoundboardIdentity(p.identity))
+    .map(p => ({
+      identity: p.identity,
+      isLocal: p === current?.localParticipant,
+      canPublish: p.permissions?.canPublish ?? false
+    }))
+  screenSharePairs.value = new Map(connected.flatMap(getScreenSharePairs))
 }
 
 function handleTrackSubscribed(
@@ -164,10 +175,20 @@ function handleRoomMetadataChanged(metadata: string) {
   isWebinar.value = parseIsWebinar(metadata)
 }
 
+let permissionNoticeId: number | undefined
+/** 続けて変わったら、前の知らせと食い違わないよう置き換える */
+const notifyPermission = (text: string) => {
+  permissionNoticeId = addToast(
+    { type: 'info', text, timeout: LONG_NOTICE_MS },
+    permissionNoticeId
+  )
+}
+
 function handleParticipantPermissionsChanged(
   prevPermissions: { canPublish: boolean } | undefined,
   participant: Participant
 ) {
+  updateParticipants()
   const target = session.value
   if (!target || participant !== target.room.localParticipant) return
   const newCanPublish = participant.permissions?.canPublish ?? false
@@ -176,18 +197,10 @@ function handleParticipantPermissionsChanged(
   canPublish.value = newCanPublish
   if (newCanPublish) {
     // 本人が知らないうちに話し始めないよう、マイクはボタンで始めてもらう
-    addToast({
-      type: 'info',
-      text: '発言権限が付与されました。マイクをオンにすると話せます',
-      timeout: NOTICE_TIMEOUT_MS
-    })
+    notifyPermission('発言権限が付与されました。マイクをオンにすると話せます')
     return
   }
-  addToast({
-    type: 'info',
-    text: '発言権限がなくなりました',
-    timeout: NOTICE_TIMEOUT_MS
-  })
+  notifyPermission('発言権限がなくなりました')
   void releaseMicrophone(target)
   void releaseVideo(target)
 }
@@ -255,7 +268,9 @@ function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
 
 function handleParticipantConnected(participant: Participant) {
   // 再接続の後には、前からいた人の参加も届き直す
-  const isNew = !participantIdentities.value.includes(participant.identity)
+  const isNew = participants.value.every(
+    p => p.identity !== participant.identity
+  )
   updateParticipants()
   if (!isNew || isSoundboardIdentity(participant.identity)) return
   session.value?.playSound('qall_joined').catch(warnSound)
@@ -334,9 +349,6 @@ const startSoundEffects = async (
 
 /** 返ってこないと、ほかの通話にも参加できないままになる */
 const JOIN_REQUEST_TIMEOUT_MS = 10000
-
-/** 話せるかどうかに関わる知らせは、見落とさないよう長く出す */
-const NOTICE_TIMEOUT_MS = 10000
 
 /**
  * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない
@@ -458,7 +470,7 @@ const joinRoom = async (
     addToast({
       type: 'info',
       text: '通話がすでに始まっていたため、ウェビナーではなく通常のQallとして参加しました',
-      timeout: NOTICE_TIMEOUT_MS
+      timeout: LONG_NOTICE_MS
     })
   }
   return true
@@ -484,8 +496,7 @@ const resetCallView = () => {
   speakerIdentities.value = []
   tracksMap.value.clear()
   screenSharePairs.value.clear()
-  participantIdentities.value = []
-  localIdentity.value = ''
+  participants.value = []
   canPublish.value = false
   isWebinar.value = false
 }
@@ -625,8 +636,7 @@ export const useLiveKitSDK = () => {
     isMicStarting,
     isCameraStarting,
     isScreenShareStarting,
-    participantIdentities,
-    localIdentity,
+    participants,
     receivedAudio,
     publishData,
     toggleMicTrack,

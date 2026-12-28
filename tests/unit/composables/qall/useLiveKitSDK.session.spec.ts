@@ -157,10 +157,6 @@ const fake = vi.hoisted(() => {
       permissions: { canPublish: true },
       attributes: {} as Record<string, string>,
       trackPublications: new Map<string, unknown>(),
-      getTrackPublication: (source: string) =>
-        Array.from(this.localParticipant.trackPublications.values()).find(
-          p => (p as { source: string }).source === source
-        ),
       setAttributes: vi.fn(async (attributes: Record<string, string>) => {
         await this.setAttributesGate
         const index = await checkpoint('setAttributes')
@@ -2410,15 +2406,22 @@ describe('useLiveKitSDK sessions', () => {
     setCanPublish(0, false)
     setCanPublish(0, false)
     expect(notices()).toEqual([revoked])
+    toast.addToast.mockReturnValueOnce(7)
     setCanPublish(0, true)
     expect(notices()).toEqual([revoked, granted])
+    // 付与のすぐ後に外されたら、付与の知らせを残さない
+    setCanPublish(0, false)
+    expect(toast.addToast).toHaveBeenLastCalledWith(
+      { type: 'info', text: revoked, timeout: 10000 },
+      7
+    )
 
     room(0).emit(
       RoomEvent.ParticipantPermissionsChanged,
       { canPublish: false },
       { identity: 'other_device', permissions: { canPublish: true } }
     )
-    expect(notices()).toHaveLength(2)
+    expect(notices()).toHaveLength(3)
   })
 
   it('stops the video when the speaking permission is revoked', async () => {
@@ -2651,13 +2654,52 @@ describe('useLiveKitSDK sessions', () => {
       await sdk.leaveRoom()
       expect(sdk.isWebinar.value).toBe(false)
       expect(sdk.canPublish.value).toBe(false)
-      expect(sdk.localIdentity.value).toBe('')
+      expect(sdk.participants.value).toEqual([])
     })
 
-    it('follows the metadata during the call', async () => {
+    it('follows the metadata during the call, but not that of an earlier call', async () => {
       await joinWith('')
       room(0).emit(RoomEvent.RoomMetadataChanged, '{"isWebinar":true}')
       expect(sdk.isWebinar.value).toBe(true)
+
+      await join('b')
+      room(0).emit(RoomEvent.RoomMetadataChanged, '{"isWebinar":true}')
+      expect(sdk.isWebinar.value).toBe(false)
+    })
+
+    it('lists who can speak as LiveKit tells', async () => {
+      const other = {
+        identity: 'other_device',
+        attributes: {},
+        permissions: { canPublish: false }
+      }
+      await joinWith('{"isWebinar":true}')
+      room(0).remoteParticipants.set(other.identity, other)
+      room(0).emit(RoomEvent.ParticipantConnected, other)
+      const me = { identity: 'me_device', isLocal: true, canPublish: true }
+      const listed = { identity: 'other_device', isLocal: false }
+      expect(sdk.participants.value).toEqual([
+        me,
+        { ...listed, canPublish: false }
+      ])
+
+      other.permissions = { canPublish: true }
+      room(0).emit(
+        RoomEvent.ParticipantPermissionsChanged,
+        { canPublish: false },
+        other
+      )
+      expect(sdk.participants.value).toEqual([
+        me,
+        { ...listed, canPublish: true }
+      ])
+
+      setCanPublish(0, false)
+      expect(sdk.participants.value).toEqual([
+        { ...me, canPublish: false },
+        { ...listed, canPublish: true }
+      ])
+      expect(notices()).toEqual([revoked])
     })
 
     it('tells the user when they meant a webinar but joined a call', async () => {
@@ -3594,7 +3636,9 @@ describe('useLiveKitSDK sessions', () => {
 
     room(0).remoteParticipants.set(effect.identity, effect)
     room(0).emit(RoomEvent.ParticipantConnected, effect)
-    expect(sdk.participantIdentities.value).toEqual(['me_device'])
+    expect(sdk.participants.value).toEqual([
+      { identity: 'me_device', isLocal: true, canPublish: true }
+    ])
     room(0).remoteParticipants.delete(effect.identity)
     room(0).emit(RoomEvent.ParticipantDisconnected, effect)
     await settle()

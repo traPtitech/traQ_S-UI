@@ -178,6 +178,7 @@ describe('useQall', () => {
     const setUp = async () => {
       sdk.value = {
         tracksMap: ref(new Map()),
+        participants,
         qallMitt: mitt(),
         joinRoom: async () => true,
         leaveRoom: async () => undefined
@@ -187,16 +188,13 @@ describe('useQall', () => {
       await qall.joinQall('a')
       return qall
     }
+    const device = '_0193b7a5-6d5c-7c2e-8a3b-2f7f0e1a2b3c'
+    const participants = ref<{ identity: string; canPublish: boolean }[]>([])
     const setSpeakers = (...ids: string[]) => {
-      rooms.value = [
-        {
-          channel: { id: 'a' },
-          participants: ['me', 'alice', 'bob'].map(id => ({
-            user: { id },
-            canPublish: ids.includes(id)
-          }))
-        }
-      ]
+      participants.value = ['me', 'alice', 'bob'].map(id => ({
+        identity: `${id}${device}`,
+        canPublish: ids.includes(id)
+      }))
     }
 
     beforeEach(() => {
@@ -208,7 +206,6 @@ describe('useQall', () => {
     afterEach(() => {
       vi.restoreAllMocks()
       vi.unstubAllGlobals()
-      rooms.value = []
     })
 
     it.each([true, false])('asks the server for %s once', async canPublish => {
@@ -227,7 +224,7 @@ describe('useQall', () => {
       )
       expect(pendingSpeakingPermissionUserIds.value.size).toBe(0)
       expect(confirm).not.toHaveBeenCalled()
-      expect(addErrorToast).not.toHaveBeenCalled()
+      expect(addToast).not.toHaveBeenCalled()
     })
 
     it('confirms before leaving nobody in the call who can speak', async () => {
@@ -262,8 +259,20 @@ describe('useQall', () => {
       ],
       [
         'the request fails',
-        () => Promise.reject(new Error('timeout')),
+        () =>
+          Promise.reject(
+            Object.assign(new Error(), {
+              isAxiosError: true,
+              response: { data: { message: 'forbidden' } }
+            })
+          ),
         '発言権限の変更に失敗しました'
+      ],
+      [
+        'the server does not answer in time',
+        () =>
+          Promise.reject(Object.assign(new Error(), { isAxiosError: true })),
+        '発言権限を変更できたか確認できませんでした。参加者の一覧を確認してください'
       ],
       [
         'some devices are not updated yet',
@@ -279,7 +288,11 @@ describe('useQall', () => {
 
       await changeSpeakingPermission('alice', false)
 
-      expect(addErrorToast).toHaveBeenCalledExactlyOnceWith(message)
+      expect(addToast).toHaveBeenCalledExactlyOnceWith({
+        type: 'error',
+        text: message,
+        timeout: 10000
+      })
       expect(pendingSpeakingPermissionUserIds.value.size).toBe(0)
     })
 
@@ -296,7 +309,7 @@ describe('useQall', () => {
       fail(new Error('timeout'))
       await changing
 
-      expect(addErrorToast).not.toHaveBeenCalled()
+      expect(addToast).not.toHaveBeenCalled()
     })
   })
 

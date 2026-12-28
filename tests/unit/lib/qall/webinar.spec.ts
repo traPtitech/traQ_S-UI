@@ -1,6 +1,6 @@
 import { AxiosError, AxiosHeaders } from 'axios'
 
-import { isNoSpeakerLeftError } from '/@/lib/qall/webinar'
+import { hasNoResponse, isNoSpeakerLeftError } from '/@/lib/qall/webinar'
 
 const badRequest = (data: unknown) =>
   new AxiosError('failed', undefined, undefined, undefined, {
@@ -24,5 +24,16 @@ describe('isNoSpeakerLeftError', () => {
     new Error('at least one active user must keep the speaking permission')
   ])('is false for other failures', e => {
     expect(isNoSpeakerLeftError(e)).toBe(false)
+  })
+})
+
+describe('hasNoResponse', () => {
+  it.each([
+    [new AxiosError('timeout', AxiosError.ECONNABORTED), true],
+    [new AxiosError('offline', AxiosError.ERR_NETWORK), true],
+    [badRequest({ message: 'user not found' }), false],
+    [new Error('timeout'), false]
+  ])('of %s is %s', (e, expected) => {
+    expect(hasNoResponse(e)).toBe(expected)
   })
 })

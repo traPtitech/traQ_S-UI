@@ -19,7 +19,6 @@ import { useUsersStore } from '../entities/users'
 import { convertToRefsStore } from '../utils/convertToRefsStore'
 
 type Participant = {
-  identity: string
   user: User
   joinedAt: string
   canPublish: boolean
@@ -56,7 +55,6 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
         participants:
           room.participants
             ?.map(p => ({
-              identity: p.identity ?? '',
               joinedAt: p.joinedAt,
               user:
                 p.identity &&

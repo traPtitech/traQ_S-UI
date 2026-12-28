@@ -9,8 +9,9 @@ import {
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import apis from '/@/lib/apis'
 import { waitAtMost } from '/@/lib/basic/timer'
-import { isSoundboardIdentity } from '/@/lib/qall/identity'
-import { isNoSpeakerLeftError } from '/@/lib/qall/webinar'
+import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
+import { LONG_NOTICE_MS } from '/@/lib/qall/notice'
+import { hasNoResponse, isNoSpeakerLeftError } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useUserVolume } from '/@/store/app/userVolume'
@@ -31,8 +32,7 @@ const {
   isMicStarting,
   isCameraStarting,
   isScreenShareStarting,
-  participantIdentities,
-  localIdentity,
+  participants,
   addCameraTrack,
   backgroundFile,
   publishData,
@@ -107,10 +107,9 @@ const PERMISSION_REQUEST_TIMEOUT_MS = 10000
 
 /** 権限を持っていても通話にいない人は、ほかの人に付与できない */
 const confirmRevoking = (userId: string) => {
-  const { rooms } = useRoomsStore()
-  const hasOtherSpeaker = rooms.value
-    .find(room => room.channel.id === callingChannel.value)
-    ?.participants.some(p => p.canPublish && p.user.id !== userId)
+  const hasOtherSpeaker = participants.value.some(
+    p => p.canPublish && userIdFromIdentity(p.identity) !== userId
+  )
   return (
     hasOtherSpeaker ||
     confirm(
@@ -133,7 +132,7 @@ const changeSpeakingPermission = async (
     console.error('[Qall] failed to change the speaking permission', detail)
     // 抜けた通話の失敗は、次の通話では知らせない
     if (pending === pendingSpeakingPermissionUserIds.value) {
-      addErrorToast(message)
+      addToast({ type: 'error', text: message, timeout: LONG_NOTICE_MS })
     }
   }
   pending.add(userId)
@@ -156,7 +155,9 @@ const changeSpeakingPermission = async (
       e,
       isNoSpeakerLeftError(e)
         ? '発言権限を持つ人が1人もいなくなるため、外せません'
-        : '発言権限の変更に失敗しました'
+        : hasNoResponse(e)
+          ? '発言権限を変更できたか確認できませんでした。参加者の一覧を確認してください'
+          : '発言権限の変更に失敗しました'
     )
   } finally {
     pending.delete(userId)
@@ -195,7 +196,7 @@ const waitForSettings = async () => {
     addToast({
       type: 'error',
       text: 'Qallの設定を読み込めないため、参加できませんでした。traQを開いているほかのタブを閉じて、もう一度お試しください',
-      timeout: 10000
+      timeout: LONG_NOTICE_MS
     })
     return false
   }
@@ -282,8 +283,7 @@ export const useQall = () => {
     isMicStarting,
     isCameraStarting,
     isScreenShareStarting,
-    participantIdentities,
-    localIdentity,
+    participants,
     speakerIdentities,
     selectedSid,
     selectedTrack

@@ -13,7 +13,6 @@ vi.mock('/@/composables/qall/useQall', () => ({
   useQall: () => qall.value
 }))
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
-  getAudioContextForDevice: vi.fn(),
   useLiveKitSDK: vi.fn()
 }))
 const users = vi.hoisted(() => new Map<string, unknown>())
@@ -49,7 +48,6 @@ describe('QallView', () => {
       publishData: vi.fn(),
       toggleMicMute: vi.fn(),
       qallMitt: mitt(),
-      rooms: ref([]),
       canPublish: ref(true),
       isWebinar: ref(true),
       changeSpeakingPermission: vi.fn(),
@@ -60,8 +58,7 @@ describe('QallView', () => {
       isMicStarting: ref(false),
       isCameraStarting: ref(false),
       isScreenShareStarting: ref(false),
-      participantIdentities: ref([]),
-      localIdentity: ref(''),
+      participants: ref([]),
       isSubView: ref(false)
     }
     // 設定は画面を作り直しても残る
@@ -135,11 +132,10 @@ describe('QallView', () => {
 
   describe('list of the participants', () => {
     const device = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
-    const inRoom = (identity: string, canPublish: boolean) => ({
-      user: { id: identity.slice(0, -37) },
-      identity,
-      canPublish
-    })
+    const connected = (
+      identity: string,
+      { isLocal = false, canPublish = false } = {}
+    ) => ({ identity, isLocal, canPublish })
     const openList = async () => {
       const wrapper = mountView()
       await wrapper
@@ -149,8 +145,10 @@ describe('QallView', () => {
       await nextTick()
       return wrapper.findAllComponents({ name: 'ParticipantList' })
     }
-    const setRoom = (...participants: ReturnType<typeof inRoom>[]) => {
-      qall.value['rooms'] = ref([{ channel: { id: 'channel' }, participants }])
+    const setParticipants = (
+      ...participants: ReturnType<typeof connected>[]
+    ) => {
+      qall.value['participants'] = ref(participants)
     }
 
     beforeEach(() => {
@@ -160,24 +158,26 @@ describe('QallView', () => {
 
     it('marks the row of this device even without a microphone', async () => {
       const [pc, phone] = [`alice_${device(1)}`, `alice_${device(2)}`]
-      qall.value['localIdentity'] = ref(pc)
-      setRoom(inRoom(pc, false), inRoom(phone, false))
+      setParticipants(connected(pc, { isLocal: true }), connected(phone))
 
       const rows = await openList()
 
       expect(rows.map(row => row.props('isLocal'))).toEqual([true, false])
     })
 
-    it('has everyone connected, also those the list of rooms lacks', async () => {
+    it('has everyone connected, also those without a microphone', async () => {
       const [speaker, listener] = [`alice_${device(1)}`, `bob_${device(1)}`]
-      const late = `alice_${device(2)}`
+      const talking = `alice_${device(2)}`
       const trackInfo = {
-        identity: late,
+        identity: talking,
         userId: 'alice',
         trackPublication: { kind: 'audio' }
       }
-      setRoom(inRoom(speaker, true))
-      qall.value['participantIdentities'] = ref([speaker, listener, late])
+      setParticipants(
+        connected(speaker, { canPublish: true }),
+        connected(listener),
+        connected(talking, { canPublish: true })
+      )
       qall.value['cardTracksMap'] = ref(new Map([['TR', trackInfo]]))
 
       const rows = await openList()
@@ -200,9 +200,9 @@ describe('QallView', () => {
       'lets only those who can speak (%s) manage it',
       async canPublish => {
         qall.value['canPublish'] = ref(canPublish)
-        setRoom(
-          inRoom(`alice_${device(1)}`, true),
-          inRoom(`bob_${device(1)}`, false)
+        setParticipants(
+          connected(`alice_${device(1)}`, { canPublish: true }),
+          connected(`bob_${device(1)}`)
         )
         qall.value['pendingSpeakingPermissionUserIds'] = ref(new Set(['bob']))
 
@@ -221,7 +221,7 @@ describe('QallView', () => {
 
     it('has no permission in a call that is not a webinar', async () => {
       qall.value['isWebinar'] = ref(false)
-      setRoom(inRoom(`alice_${device(1)}`, true))
+      setParticipants(connected(`alice_${device(1)}`, { canPublish: true }))
 
       const rows = await openList()
 
@@ -235,7 +235,7 @@ describe('QallView', () => {
       ['CallControlButton', 'CallControlButtonSmall'].flatMap(name =>
         wrapper.findAllComponents({ name }).map(b => b.props('icon'))
       )
-    const note = 'ウェビナーのため視聴のみです'
+    const note = '視聴のみです'
     const speaking = ['screen-share', 'video-off', 'microphone-off']
     expect(icons()).toEqual(expect.arrayContaining(speaking))
     expect(wrapper.text()).toContain('ウェビナー')

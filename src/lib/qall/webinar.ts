@@ -24,3 +24,6 @@ const NO_SPEAKER_LEFT_MESSAGE =
 export const isNoSpeakerLeftError = (e: unknown) =>
   isAxiosError<{ message?: string }>(e) &&
   e.response?.data?.message === NO_SPEAKER_LEFT_MESSAGE
+
+/** 返事がなく、サーバーが変更したかどうか分からないか */
+export const hasNoResponse = (e: unknown) => isAxiosError(e) && !e.response

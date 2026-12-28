@@ -117,7 +117,6 @@ const onInput = (e: Event) => {
 
 <style lang="scss" module>
 .container {
-  gap: 8px;
   padding: 8px;
   border-bottom: 1px solid rgba(206, 214, 219, 0.2);
   display: flex;

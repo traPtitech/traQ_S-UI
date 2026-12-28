@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { User } from '@traptitech/traq'
-
 import {
   computed,
   onBeforeUnmount,
@@ -48,7 +46,6 @@ const {
   publishData,
   toggleMicMute,
   qallMitt,
-  rooms,
   canPublish,
   isWebinar,
   changeSpeakingPermission,
@@ -59,8 +56,7 @@ const {
   isMicStarting,
   isCameraStarting,
   isScreenShareStarting,
-  participantIdentities,
-  localIdentity,
+  participants,
   isSubView
 } = useQall()
 
@@ -154,34 +150,14 @@ const filteredParticipants = computed(() => {
     if (trackInfo.trackPublication?.kind !== 'audio') continue
     micTracks.set(trackInfo.identity, trackInfo)
   }
-
-  const room = rooms.value.find(r => r.channel.id === callingChannel.value)
-  const entries: {
-    user: User
-    identity: string
-    trackInfo: TrackInfo | undefined
-    canPublish: boolean
-  }[] = []
-  for (const participant of room?.participants ?? []) {
-    entries.push({
-      user: participant.user,
-      identity: participant.identity,
-      trackInfo: micTracks.get(participant.identity),
-      canPublish: participant.canPublish
-    })
-  }
-  // ルームの一覧にまだ載っていない人も、つながっていれば並べる
-  const knownIdentities = new Set(entries.map(e => e.identity))
-  for (const identity of new Set([
-    ...participantIdentities.value,
-    ...micTracks.keys()
-  ])) {
-    if (knownIdentities.has(identity)) continue
+  // マイクを使っていない端末も並べる
+  const entries = participants.value.flatMap(participant => {
+    const { identity } = participant
     const user = usersMap.value.get(userIdFromIdentity(identity))
-    if (!user) continue
-    const trackInfo = micTracks.get(identity)
-    entries.push({ user, identity, trackInfo, canPublish: !!trackInfo })
-  }
+    return user
+      ? [{ ...participant, user, trackInfo: micTracks.get(identity) }]
+      : []
+  })
 
   const positions = getDevicePositions(entries.map(e => e.identity))
   return groupByDevice(entries, e => e.identity).map(entry => ({
@@ -254,8 +230,8 @@ const toggleDanmaku = () => {
               </div>
             </div>
             <div :class="$style.verticalBar" />
-            <p v-if="isWebinar && !canPublish" :class="$style.listenerNote">
-              ウェビナーのため視聴のみです（発言権限を持つ人が付与できます）
+            <p v-if="!canPublish" :class="$style.listenerNote">
+              視聴のみです（発言権限を持つ人が付与できます）
             </p>
             <div
               v-if="canPublish && isScreenShareable"
@@ -324,7 +300,7 @@ const toggleDanmaku = () => {
                         :key="participant.identity"
                         :participant="participant.user"
                         :track-info="participant.trackInfo"
-                        :is-local="participant.identity === localIdentity"
+                        :is-local="participant.isLocal"
                         :device="participant.device"
                         :webinar="
                           isWebinar

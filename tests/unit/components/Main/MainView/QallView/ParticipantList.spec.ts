@@ -52,6 +52,20 @@ describe('ParticipantList', () => {
     ).toBeDefined()
   })
 
+  it.each([
+    [1, undefined],
+    [2, 'この人のすべての端末に反映されます']
+  ])(
+    'tells what a change reaches for someone with %s devices',
+    (count, title) => {
+      const row = mountRow({
+        device: { number: 1, count },
+        webinar: { canPublish: false, canManage: true }
+      })
+      expect(row.get('button').attributes('title')).toBe(title)
+    }
+  )
+
   it('shows listeners who can speak, but no button', () => {
     const row = mountRow({ webinar: { canPublish: true, canManage: false } })
     expect(row.text()).toContain('発言可')
