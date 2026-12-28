@@ -16,11 +16,17 @@ const audioElement = useTemplateRef<HTMLMediaElement>('audioElement')
 const { receivedAudio } = useLiveKitSDK()
 let voice: Voice | undefined
 
-onMounted(() => {
+const play = () => {
+  voice?.stop()
   const track = trackInfo.trackPublication?.track
-  if (!track || !audioElement.value) return
-  voice = receivedAudio.value?.play(track, audioElement.value, Number(volume))
-})
+  voice =
+    track && audioElement.value
+      ? receivedAudio.value?.play(track, audioElement.value, Number(volume))
+      : undefined
+}
+onMounted(play)
+// SIDは同じまま、トラックだけ替わることがある
+watch(() => trackInfo.trackPublication?.track, play, { flush: 'post' })
 watch(
   () => Number(volume),
   v => voice?.setVolume(v)

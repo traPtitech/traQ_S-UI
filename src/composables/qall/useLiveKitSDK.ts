@@ -272,7 +272,7 @@ function handleParticipantConnected(participant: Participant) {
   const isNew = !participantIdentities.value.includes(participant.identity)
   updateParticipants()
   if (!isNew || isSoundboardIdentity(participant.identity)) return
-  session.value?.mixer?.playFileSource('qall_joined').catch(warnSound)
+  session.value?.playSound('qall_joined').catch(warnSound)
 }
 
 async function handleParticipantDisconnected(participant: Participant) {
@@ -284,7 +284,7 @@ async function handleParticipantDisconnected(participant: Participant) {
   if (target?.isClosed || target?.room.state !== ConnectionState.Connected) {
     return
   }
-  target.mixer?.playFileSource('qall_left').catch(warnSound)
+  target.playSound('qall_left').catch(warnSound)
 }
 
 // 効果音が鳴らせなくても通話は続ける
@@ -342,7 +342,7 @@ const startSoundEffects = async (
     // 操作の直後かマイクを使っている間しか音を出せないブラウザでは、マイクを待つ
     await Promise.race([context.resume(), microphonePrepared])
     if (target.isClosed) return
-    await mixer.playFileSource('qall_start')
+    await target.playSound('qall_start')
   } catch (e) {
     if (!target.isClosed) warnSound(e)
   }

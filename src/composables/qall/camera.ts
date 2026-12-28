@@ -21,7 +21,8 @@ const virtualBackgroundAssetsPath =
 
 const { addErrorToast } = useToastStore()
 
-export type BackgroundType = 'original' | 'blur' | 'file' | 'screen'
+type ProcessedBackground = 'blur' | 'file' | 'screen'
+export type BackgroundType = 'original' | ProcessedBackground
 
 export type CameraOptions = {
   /** 使うカメラ。空なら、許可する前などでIDが分からないので、ブラウザに任せる */
@@ -85,7 +86,7 @@ export class Camera {
   private track?: LocalVideoTrack
 
   /**
-   * カメラを取り、背景を加工したトラックを用意する。
+   * カメラを取り、背景を選んでいれば加工したトラックを用意する。
    * 途中で止められたか、背景の画面選択を閉じたらundefined。失敗したら、取れた分を止めて投げる
    */
   async open(options: CameraOptions) {
@@ -117,11 +118,16 @@ export class Camera {
     return source
   }
 
-  /** 背景を加工したトラックを用意する。途中で止められたらundefined */
+  /** 公開するトラックを用意する。途中で止められたらundefined */
   private async process(
     source: MediaStreamVideoTrack,
     { backgroundType, backgroundFile }: CameraOptions
   ) {
+    // 加工すると、背景をそのまま映すときも人物を切り抜くモデルを読み込んで動かし続ける
+    if (backgroundType === 'original') {
+      this.track = new CameraTrack(source)
+      return this.stopIfLate() ? undefined : this.track
+    }
     const processor = new VirtualBackgroundProcessor(
       virtualBackgroundAssetsPath
     )
@@ -143,10 +149,9 @@ export class Camera {
 
   /** 背景を選んでいるのに実際の背景を映さないよう、用意できなければ投げる */
   private async prepareBackground(
-    type: BackgroundType,
+    type: ProcessedBackground,
     file: File | undefined
   ): Promise<VirtualBackgroundProcessorOptions> {
-    if (type === 'original') return {}
     if (type === 'blur') return { blurRadius: 10 }
     const hold = (dispose: () => void) => {
       this.disposeBackground = dispose
@@ -212,7 +217,7 @@ export class Camera {
   }
 }
 
-/** 加工した映像は止まったまま送られ続けるので、カメラを止める */
+/** 外れても公開は残り、相手には止まった映像が見え続けるので、カメラを止める */
 const stopLostCamera = async (
   target: CallSession,
   track: LocalVideoTrack,

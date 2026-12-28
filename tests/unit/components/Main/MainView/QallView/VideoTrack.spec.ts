@@ -31,6 +31,28 @@ describe('VideoTrack', () => {
     expect(attachedElements.size).toBe(0)
   })
 
+  it('shows the track that replaced the previous one of the same SID', async () => {
+    const attached: string[] = []
+    const trackOf = (name: string) => ({
+      attach: () => attached.push(name),
+      detach: () => attached.splice(attached.indexOf(name), 1)
+    })
+    const infoOf = (publication: object) =>
+      ({ trackPublication: publication }) as unknown as TrackInfo
+    const publication = { trackSid: 'TR_video', track: trackOf('first') }
+    const wrapper = mount(VideoTrack, {
+      props: { trackInfo: infoOf(publication) }
+    })
+    expect(attached).toEqual(['first'])
+
+    publication.track = trackOf('second')
+    await wrapper.setProps({ trackInfo: infoOf(publication) })
+    expect(attached).toEqual(['second'])
+
+    wrapper.unmount()
+    expect(attached).toEqual([])
+  })
+
   it('goes on playing after coming back from another screen', async () => {
     const play = vi
       .spyOn(HTMLMediaElement.prototype, 'play')

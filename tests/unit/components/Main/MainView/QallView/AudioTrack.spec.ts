@@ -45,4 +45,31 @@ describe('AudioTrack', () => {
     wrapper.unmount()
     expect(voice.stop).toHaveBeenCalledOnce()
   })
+
+  it('goes on with the track that replaced the previous one of the same SID', async () => {
+    const infoOf = (publication: object) =>
+      ({ trackPublication: publication }) as unknown as TrackInfo
+    const [first, second] = [{ name: 'first' }, { name: 'second' }]
+    const publication = { trackSid: 'TR_mic', track: first }
+    const wrapper = mount(AudioTrack, {
+      props: { trackInfo: infoOf(publication), volume: 1 }
+    })
+    const { element } = wrapper.find('audio')
+
+    // LiveKitは、前のトラックを外した知らせと新しいトラックの知らせを続けて送る
+    publication.track = second
+    await wrapper.setProps({ trackInfo: infoOf(publication), volume: 0.5 })
+
+    expect(play.mock.calls).toEqual([
+      [first, element, 1],
+      [second, element, 0.5]
+    ])
+    expect(voice.stop).toHaveBeenCalledOnce()
+    expect(voice.stop.mock.invocationCallOrder[0]).toBeLessThan(
+      play.mock.invocationCallOrder[1] ?? 0
+    )
+
+    wrapper.unmount()
+    expect(voice.stop).toHaveBeenCalledTimes(2)
+  })
 })
