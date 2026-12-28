@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   route: {} as Record<string, unknown>,
   channels: {} as Record<string, unknown>,
   getChannel: vi.fn(),
+  fetchThread: vi.fn(),
   fetchMessage: vi.fn(),
   fetchFileMetaData: vi.fn(),
   channelIdToLink: vi.fn(),
@@ -26,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('/@/store/entities/threads', () => ({
   useThreadsStore: () => ({
-    fetchThread: async (id: string) => (await mocks.getChannel(id))?.data
+    fetchThread: mocks.fetchThread
   })
 }))
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route }))
@@ -98,6 +99,9 @@ describe('useRouteWatcher channel routes', () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    mocks.fetchThread.mockImplementation(
+      async (id: string) => (await mocks.getChannel(id))?.data
+    )
     mocks.primaryView.value = { type: 'channel', channelId: '' }
     mocks.route = reactive({
       name: 'channel',
@@ -436,6 +440,97 @@ describe('useRouteWatcher channel routes', () => {
     await flushPromises()
     expect(mocks.changePrimaryViewToThread).not.toHaveBeenCalled()
     expect(mocks.replace).not.toHaveBeenCalled()
+  })
+
+  test('keeps a file closed while normalizing a thread URL', async () => {
+    const request = deferred<unknown>()
+    mocks.route['query'] = { file: 'file-id' }
+    mocks.fetchFileMetaData.mockResolvedValue({ channelId: threadId })
+    mocks.getChannel.mockReturnValue(request.promise)
+    mocks.channelIdToPathString.mockReturnValue('parent')
+
+    open()
+    await flushPromises()
+    expect(mocks.syncFileModal).toHaveBeenLastCalledWith('file-id')
+
+    mocks.route['query'] = {}
+    mocks.route['hash'] = '#latest'
+    await flushPromises()
+    expect(mocks.syncFileModal).toHaveBeenLastCalledWith(undefined)
+
+    request.resolve({
+      data: { id: threadId, parentId: 'parent-id', parentMessageId }
+    })
+    await flushPromises()
+
+    expect(mocks.getChannel).toHaveBeenCalledTimes(1)
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+      path: `/channels/parent/${threadId}`,
+      query: {},
+      hash: '#latest'
+    })
+  })
+
+  test('keeps a file opened while resolving a draft to an existing thread', async () => {
+    const request = deferred<unknown>()
+    mocks.channelPathStringToId.mockReturnValue('channel-id')
+    mocks.channelIdToPathString.mockReturnValue('parent')
+    mocks.route['query'] = { 'parent-message': parentMessageId }
+    mocks.fetchMessage.mockReturnValue(request.promise)
+    mocks.fetchFileMetaData.mockResolvedValue({ channelId: 'channel-id' })
+
+    open()
+    await flushPromises()
+
+    mocks.route['query'] = {
+      'parent-message': parentMessageId,
+      file: 'file-id'
+    }
+    mocks.route['hash'] = '#latest'
+    request.resolve({ channelId: 'channel-id', threadId })
+    await flushPromises()
+
+    expect(mocks.fetchMessage).toHaveBeenCalledTimes(1)
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+      path: `/channels/parent/${threadId}`,
+      query: { file: 'file-id' },
+      hash: '#latest'
+    })
+  })
+
+  test('reuses the thread fetched for a direct file link', async () => {
+    const channel = `parent/${threadId}`
+    mocks.route['name'] = 'file'
+    mocks.route['params'] = { id: 'file-id' }
+    mocks.route['query'] = {}
+    mocks.fetchFileMetaData.mockResolvedValue({ channelId: threadId })
+    mocks.channelIdToLink.mockReturnValue(`/channels/${channel}`)
+    mocks.channelIdToPathString.mockReturnValue('parent')
+    mocks.getChannel.mockResolvedValue({
+      data: { id: threadId, parentId: 'parent-id', parentMessageId }
+    })
+
+    open()
+    await flushPromises()
+    expect(mocks.replace).toHaveBeenCalledWith({
+      path: `/channels/${channel}`,
+      query: { file: 'file-id' },
+      hash: undefined
+    })
+
+    expect(mocks.fetchThread).toHaveBeenCalledExactlyOnceWith(threadId, {
+      force: true
+    })
+
+    mocks.route['name'] = 'channel'
+    mocks.route['params'] = { channel }
+    mocks.route['query'] = { file: 'file-id' }
+    await flushPromises()
+
+    expect(mocks.fetchThread).toHaveBeenLastCalledWith(threadId, {
+      force: false
+    })
+    expect(mocks.changePrimaryViewToThread).toHaveBeenCalledTimes(1)
   })
 
   test('syncs a file query without reloading the thread', async () => {

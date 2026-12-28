@@ -69,6 +69,9 @@ const useRouteWatcher = () => {
 
   const messageQuery = useMessageQuery()
   const fileQuery = useFileQuery()
+  const parentMessageQuery = computed(() =>
+    getFirstQuery(route.query['parent-message'])
+  )
 
   // ルート名とクエリを1つの computed にまとめ、同期の発火を1回にする
   const activeFileQuery = computed(() =>
@@ -94,10 +97,8 @@ const useRouteWatcher = () => {
     name: route.name,
     idParam: getFirstParam(route.params['id']),
     channelParam: getFirstParam(route.params['channel']),
-    userParam: getFirstParam(route.params['user']),
     currentRouteParam: state.currentRouteParam,
-    query: { ...route.query },
-    hash: route.hash,
+    parentMessageId: parentMessageQuery.value,
     entryMessageId: messageQuery.value
   })
   type RouteContext = {
@@ -118,7 +119,7 @@ const useRouteWatcher = () => {
     context.signal.throwIfAborted()
   }
 
-  let normalizedThreadRoute: string | undefined
+  let resolvedThreadLink: string | undefined
   const onRouteChangedToChannel = async (context: RouteContext) => {
     // チャンネルIDをチャンネルパスに変換するのに必要
     await context.wait(bothChannelsMapInitialFetchPromise)
@@ -130,8 +131,8 @@ const useRouteWatcher = () => {
     }
 
     const pathOrId = context.snapshot.channelParam ?? ''
-    const isNormalization = normalizedThreadRoute === pathOrId
-    normalizedThreadRoute = undefined
+    const reuseThread = resolvedThreadLink === constructChannelPath(pathOrId)
+    resolvedThreadLink = undefined
 
     const id = (() => {
       if (channelsMap.value.has(pathOrId)) {
@@ -150,7 +151,7 @@ const useRouteWatcher = () => {
         let channel
         try {
           channel = await context.wait(
-            fetchThread(threadId, { force: !isNormalization })
+            fetchThread(threadId, { force: !reuseThread })
           )
           context.signal.throwIfAborted()
         } catch {
@@ -177,12 +178,12 @@ const useRouteWatcher = () => {
           if (parentPath) {
             const threadPath = `${parentPath}/${channel.id}`
             if (pathOrId !== threadPath) {
-              normalizedThreadRoute = threadPath
+              resolvedThreadLink = constructChannelPath(threadPath)
               await context.wait(
                 router.replace({
-                  path: constructChannelPath(threadPath),
-                  query: context.snapshot.query,
-                  hash: context.snapshot.hash
+                  path: resolvedThreadLink,
+                  query: route.query,
+                  hash: route.hash
                 })
               )
               context.signal.throwIfAborted()
@@ -196,9 +197,7 @@ const useRouteWatcher = () => {
       return true
     }
 
-    const parentMessageId = getFirstQuery(
-      context.snapshot.query['parent-message']
-    )
+    const { parentMessageId } = context.snapshot
     if (parentMessageId && isUUID(parentMessageId)) {
       const view = primaryView.value
       if (
@@ -227,14 +226,14 @@ const useRouteWatcher = () => {
         const threadPath = parentPath
           ? `${parentPath}/${parentMessage.threadId}`
           : parentMessage.threadId
-        const query = { ...context.snapshot.query }
+        const query = { ...route.query }
         delete query['parent-message']
         delete query['message']
         await context.wait(
           router.replace({
             path: constructChannelPath(threadPath),
             query,
-            hash: context.snapshot.hash
+            hash: route.hash
           })
         )
         return true
@@ -332,10 +331,15 @@ const useRouteWatcher = () => {
       file.channelId ?? (await context.wait(getStartupChannelId()))
     context.signal.throwIfAborted()
 
+    let fetchedThread = false
+
     if (dmChannelsMap.value.has(channelId)) {
       await context.wait(usersMapInitialFetchPromise)
     } else if (!channelsMap.value.has(channelId)) {
-      await context.wait(fetchThread(channelId).catch(() => undefined))
+      const thread = await context.wait(
+        fetchThread(channelId, { force: true }).catch(() => undefined)
+      )
+      fetchedThread = !!thread
     }
     context.signal.throwIfAborted()
 
@@ -345,6 +349,8 @@ const useRouteWatcher = () => {
     const path =
       link ?? constructChannelPath(await context.wait(getStartupChannelPath()))
     context.signal.throwIfAborted()
+
+    if (link && fetchedThread) resolvedThreadLink = link
 
     await router.replace({
       path,
@@ -390,7 +396,7 @@ const useRouteWatcher = () => {
         return
       }
       if (!channelsMap.value.has(channelId)) {
-        normalizedThreadRoute = link.slice('/channels/'.length)
+        resolvedThreadLink = link
       }
       // paramsでchannelPathを指定すると/がエンコードされてバグる
       // https://github.com/traPtitech/traQ_S-UI/issues/1611
@@ -516,7 +522,7 @@ const useRouteWatcher = () => {
       () => state.currentRouteName,
       () => state.currentRouteParam,
       messageQuery,
-      () => getFirstQuery(route.query['parent-message'])
+      parentMessageQuery
     ],
     () => {
       if (isInitialized) void runRoute()
