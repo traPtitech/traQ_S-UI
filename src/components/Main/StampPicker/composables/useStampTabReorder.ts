@@ -69,9 +69,17 @@ export const useStampTabReorder = (
 
   watch([() => props.sortable, () => props.stampSets], cancel)
   useEventListener('blur', cancel)
-  useEventListener('keydown', event => {
-    if (event.key === 'Escape') cancel()
-  })
+
+  useEventListener(
+    'keydown',
+    event => {
+      if (event.key !== 'Escape' || !gesture) return
+
+      if (isDragging.value) event.stopPropagation()
+      cancel()
+    },
+    { capture: true }
+  )
 
   const onPointerDown = (event: PointerEvent, index: number) => {
     if (!event.isPrimary || event.button !== 0) return

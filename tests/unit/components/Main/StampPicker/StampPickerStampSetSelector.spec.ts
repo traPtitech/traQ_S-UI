@@ -50,7 +50,17 @@ const setup = () => {
     tab.element.dispatchEvent(event)
   }
 
-  return { wrapper, tab, pointer, capture }
+  const touchMove = () => {
+    const event = new TouchEvent('touchmove', {
+      bubbles: true,
+      cancelable: true
+    })
+
+    tab.element.dispatchEvent(event)
+    return event
+  }
+
+  return { wrapper, tab, pointer, capture, touchMove }
 }
 
 describe('StampPickerStampSetSelector', () => {
@@ -131,11 +141,42 @@ describe('StampPickerStampSetSelector', () => {
     }
   )
 
-  it('reorders tabs after a touch long press', () => {
+  it('consumes Escape before the search input only while dragging', () => {
     const { wrapper, pointer } = setup()
+    const input = document.createElement('input')
+    const reset = vi.fn((event: KeyboardEvent) => event.stopPropagation())
+
+    input.addEventListener('keydown', reset)
+    document.body.append(input)
+
+    const escape = () =>
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      )
+
+    try {
+      pointer('pointerdown')
+      pointer('pointermove', 150)
+      escape()
+      pointer('pointerup', 150)
+
+      expect(reset).not.toHaveBeenCalled()
+      expect(wrapper.emitted('update:tabOrder')).toBeUndefined()
+
+      escape()
+      expect(reset).toHaveBeenCalledOnce()
+    } finally {
+      input.remove()
+      wrapper.unmount()
+    }
+  })
+
+  it('reorders tabs after a touch long press', () => {
+    const { wrapper, pointer, touchMove } = setup()
 
     pointer('pointerdown', 116, 'touch')
     pointer('pointermove', 180, 'touch', 350)
+    expect(touchMove().defaultPrevented).toBe(true)
     pointer('pointerup', 180, 'touch', 400)
 
     expect(wrapper.emitted('update:tabOrder')).toEqual([
@@ -146,10 +187,11 @@ describe('StampPickerStampSetSelector', () => {
   })
 
   it('leaves an immediate touch swipe to native scrolling', () => {
-    const { wrapper, pointer } = setup()
+    const { wrapper, pointer, touchMove } = setup()
 
     pointer('pointerdown', 116, 'touch')
     pointer('pointermove', 180, 'touch')
+    expect(touchMove().defaultPrevented).toBe(false)
     pointer('pointerup', 180, 'touch')
     expect(wrapper.emitted('update:tabOrder')).toBeUndefined()
     wrapper.unmount()
