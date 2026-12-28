@@ -49,7 +49,10 @@ export const channelIdToSimpleChannelPath = (
     channel.parentId !== rootChannelId &&
     channel.parentId !== dmParentUuid
   ) {
-    channel = channelMap.get(channel.parentId)
+    const parentId = channel.parentId
+    if (res.some(c => c.id === parentId)) return []
+
+    channel = channelMap.get(parentId)
     if (channel) {
       res.unshift({ id: channel.id, name: channel.name })
     }

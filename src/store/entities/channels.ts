@@ -37,6 +37,24 @@ const getParentChannel = async (parentId: ChannelId) => {
   return fetchChannel(parentId)
 }
 
+const wouldCreateCycle = (
+  channel: NormalizedChannel,
+  parent: NormalizedChannel | undefined,
+  channels: ReadonlyMap<ChannelId, NormalizedChannel>
+) => {
+  const visited = new Set([channel.id])
+  let ancestor = channels.get(channel.parentId) ?? parent
+
+  while (ancestor) {
+    if (visited.has(ancestor.id)) return true
+
+    visited.add(ancestor.id)
+    ancestor = channels.get(ancestor.parentId)
+  }
+
+  return false
+}
+
 const getChannels = createSingleflight(apis.getChannels.bind(apis))
 const getUserDMChannel = createSingleflight(apis.getUserDMChannel.bind(apis))
 
@@ -135,6 +153,7 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
 
     entityMitt.emit('addChannel', channel)
   }
+
   const updateChannel = async ({
     channelId,
     dmUserId
@@ -142,7 +161,8 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     channelId: ChannelId | DMChannelId
     dmUserId?: UserId
   }) => {
-    const old = channelsMap.value.get(channelId)
+    const channels = channelsMap.value
+    const old = channels.get(channelId)
     // 元々存在していなかったものが来たら追加として処理する
     if (!old) {
       await addChannel({ channelId, dmUserId })
@@ -152,25 +172,36 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     // DMのときは変化しないはずなので処理しない
     if (dmUserId) return
 
-    const oldPath = channelIdToPathString(channelId, channelsMap.value)
+    const oldPath = channelIdToPathString(channelId, channels)
 
     const [channel, shared] = await getChannel(channelId)
     if (shared) return
 
-    // 親チャンネルが変わったときは`children`が不整合にならないように親チャンネルの情報を更新する
-    if (old.parentId !== channel.parentId) {
-      const oldParent = await getParentChannel(old.parentId)
-      const newParent = await getParentChannel(channel.parentId)
+    const moved =
+      channels === channelsMap.value && old.parentId !== channel.parentId
+    const oldParent = moved ? await getParentChannel(old.parentId) : undefined
+    const newParent = moved
+      ? await getParentChannel(channel.parentId)
+      : undefined
 
-      refreshParentChildren(oldParent)
-      refreshParentChildren(newParent)
+    // 一覧の再取得後に、それ以前の個別レスポンスを反映すると移動が巻き戻る
+    if (channels === channelsMap.value) {
+      if (moved && wouldCreateCycle(channel, newParent, channels)) {
+        // 親子を入れ替える移動が逆順に完了した場合は、整合した一覧で置き換える
+        await fetchChannels({ ignoreCache: true })
+      } else {
+        refreshParentChildren(oldParent)
+        refreshParentChildren(newParent)
+        setChannel(channel)
+      }
     }
 
-    setChannel(channel)
+    const newChannel = channelsMap.value.get(channelId)
+    if (!newChannel) return
 
     entityMitt.emit('updateChannel', {
       oldChannel: old,
-      newChannel: channel,
+      newChannel,
       oldPath
     })
   }

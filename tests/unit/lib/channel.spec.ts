@@ -25,6 +25,21 @@ describe('canCreateChildChannel', () => {
 })
 
 describe('channelIdToSimpleChannelPath', () => {
+  it('returns no path for a cyclic hierarchy', () => {
+    const cyclic = new Map([
+      [
+        'A',
+        { id: 'A', name: 'A', parentId: 'B', archived: false, children: ['B'] }
+      ],
+      [
+        'B',
+        { id: 'B', name: 'B', parentId: 'A', archived: false, children: ['A'] }
+      ]
+    ])
+
+    expect(channelIdToSimpleChannelPath('A', cyclic)).toEqual([])
+  })
+
   it('should return empty array if unknown channel id was passed', () => {
     expect(channelIdToSimpleChannelPath(unknownChannelId, channelMap)).toEqual(
       []

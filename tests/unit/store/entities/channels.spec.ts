@@ -98,6 +98,53 @@ describe.each([null, rootChannelId])('root parentId %s', root => {
     expect(store.channelsMap.value.get('parent')?.name).toBe('renamed')
   })
 
+  it('keeps the hierarchy acyclic when the second move completes first', async () => {
+    const store = useChannelsStore(createPinia())
+    const update = on.mock.calls.find(
+      ([event]) => event === 'CHANNEL_UPDATED'
+    )?.[1]
+
+    // A/B → A, B → B/A の順に移動し、B の最初の応答だけ遅延させる
+    store.channelsMap.value.set('A', channel('A', rootChannelId, ['B']))
+    store.channelsMap.value.set('B', channel('B', 'A'))
+
+    const emit = vi.spyOn(entityMitt, 'emit')
+    const movedB = channel('B', root)
+    const pending = Promise.withResolvers<{ data: typeof movedB }>()
+    const a = channel('A', 'B')
+    const b = channel('B', root, ['A'])
+
+    getChannel
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ data: a })
+      .mockResolvedValueOnce({ data: b })
+    getChannels.mockResolvedValueOnce({ data: { public: [a, b], dm: [] } })
+
+    update({ id: 'B' })
+    update({ id: 'A' })
+    await flushPromises()
+
+    const snapshot = () => [
+      store.channelsMap.value.get('A')?.parentId,
+      store.channelsMap.value.get('B')?.parentId,
+      store.channelsMap.value.get('B')?.children
+    ]
+    const beforeLateResponse = snapshot()
+
+    pending.resolve({ data: movedB })
+    await flushPromises()
+
+    expect(beforeLateResponse).toEqual(['B', rootChannelId, ['A']])
+    expect(snapshot()).toEqual(beforeLateResponse)
+    expect(emit).toHaveBeenCalledWith(
+      'updateChannel',
+      expect.objectContaining({
+        oldPath: 'A/B',
+        newChannel: channel('B', rootChannelId, ['A'])
+      })
+    )
+  })
+
   it('refreshes only real parents when moving to and from the root', async () => {
     const store = useChannelsStore(createPinia())
     const update = on.mock.calls.find(
@@ -123,6 +170,7 @@ describe.each([null, rootChannelId])('root parentId %s', root => {
       })
     }
 
+    expect(getChannels).not.toHaveBeenCalled()
     expect(getChannel.mock.calls).toEqual([
       ['child'],
       ['parent'],
