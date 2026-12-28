@@ -440,12 +440,12 @@ const unmuteMicrophone = async (
       return
     }
     if (isCancelled()) return
-    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
-    if (microphone.isUnplugged) {
+    // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す。待つ間にまた外れることもある
+    while (microphone.isUnplugged) {
       const connected = await microphone.reconnect(isCancelled)
+      if (isCancelled()) return
       if (connected?.usedFallback) notifyFallback(target)
     }
-    if (isCancelled()) return
     await microphone.track?.unmute()
   } catch (e) {
     if (isCancelled()) return
