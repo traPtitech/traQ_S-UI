@@ -1018,9 +1018,12 @@ describe('useLiveKitSDK sessions', () => {
     /** マイクをすべて外してオフになった後、ボタンを押すたびに答えを待たせる */
     const loseMicrophones = async () => {
       const first = microphone()
-      getUserMedia
-        .mockResolvedValueOnce(first)
-        .mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
+      const notFound = new DOMException('', 'NotFoundError')
+      getUserMedia.mockResolvedValueOnce(first).mockRejectedValueOnce(notFound)
+      // 選んだマイクがなければ、既定のマイクも探す
+      if (rtcSettings.audioInputDeviceId.value) {
+        getUserMedia.mockRejectedValueOnce(notFound)
+      }
       await join('a')
       at(first.getAudioTracks(), 0).end()
       await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
@@ -1094,7 +1097,7 @@ describe('useLiveKitSDK sessions', () => {
       expect(sdk.isMicOn.value).toBe(false)
     })
 
-    it('tells about the default microphone once, also when the button cancelled unmuting', async () => {
+    it('tells about the default microphone when it is used, not when unmuting was cancelled', async () => {
       rtcSettings.audioInputDeviceId.value = 'mic-a'
       onTestFinished(() => {
         rtcSettings.audioInputDeviceId.value = ''
@@ -1108,6 +1111,7 @@ describe('useLiveKitSDK sessions', () => {
         .mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
         .mockRejectedValueOnce(missing)
         .mockReturnValueOnce(found.promise)
+        .mockRejectedValueOnce(missing)
       await join('a')
       at(first.getAudioTracks(), 0).end()
       await vi.waitFor(() => expect(sdk.isMicOn.value).toBe(false))
@@ -1115,15 +1119,132 @@ describe('useLiveKitSDK sessions', () => {
       const unmuting = sdk.toggleMicTrack()
       await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(5))
       await sdk.toggleMicTrack()
-      found.resolve(microphone())
+      const unused = microphone()
+      found.resolve(unused)
       await unmuting
       expect(sdk.isMicOn.value).toBe(false)
+      expect(at(unused.getAudioTracks(), 0).stopped).toBe(true)
+      expect(addInfoToast).not.toHaveBeenCalled()
 
       await sdk.toggleMicTrack()
       expect(sdk.isMicOn.value).toBe(true)
       expect(addInfoToast).toHaveBeenCalledExactlyOnceWith(
         '設定されたマイクが見つからないため、既定のマイクを使用します'
       )
+    })
+
+    describe('when the chosen microphone is plugged in again meanwhile', () => {
+      const chosen = microphone
+      const missing = new DOMException('', 'OverconstrainedError')
+      beforeEach(() => {
+        rtcSettings.audioInputDeviceId.value = 'mic-a'
+      })
+      afterEach(() => {
+        rtcSettings.audioInputDeviceId.value = ''
+      })
+      const isStopped = (stream: Stream) =>
+        at(stream.getAudioTracks(), 0).stopped
+
+      it.each([
+        ['before', true],
+        ['after', false]
+      ])(
+        'uses it even if the default one of a cancelled unmute comes %s it',
+        async (_, isDefaultFirst) => {
+          const answers = await loseMicrophones()
+          getUserMedia.mockRejectedValueOnce(missing)
+          const cancelled = sdk.toggleMicTrack()
+          await vi.waitFor(() => expect(answers).toHaveLength(1))
+          await sdk.toggleMicTrack()
+          const unmuting = sdk.toggleMicTrack()
+          await vi.waitFor(() => expect(answers).toHaveLength(2))
+
+          const [byDefault, byChoice] = [microphone(), chosen()]
+          const answer = async (index: number, stream: Stream) => {
+            at(answers, index).resolve(stream)
+            await new Promise(r => setTimeout(r, 0))
+          }
+          if (isDefaultFirst) await answer(0, byDefault)
+          await answer(1, byChoice)
+          if (!isDefaultFirst) await answer(0, byDefault)
+          await Promise.all([cancelled, unmuting])
+
+          expect(sdk.isMicOn.value).toBe(true)
+          expect([isStopped(byDefault), isStopped(byChoice)]).toEqual([
+            true,
+            false
+          ])
+          expect(addInfoToast).not.toHaveBeenCalled()
+        }
+      )
+
+      it.each([
+        ['before', true],
+        ['after', false]
+      ])(
+        'uses it even if the default one taken in the background comes %s it',
+        async (_, isDefaultFirst) => {
+          const first = microphone()
+          const [byDefault, byChoice] = [microphone(), chosen()]
+          const [defaultAnswer, choiceAnswer] = [
+            defer<Stream>(),
+            defer<Stream>()
+          ]
+          getUserMedia
+            .mockResolvedValueOnce(first)
+            .mockRejectedValueOnce(missing)
+            .mockReturnValueOnce(defaultAnswer.promise)
+            .mockReturnValueOnce(choiceAnswer.promise)
+          await join('a')
+          await sdk.toggleMicTrack()
+          at(first.getAudioTracks(), 0).end()
+          await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3))
+          const unmuting = sdk.toggleMicTrack()
+          await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(4))
+
+          const answer = async (deferred: Deferred<Stream>, stream: Stream) => {
+            deferred.resolve(stream)
+            await new Promise(r => setTimeout(r, 0))
+          }
+          if (isDefaultFirst) await answer(defaultAnswer, byDefault)
+          await answer(choiceAnswer, byChoice)
+          if (!isDefaultFirst) await answer(defaultAnswer, byDefault)
+          await unmuting
+
+          expect(sdk.isMicOn.value).toBe(true)
+          expect([isStopped(byDefault), isStopped(byChoice)]).toEqual([
+            true,
+            false
+          ])
+        }
+      )
+
+      it('keeps the one taken in the background when unmuting finds no other', async () => {
+        const first = microphone()
+        const byDefault = microphone()
+        const defaultAnswer = defer<Stream>()
+        const choiceAnswer = defer<Stream>()
+        getUserMedia
+          .mockResolvedValueOnce(first)
+          .mockRejectedValueOnce(missing)
+          .mockReturnValueOnce(defaultAnswer.promise)
+          .mockReturnValueOnce(choiceAnswer.promise)
+          .mockRejectedValueOnce(new DOMException('', 'NotFoundError'))
+        await join('a')
+        await sdk.toggleMicTrack()
+        at(first.getAudioTracks(), 0).end()
+        await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3))
+        const unmuting = sdk.toggleMicTrack()
+        await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(4))
+        defaultAnswer.resolve(byDefault)
+        await new Promise(r => setTimeout(r, 0))
+        choiceAnswer.resolve(Promise.reject(missing) as never)
+        await unmuting
+
+        expect(sdk.isMicOn.value).toBe(true)
+        expect(isStopped(byDefault)).toBe(false)
+        expect(toast.addErrorToast).not.toHaveBeenCalled()
+      })
     })
 
     it('tells that the default microphone is used in place of the chosen one', async () => {
