@@ -1,6 +1,6 @@
 <template>
   <ClickOutside @click-outside="closeStampPicker">
-    <div :class="$style.container">
+    <div :class="$style.container" :style="{ '--stamp-size': stampSizeRem }">
       <div :class="$style.inputContainer">
         <FilterInput
           ref="filterInputRef"
@@ -70,6 +70,7 @@ import useEffectSelector from './composables/useEffectSelector'
 import useStampList from './composables/useStampList'
 import useStampPreselector from './composables/useStampPreselector'
 import useStampSetSelector from './composables/useStampSetSelector'
+import { stampSizeRem } from './stampSize'
 
 const { selectHandler, isEffectEnabled, closeStampPicker } = useStampPicker()
 const { isRecommendationEnabled } = useStampPickerSettings()
@@ -122,16 +123,29 @@ const onFilterEnter = () => {
 <style lang="scss" module>
 .container {
   @include background-primary;
-  width: 100%;
-  height: 320px;
-  max-width: 340px;
+
+  --picker-border: 2px;
+  --list-padding: 4px;
+  --picker-height: 320px;
+
+  --grid-width: calc(10 * var(--stamp-size) + var(--scrollbar-width) + 1px);
+  --picker-width: min(
+    100%,
+    max(
+      340px,
+      var(--grid-width) + var(--list-padding) + 2 * var(--picker-border)
+    )
+  );
+
+  width: var(--picker-width);
+  height: var(--picker-height);
   border-radius: 4px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   border: {
     style: solid;
-    width: 2px;
+    width: var(--picker-border);
     color: $theme-background-secondary-border;
   }
 }
@@ -147,7 +161,7 @@ const onFilterEnter = () => {
   margin-left: 8px;
 }
 .stampList {
-  padding-left: 4px;
+  padding-left: var(--list-padding);
 }
 .effectSelector {
   flex: 1 0;
