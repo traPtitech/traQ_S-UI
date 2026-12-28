@@ -28,24 +28,3 @@ await patchDependency(
   originalHeader,
   patchedHeader
 )
-
-// A fallback drag ending outside the list may produce no click. Only suppress
-// the click belonging to that gesture, never the next pointer or keyboard action.
-const clickGuard = `if (documentExists && !ChromeForAndroid) {
-  document.addEventListener('click', function (evt) {
-    if (ignoreNextClick) {`
-const patchedClickGuard = `if (documentExists && !ChromeForAndroid) {
-  const resetClickSuppression = () => {
-    ignoreNextClick = false;
-  };
-
-  document.addEventListener('pointerdown', resetClickSuppression, true);
-  document.addEventListener('keydown', resetClickSuppression, true);
-  document.addEventListener('click', function (evt) {
-    if (ignoreNextClick) {`
-
-await patchDependency(
-  'sortablejs/modular/sortable.esm.js',
-  clickGuard,
-  patchedClickGuard
-)
