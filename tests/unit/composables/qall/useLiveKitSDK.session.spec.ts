@@ -2375,6 +2375,33 @@ describe('useLiveKitSDK sessions', () => {
     ])
   })
 
+  it('tells only once that unmuting could not publish the microphone again', async () => {
+    await join('a')
+    await sdk.toggleMicTrack()
+    const { localParticipant } = room(0)
+    const [micTrack] = publishedTracks()
+    if (!micTrack) throw new Error('The microphone is not published')
+    await localParticipant.unpublishTrack(micTrack, false)
+    const publishing = defer()
+    localParticipant.publishTrack
+      .mockImplementationOnce(async () => {
+        await publishing.promise
+        throw new Error('disconnected')
+      })
+      .mockRejectedValueOnce(new Error('timeout'))
+
+    const unmuting = sdk.toggleMicTrack()
+    room(0).emit(RoomEvent.Reconnected)
+    await settle()
+    publishing.resolve()
+    await unmuting
+
+    expect(sdk.isMicOn.value).toBe(false)
+    expect(toast.addErrorToast.mock.calls).toEqual([
+      ['マイクの共有に失敗しました']
+    ])
+  })
+
   it('tells that LiveKit stopped the microphone and the camera in a long reconnect', async () => {
     await join('a')
     getUserMedia.mockResolvedValueOnce({
@@ -3516,7 +3543,8 @@ describe('useLiveKitSDK sessions', () => {
       const { fail, recover } = await setUp()
       await fail()
       recover()
-      await reconnect()
+      await room(0).republishAllTracks()
+      await settle()
       expect(toast.addErrorToast).toHaveBeenCalledOnce()
 
       room(0).localParticipant.setAttributes.mockRejectedValue(
