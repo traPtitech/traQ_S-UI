@@ -21,7 +21,7 @@ const stampPalettesMap = ref(new Map([[palette.id, palette]]))
 vi.mock('/@/store/app/featureFlagSettings', () => ({
   useFeatureFlagSettings: () => ({
     featureFlags: computed(() => ({
-      stamp_recommendation_v3: { enabled: recommendationsEnabled.value }
+      stamp_recommendation_v4: { enabled: recommendationsEnabled.value }
     }))
   })
 }))

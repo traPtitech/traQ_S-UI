@@ -40,7 +40,7 @@ export const featureFlagDescriptions = {
     endAt: new Date('9999-12-31T00:00')
   },
   // 旧フラグの保存値を引き継がず、既存ユーザーも有効な状態から始める
-  stamp_recommendation_v3: {
+  stamp_recommendation_v4: {
     title: 'スタンプのレコメンデーション',
     description:
       'スタンプピッカーにおすすめタブを追加し、タブの並び順を変更できるようにします。ホバーメニューの表示元は「スタンプパレット」設定で選べます。',

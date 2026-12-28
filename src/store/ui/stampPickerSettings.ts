@@ -56,7 +56,7 @@ const useStampPickerSettingsPinia = defineStore(
     const { initialRecentStamps, stampsMap } = useStampsStore()
 
     const isRecommendationEnabled = computed(
-      () => featureFlags.value.stamp_recommendation_v3.enabled
+      () => featureFlags.value.stamp_recommendation_v4.enabled
     )
     const defaultTab = computed(() =>
       isRecommendationEnabled.value ? recommendationTab : historyTab
