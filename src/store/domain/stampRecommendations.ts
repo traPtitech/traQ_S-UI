@@ -80,7 +80,7 @@ export const useTopStampIds = () => {
   const { recentStampIds } = useStampHistory()
 
   const topStampIds = computed(() =>
-    featureFlags.value.stamp_recommendation_v3.enabled
+    featureFlags.value.stamp_recommendation_v4.enabled
       ? stampRecommendations.value
       : recentStampIds.value
   )
