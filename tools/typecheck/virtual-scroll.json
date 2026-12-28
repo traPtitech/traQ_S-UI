@@ -1,0 +1,1 @@
+{ "extends": ["../../tests/e2e/virtual-scroll/tsconfig.json", "./vue.json"] }

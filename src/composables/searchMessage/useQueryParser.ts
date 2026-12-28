@@ -1,9 +1,10 @@
-import type { Channel, DMChannel, User, UserGroup } from '@traptitech/traq'
+import type { DMChannel, User, UserGroup } from '@traptitech/traq'
 
 import type { Ref } from 'vue'
 
 import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
 import { channelIdToPathString } from '/@/lib/channel'
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import type { StoreForParser } from '/@/lib/searchMessage/parserBase'
 import {
   createQueryParser,
@@ -36,7 +37,7 @@ const getStoreForParser = ({
   fetchUserGroupByName
 }: {
   primaryView: Ref<PrimaryViewInformation>
-  channelsMap: Ref<ReadonlyMap<ChannelId, Channel>>
+  channelsMap: Ref<ReadonlyMap<ChannelId, NormalizedChannel>>
   dmChannelsMap: Ref<ReadonlyMap<DMChannelId, DMChannel>>
   userIdToDmChannelIdMap: Ref<ReadonlyMap<UserId, DMChannelId>>
   usersMap: Ref<ReadonlyMap<UserId, User>>

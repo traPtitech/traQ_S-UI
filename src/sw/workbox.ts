@@ -74,7 +74,8 @@ export const setupWorkbox = () => {
         new RegExp('/messages/'),
         new RegExp('/files/'),
         new RegExp('/clip-folders/'),
-        new RegExp('/group-manager/'),
+        new RegExp('^/groups(?:[/?]|$)'),
+        new RegExp('^/group-manager(?:[/?]|$)'), // TODO: しばらくたったら消す
         new RegExp('/settings/'),
         new RegExp('/share-target'),
         new RegExp('/login'),

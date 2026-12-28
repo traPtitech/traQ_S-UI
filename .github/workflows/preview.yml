@@ -52,5 +52,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            COMMIT_HASH=${{ github.event.pull_request.head.sha }}
           # NOTE: once https://github.com/argoproj/argo-cd/pull/13199 is released we can use short sha
           tags: ghcr.io/traptitech/${{ env.IMAGE_NAME }}:preview-${{ env.PR_NUMBER }}-${{ github.event.pull_request.head.sha }}
