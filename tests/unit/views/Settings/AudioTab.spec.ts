@@ -98,6 +98,30 @@ describe('AudioTab', () => {
     )
   })
 
+  it('can upload without the stamp chosen before', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    const buttonOf = (label: string) =>
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === label)
+    expect(buttonOf('スタンプを外す')).toBeUndefined()
+
+    buttonOf('アイコンスタンプを選択 (任意)')?.vm.$emit('click')
+    useStampPicker().selectHandler.value({ id: 'stamp' })
+    await flushPromises()
+    buttonOf('スタンプを外す')?.vm.$emit('click')
+    await flushPromises()
+    expect(buttonOf('スタンプを外す')).toBeUndefined()
+
+    buttonOf('アップロード')?.vm.$emit('click')
+    await flushPromises()
+    expect(apis.postSoundboard).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'sound',
+      undefined
+    )
+  })
+
   it('tells which files are accepted only when the server rejects the file', async () => {
     const upload = async (status: number) => {
       const wrapper = await selectFile('sound.mp3')

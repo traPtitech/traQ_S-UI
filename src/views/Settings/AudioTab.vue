@@ -33,7 +33,14 @@
             required
           />
         </div>
-        <AStamp v-if="stampId" :stamp-id="stampId" :size="32" />
+        <div v-if="stampId" :class="$style.chosenStamp">
+          <AStamp :stamp-id="stampId" :size="32" />
+          <FormButton
+            label="スタンプを外す"
+            type="secondary"
+            @click="stampId = ''"
+          />
+        </div>
         <div ref="stampPickerButton">
           <FormButton
             label="アイコンスタンプを選択 (任意)"
@@ -226,7 +233,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 16px;
 }
-.nameInput {
+.nameInput,
+.chosenStamp {
   display: flex;
   align-items: center;
   gap: 8px;
