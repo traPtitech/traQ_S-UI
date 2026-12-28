@@ -1,12 +1,15 @@
 <template>
   <div :class="$style.container">
-    <span :class="ancestorsPath[0] ? $style.ancestorHash : $style.currentHash">
+    <span v-if="ancestorsPath.length === 0" :class="$style.currentHash">
       <slot name="icon">#</slot>
     </span>
     <span v-for="(ancestor, i) in ancestorsPath" :key="i">
-      <router-link :to="ancestor.link" :class="$style.ancestor">{{
-        isMobile ? ancestor.name[0] : ancestor.name
-      }}</router-link>
+      <router-link :to="ancestor.link" :class="$style.ancestor">
+        <span v-if="i === 0" :class="$style.ancestorHash">
+          <slot name="icon">#</slot>
+        </span>
+        <span>{{ isMobile ? ancestor.name[0] : ancestor.name }}</span>
+      </router-link>
       <span
         :class="$style.ancestorSeparator"
         :data-is-primary="$boolAttr(pathInfoList.length <= 1)"
@@ -71,8 +74,13 @@ const currentChannelLastPath = computed(
   @include color-ui-secondary-inactive;
   @include size-body1;
   cursor: pointer;
-  &:hover {
+  &:hover,
+  &:focus-visible {
     @include color-ui-secondary;
+
+    .ancestorHash {
+      @include color-ui-primary;
+    }
   }
 }
 .ancestorSeparator {
@@ -91,12 +99,12 @@ const currentChannelLastPath = computed(
 .currentHash {
   @include size-h1;
   user-select: none;
-  margin-right: 0.375rem;
+  margin-right: 0.125rem;
 }
 .ancestorHash {
   @include color-ui-primary-inactive;
   @include size-h1;
-  margin-right: 0.5rem;
+  margin-right: 0.125rem;
   user-select: none;
 }
 </style>

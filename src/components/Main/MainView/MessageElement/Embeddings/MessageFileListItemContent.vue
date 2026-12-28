@@ -1,8 +1,9 @@
 <template>
-  <router-link
-    :to="fileLink"
+  <a
+    :href="fileLink"
     :class="$style.container"
     :data-is-white="$boolAttr(isWhite)"
+    @click="onFileLinkClick"
   >
     <FileDescription
       :file-id="fileId"
@@ -10,7 +11,7 @@
       is-ellipsis
       :class="$style.description"
     />
-  </router-link>
+  </a>
 </template>
 
 <script lang="ts" setup>
@@ -28,7 +29,7 @@ const props = withDefaults(
   }
 )
 
-const { fileLink } = useFileMeta(props)
+const { fileLink, onFileLinkClick } = useFileMeta(props)
 </script>
 
 <style lang="scss" module>

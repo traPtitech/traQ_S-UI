@@ -62,6 +62,7 @@
 import { computed } from 'vue'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
+import { useCloseOnMainViewInactive } from '/@/composables/mainView/useMainViewActivity'
 import useResponsive from '/@/composables/useResponsive'
 import useToggle from '/@/composables/utils/useToggle'
 
@@ -100,6 +101,8 @@ const {
   toggle: togglePopupMenu,
   close: closePopupMenu
 } = useToggle(false)
+
+useCloseOnMainViewInactive(closePopupMenu)
 
 const onClickNotification = () => {
   if (!props.notification.disabled) emit('clickNotification')

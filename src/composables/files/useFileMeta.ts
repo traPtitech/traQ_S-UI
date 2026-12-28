@@ -17,7 +17,8 @@ const useFileMeta = (props: {
   const { dmChannelsMap } = useChannelsStore()
 
   const fileMeta = computed(() => fileMetaDataMap.value.get(props.fileId))
-  const { fileLink, onFileDownloadLinkClick } = useFileLink(props)
+  const { fileLink, onFileLinkClick, onFileDownloadLinkClick } =
+    useFileLink(props)
   const fileRawPath = computed(() =>
     fileMeta.value ? buildFilePath(fileMeta.value.id) : ''
   )
@@ -40,6 +41,7 @@ const useFileMeta = (props: {
   return {
     fileMeta,
     fileLink,
+    onFileLinkClick,
     fileRawPath,
     fileType,
     isAnimatedImage,

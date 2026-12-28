@@ -242,6 +242,36 @@ describe('ChannelTree scroll correction', () => {
       )
     }
 
+    it('DOM への接続前は推定される高さを使い、接続後に実測する', async () => {
+      const { instance, scrollElement } = await setup()
+      const element = document.createElement('div')
+      element.dataset['index'] = '0'
+
+      vi.spyOn(element, 'getBoundingClientRect').mockImplementation(
+        () => new DOMRect(0, 0, 320, element.isConnected ? 54 : 0)
+      )
+
+      instance.measureElement(element)
+      await nextTick()
+
+      expect(instance.measurementsCache[0]?.size).toBe(36)
+      expect(instance.getTotalSize()).toBe(1800)
+      expect(scrollElement.scrollTo).not.toHaveBeenCalled()
+
+      document.body.append(element)
+
+      try {
+        instance.measureElement(element)
+        await nextTick()
+
+        expect(instance.measurementsCache[0]?.size).toBe(54)
+        expect(instance.getTotalSize()).toBe(1818)
+        expect(scrollElement.scrollTop).toBe(198)
+      } finally {
+        element.remove()
+      }
+    })
+
     it('初期状態が非表示の場合も推定した行の高さを保つ', async () => {
       const { instance, scrollElement } = await setup(false, false)
 
@@ -290,6 +320,40 @@ describe('ChannelTree scroll correction', () => {
         expect(scrollElement.scrollTop).toBe(scrollTop + (measured ? 36 : 72))
       }
     )
+
+    it('再表示直後のスクロール中に上方の行の高さが変わっても位置を補正しない', async () => {
+      const { instance, scrollElement, setVisible } = await setup()
+      await setVisible(false)
+      await setVisible(true)
+
+      scrollElement.scrollTop = 220
+      scrollElement.dispatchEvent(new Event('scroll'))
+
+      await vi.advanceTimersByTimeAsync(50)
+      measureRow(instance, 72)
+      await nextTick()
+
+      expect(instance.itemSizeCache.get('/0')).toBe(72)
+      expect(scrollElement.scrollTop).toBe(220)
+      expect(scrollElement.scrollTo).not.toHaveBeenCalled()
+    })
+
+    it('再表示後にスクロール操作がなければ停止中の高さ補正を再開する', async () => {
+      const { instance, scrollElement, setVisible } = await setup()
+      scrollElement.scrollTop = 220
+      scrollElement.dispatchEvent(new Event('scroll'))
+
+      await setVisible(false)
+      await vi.advanceTimersByTimeAsync(150)
+      expect(instance.isScrolling).toBe(true)
+
+      await setVisible(true)
+      await vi.advanceTimersByTimeAsync(50)
+      measureRow(instance, 72)
+      await nextTick()
+
+      expect(scrollElement.scrollTop).toBe(256)
+    })
 
     it('再表示直後に隠した場合は実測の再開を取り消す', async () => {
       const { instance, scrollElement, setVisible } = await setup()

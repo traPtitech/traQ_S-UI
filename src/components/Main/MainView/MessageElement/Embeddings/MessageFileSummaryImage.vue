@@ -1,12 +1,12 @@
 <template>
-  <RouterLink
-    :to="fileLink"
+  <a
+    :href="fileLink"
     :class="$style.container"
     :style="containerStyle"
-    @click.stop
+    @click.stop="onFileLinkClick"
   >
     <PlayIcon v-if="isAnimatedImage" :class="$style.playIcon" />
-  </RouterLink>
+  </a>
 </template>
 
 <script lang="ts" setup>
@@ -20,7 +20,8 @@ const props = defineProps<{
   fileId: FileId
 }>()
 
-const { fileLink, fileThumbnailPath, isAnimatedImage } = useFileThumbnail(props)
+const { fileLink, onFileLinkClick, fileThumbnailPath, isAnimatedImage } =
+  useFileThumbnail(props)
 const containerStyle = computed(() => ({
   backgroundImage: `url(${fileThumbnailPath.value})`
 }))

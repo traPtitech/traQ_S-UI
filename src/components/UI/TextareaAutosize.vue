@@ -24,7 +24,9 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import autosize from 'autosize'
 
+import useBoxSize from '/@/composables/dom/useBoxSize'
 import useOnInput from '/@/composables/useOnInput'
+import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 
 const modelValue = defineModel<string>({
   required: true
@@ -50,6 +52,8 @@ const emit = defineEmits<{
 const onInput = useOnInput(modelValue)
 
 const textareaEle = ref<HTMLTextAreaElement | null>(null)
+const { width } = useBoxSize(textareaEle)
+const widthUpdateFrame = createAnimationFrameController()
 
 const focus = () => {
   textareaEle.value?.focus()
@@ -71,8 +75,17 @@ onMounted(() => {
     autosize(textareaEle.value)
   }
 })
-watch([modelValue], autosizeUpdateTextarea)
+
+watch(modelValue, autosizeUpdateTextarea)
+
+watch(width, () => {
+  // ResizeObserver の通知中に高さを変更すると、同じ要素の再計測が発生する。
+  widthUpdateFrame.request(autosizeUpdateTextarea)
+})
+
 onBeforeUnmount(() => {
+  widthUpdateFrame.cancel()
+
   if (textareaEle.value) {
     autosize.destroy(textareaEle.value)
   }

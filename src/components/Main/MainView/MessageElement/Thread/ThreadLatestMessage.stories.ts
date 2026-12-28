@@ -99,6 +99,7 @@ const meta = {
         isAnimatedImage: false,
         createdAt: author.updatedAt,
         thumbnails: [],
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- スレッド用 SDK の FileInfo では必須のため
         thumbnail: null,
         channelId: null,
         uploaderId: author.id
