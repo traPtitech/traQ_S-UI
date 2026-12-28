@@ -181,7 +181,23 @@ describe('CameraDetailSetting', () => {
     await settings.updateVideoInputs()
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.text()).not.toContain('未接続')
+    const [shown] =
+      wrapper.find<HTMLSelectElement>('#camera-select').element.selectedOptions
+    expect(shown?.text).toBe('選択中のカメラ')
+  })
+
+  it('keeps a camera chosen while another one is being started', async () => {
+    navigator.mediaDevices.enumerateDevices = async () =>
+      [{ kind: 'videoinput', deviceId: '', label: '' }] as MediaDeviceInfo[]
+    const { settings } = await setup()
+    addCameraTrack.mockImplementationOnce(async () => {
+      settings.selectedCameraId.value = 'back'
+      return { deviceId: 'front' }
+    })
+
+    await settings.startCamera()
+
+    expect(settings.selectedCameraId.value).toBe('back')
   })
 
   it('shows the latest cameras when an older list arrives later', async () => {

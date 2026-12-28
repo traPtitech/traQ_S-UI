@@ -18,15 +18,15 @@ const selectedCameraId = computed({
     chosenCameraId.value = id
   }
 })
-/** 使っている間しかIDを返さないブラウザもあるので、IDが分からないカメラだけなら、外れたとは言わない */
-const isSelectedCameraMissing = computed(() => {
+/** 選んだカメラが一覧にないときに見せる名前 */
+const unlistedCameraName = computed(() => {
   const ids = videoInputs.value.map(d => d.deviceId)
+  if (chosenCameraId.value === '' || ids.includes(chosenCameraId.value)) {
+    return undefined
+  }
+  // 使っている間しかIDを返さないブラウザもあるので、IDが分からないカメラだけなら、外れたとは言わない
   const areIdsHidden = ids.length > 0 && ids.every(id => id === '')
-  return (
-    chosenCameraId.value !== '' &&
-    !areIdsHidden &&
-    !ids.includes(chosenCameraId.value)
-  )
+  return areIdsHidden ? '選択中のカメラ' : '選択中のカメラ（未接続）'
 })
 
 let latestList = 0
@@ -63,8 +63,8 @@ export const useCameraSettings = () => {
       backgroundType.value,
       backgroundFile.value
     )
-    // ブラウザの許可の画面で選んだカメラを、次も使う
-    if (started && requestedId === '') {
+    // ブラウザの許可の画面で選んだカメラを、次も使う。待つ間に選び直していたら、そちらを使う
+    if (started && requestedId === '' && chosenCameraId.value === '') {
       chosenCameraId.value = started.deviceId ?? ''
     }
     // 許可するまで名前とIDは分からず、使えなかったカメラは外れているかもしれないので、一覧を取り直す
@@ -75,7 +75,7 @@ export const useCameraSettings = () => {
     supportedBackgrounds: getSupportedBackgrounds(),
     videoInputs,
     selectedCameraId,
-    isSelectedCameraMissing,
+    unlistedCameraName,
     backgroundType,
     backgroundFile,
     updateVideoInputs,
