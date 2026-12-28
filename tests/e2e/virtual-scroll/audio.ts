@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 
 import mitt from 'mitt'
 
@@ -9,11 +9,11 @@ const unexpectedAudio = () => {
 }
 
 export const useLiveKitSDK = () => ({
+  session: shallowRef(undefined),
   joinRoom: unexpectedAudio,
   leaveRoom: unexpectedAudio,
   addScreenShareTrack: unexpectedAudio,
   addCameraTrack: unexpectedAudio,
-  backgroundFile: ref(undefined),
   stopCamera: unexpectedAudio,
   stopScreenShare: unexpectedAudio,
   receivedAudio: ref(undefined),

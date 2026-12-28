@@ -15,6 +15,25 @@ const isElement = (player: AudioPlayer) => player instanceof HTMLMediaElement
 export const canChangeSpeaker = (player: AudioPlayer) =>
   typeof (player as WithSinkId).setSinkId === 'function'
 
+/** 受信した音声を鳴らすcontext。作れなければundefinedで、audio要素からそのまま鳴らす */
+export const createPlaybackContext = () => {
+  try {
+    return new AudioContext()
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.warn('[Qall] Web Audio is not available', e)
+    return undefined
+  }
+}
+
+/** 通話の音を鳴らすスピーカーを選べるか。受信した音声を鳴らすもので決まる */
+export const isSpeakerSelectable = () =>
+  canChangeSpeaker(
+    typeof AudioContext === 'undefined'
+      ? HTMLMediaElement.prototype
+      : AudioContext.prototype
+  )
+
 export type SinkIdResult = 'applied' | 'unsupported' | 'failed'
 
 /** 出力先がこのスピーカーになっているか */

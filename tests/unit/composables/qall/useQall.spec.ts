@@ -1,18 +1,16 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 
+import type { Room } from 'livekit-client'
 import mitt from 'mitt'
 
+import { CallSession } from '/@/composables/qall/callSession'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import type { AudioOutput } from '/@/lib/qall/audioOutput'
+import type { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 
 const sdk = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
   useLiveKitSDK: () => sdk.value
-}))
-const { clearParticipantVolumes } = vi.hoisted(() => ({
-  clearParticipantVolumes: vi.fn()
-}))
-vi.mock('/@/composables/qall/useQallVolume', () => ({
-  clearParticipantVolumes
 }))
 const settings = vi.hoisted(() => ({
   restoringPromise: Promise.resolve(),
@@ -54,8 +52,30 @@ vi.mock('/@/store/ui/toast', () => ({
 const changeParticipantRole = vi.hoisted(() => vi.fn())
 vi.mock('/@/lib/apis', () => ({ default: { changeParticipantRole } }))
 
+let session = shallowRef<CallSession>()
+const connect = async (channelId: string) => {
+  session.value = new CallSession(
+    channelId,
+    {} as Room,
+    {} as AudioOutput,
+    {} as ReceivedAudio,
+    { deviceId: '', noiseSuppression: 'none', noiseGateThreshold: -100 }
+  )
+  session.value.joined.value = true
+}
+/** 通話はすぐに終わるが、退出音は鳴り終わらない */
+const leaveWithEndlessSound = () => {
+  session.value = undefined
+  return new Promise<void>(() => undefined)
+}
+const setSdk = (parts: Record<string, unknown> = {}) => {
+  sdk.value = { session, tracksMap: ref(new Map()), qallMitt: mitt(), ...parts }
+}
+
 describe('useQall', () => {
   beforeEach(() => {
+    // 前のテストで読み込んだuseQallが見ている通話とは分ける
+    session = shallowRef()
     vi.resetModules()
     vi.clearAllMocks()
     myId.value = 'me'
@@ -65,7 +85,8 @@ describe('useQall', () => {
 
   it('follows the enlarged track instead of holding an old one', async () => {
     const tracksMap = ref(new Map<string, TrackInfo>())
-    sdk.value = { tracksMap, qallMitt: mitt() }
+    setSdk({ tracksMap })
+    await connect('a')
     const { useQall } = await import('/@/composables/qall/useQall')
     const { selectedSid, selectedTrack } = useQall()
     const before = { identity: 'before' } as TrackInfo
@@ -83,7 +104,7 @@ describe('useQall', () => {
   })
 
   it('counts a person once even when they join from two devices', async () => {
-    sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt() }
+    setSdk()
     const { useQall } = await import('/@/composables/qall/useQall')
     const participants = ['alice', 'bob', 'alice'].map(id => ({ user: { id } }))
     rooms.value = [{ channel: { id: 'channel' }, participants }]
@@ -106,11 +127,10 @@ describe('useQall', () => {
         ['TR_oldShareAudio', info('alice', 'audio', 'unknown')]
       ])
     )
-    sdk.value = {
+    setSdk({
       tracksMap,
-      screenShareTrackSidMap: ref(new Map([['TR_share', 'TR_oldShareAudio']])),
-      qallMitt: mitt()
-    }
+      screenShareTrackSidMap: ref(new Map([['TR_share', 'TR_oldShareAudio']]))
+    })
     const { useQall } = await import('/@/composables/qall/useQall')
     const { cardTracksMap, isScreenShareAudio } = useQall()
 
@@ -123,14 +143,9 @@ describe('useQall', () => {
   })
 
   it('can join again while the last call is still ending', async () => {
-    const joinRoom = vi.fn(async () => true)
-    const leaveRoom = vi.fn(() => new Promise(() => undefined))
-    sdk.value = {
-      tracksMap: ref(new Map()),
-      qallMitt: mitt(),
-      joinRoom,
-      leaveRoom
-    }
+    const joinRoom = vi.fn(connect)
+    const leaveRoom = vi.fn(leaveWithEndlessSound)
+    setSdk({ joinRoom, leaveRoom })
     const { useQall } = await import('/@/composables/qall/useQall')
     const { joinQall, callingChannel } = useQall()
     await joinQall('a')
@@ -148,41 +163,54 @@ describe('useQall', () => {
     ['being disconnected', true]
   ])('drops what belongs to the call when %s', async (_, isDisconnected) => {
     const qallMitt = mitt<{ disconnected: void }>()
-    sdk.value = {
-      tracksMap: ref(new Map()),
-      qallMitt,
-      joinRoom: async () => true,
-      leaveRoom: () => new Promise(() => undefined)
-    }
+    setSdk({ qallMitt, joinRoom: connect, leaveRoom: leaveWithEndlessSound })
     const { useQall } = await import('/@/composables/qall/useQall')
-    const { joinQall, leaveQall, callingChannel, isSubView } = useQall()
+    const { joinQall, leaveQall, ...qall } = useQall()
+    const { callingChannel, isSubView, selectedSid, backgroundFile } = qall
+    const view = () => [
+      callingChannel.value,
+      isSubView.value,
+      selectedSid.value,
+      backgroundFile.value
+    ]
+    const file = new File([], 'background.png', { type: 'image/png' })
+    const change = () => {
+      isSubView.value = true
+      selectedSid.value = 'TR_v'
+      backgroundFile.value = file
+    }
     await joinQall('a')
-    isSubView.value = true
+    change()
+    expect(view()).toEqual(['a', true, 'TR_v', file])
     expect(tts.stop).not.toHaveBeenCalled()
-    expect(clearParticipantVolumes).not.toHaveBeenCalled()
 
-    if (isDisconnected) qallMitt.emit('disconnected')
-    else void leaveQall()
-    expect(callingChannel.value).toBe('')
-    expect(isSubView.value).toBe(false)
+    if (isDisconnected) {
+      session.value = undefined
+      qallMitt.emit('disconnected')
+    } else void leaveQall()
+    expect(view()).toEqual(['', false, undefined, undefined])
     expect(tts.stop).toHaveBeenCalledOnce()
-    expect(clearParticipantVolumes).toHaveBeenCalledOnce()
     expect(addErrorToast.mock.calls).toEqual(
       isDisconnected ? [['通話から切断されました']] : []
     )
+
+    // 選んでいる間に通話が終わったファイルなども残さない
+    change()
+    await joinQall('b')
+    expect(view()).toEqual(['b', false, undefined, undefined])
   })
 
   describe('changing the speaking permission', () => {
     const success = { data: { results: [{ status: 'success' }] } }
     const confirm = vi.fn(() => true)
     const setUp = async () => {
-      sdk.value = {
-        tracksMap: ref(new Map()),
+      setSdk({
         participants,
-        qallMitt: mitt(),
-        joinRoom: async () => true,
-        leaveRoom: async () => undefined
-      }
+        joinRoom: connect,
+        leaveRoom: async () => {
+          session.value = undefined
+        }
+      })
       const { useQall } = await import('/@/composables/qall/useQall')
       const qall = useQall()
       await qall.joinQall('a')
@@ -314,8 +342,8 @@ describe('useQall', () => {
   })
 
   it('can join after a try made before the user was loaded', async () => {
-    const joinRoom = vi.fn(async () => true)
-    sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
+    const joinRoom = vi.fn(connect)
+    setSdk({ joinRoom })
     const { useQall } = await import('/@/composables/qall/useQall')
     const { joinQall } = useQall()
     myId.value = undefined
@@ -328,11 +356,7 @@ describe('useQall', () => {
   })
 
   it('reads aloud what others post to the channel of the call', async () => {
-    sdk.value = {
-      tracksMap: ref(new Map()),
-      qallMitt: mitt(),
-      joinRoom: async () => true
-    }
+    setSdk({ joinRoom: connect })
     const { useQall } = await import('/@/composables/qall/useQall')
     const post = (channelId: string, userId: string) =>
       messageListeners.get('addMessage')?.({
@@ -360,8 +384,8 @@ describe('useQall', () => {
   })
 
   describe('when joining', () => {
-    const setUp = async (joinRoom: () => Promise<boolean>) => {
-      sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
+    const setUp = async (joinRoom: (channelId: string) => Promise<void>) => {
+      setSdk({ joinRoom })
       const { useQall } = await import('/@/composables/qall/useQall')
       return useQall()
     }
@@ -369,7 +393,7 @@ describe('useQall', () => {
     it('tells the user when it fails, and can try again', async () => {
       vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
       const joinRoom = vi
-        .fn(async () => true)
+        .fn(connect)
         .mockRejectedValueOnce(new Error('timeout'))
       const { joinQall, callingChannel } = await setUp(joinRoom)
 
@@ -384,7 +408,7 @@ describe('useQall', () => {
     })
 
     it('is not in a call it left before connecting', async () => {
-      const { joinQall, callingChannel } = await setUp(async () => false)
+      const { joinQall, callingChannel } = await setUp(async () => undefined)
 
       await joinQall('a')
 
@@ -393,16 +417,16 @@ describe('useQall', () => {
     })
 
     it('does not join twice at once', async () => {
-      let connect: (joined: boolean) => void = () => undefined
+      let finish = (): void => undefined
       const joinRoom = vi.fn(
-        () => new Promise<boolean>(resolve => (connect = resolve))
+        () => new Promise<void>(resolve => (finish = resolve))
       )
       const { joinQall } = await setUp(joinRoom)
       const joining = joinQall('a')
       await vi.waitFor(() => expect(joinRoom).toHaveBeenCalled())
 
       await joinQall('b')
-      connect(true)
+      finish()
       await joining
 
       expect(joinRoom).toHaveBeenCalledTimes(1)
@@ -411,8 +435,8 @@ describe('useQall', () => {
 
   describe('while the settings are not restored', () => {
     const setUp = async () => {
-      const joinRoom = vi.fn(async () => true)
-      sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
+      const joinRoom = vi.fn(connect)
+      setSdk({ joinRoom })
       const { useQall } = await import('/@/composables/qall/useQall')
       return { joinRoom, ...useQall() }
     }

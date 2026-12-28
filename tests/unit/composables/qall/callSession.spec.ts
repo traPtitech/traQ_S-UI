@@ -15,6 +15,7 @@ const createRoom = () => {
 const closeReceivedAudio = vi.fn()
 const createSession = (room: Room) =>
   new CallSession(
+    'channel',
     room,
     new AudioOutput(
       () => '',

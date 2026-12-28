@@ -1,9 +1,17 @@
+import { reactive, shallowRef } from 'vue'
+
 import { createPinia, setActivePinia } from 'pinia'
 
-import {
-  clearParticipantVolumes,
-  useQallVolume
-} from '/@/composables/qall/useQallVolume'
+import { useQallVolume } from '/@/composables/qall/useQallVolume'
+
+const startCall = () => ({
+  deviceVolumes: reactive(new Map<string, number>()),
+  shareVolumes: reactive(new Map<string, number>())
+})
+const session = shallowRef<ReturnType<typeof startCall>>()
+vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
+  useLiveKitSDK: () => ({ session })
+}))
 
 const userVolumes = new Map<string, number>()
 
@@ -23,7 +31,7 @@ describe('useQallVolume', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     userVolumes.clear()
-    clearParticipantVolumes()
+    session.value = startCall()
   })
 
   it('defaults to 1', () => {
@@ -48,8 +56,18 @@ describe('useQallVolume', () => {
     expect(getVolume(pc)).toBe(0.5)
     expect(userVolumes.get('user')).toBe(0.5)
 
-    clearParticipantVolumes()
+    session.value = startCall()
     expect(getVolume(phone)).toBe(0.5)
+  })
+
+  it('keeps the volume of a share only during the call', () => {
+    const { getVolume, getShareVolume, setShareVolume } = useQallVolume()
+    setShareVolume(pc, 0.5)
+    expect(getShareVolume(pc)).toBe(0.5)
+    expect(getVolume(pc)).toBe(1)
+
+    session.value = startCall()
+    expect(getShareVolume(pc)).toBe(1)
   })
 
   it('drops the per device volume when the user volume is set again', () => {

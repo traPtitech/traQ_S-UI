@@ -104,6 +104,9 @@ export class Microphone {
   private stream?: MediaStream
   private source?: MediaStreamAudioSourceNode
   private usesBrowserSuppression = false
+  /** マイクを取り始めた順の番号 */
+  private lastAttempt = 0
+  private connectedAttempt = 0
   private handleUnplugged?: () => void
   private readonly muted = ref(false)
   private readonly settings: MicrophoneSettings
@@ -189,11 +192,16 @@ export class Microphone {
 
   /**
    * マイクを取って加工につなぎ、前のマイクは止める。
-   * 待つ間に止められるか、先につなぎ替えられていたらundefined
+   * 待つ間に止められるか取り消されるか、後から取り始めたマイクがつながっていたらundefined
    */
-  private async connect(context: AudioContext, input: AudioNode) {
-    const previous = this.stream
-    const isWanted = () => !this.isStopped && this.stream === previous
+  private async connect(
+    context: AudioContext,
+    input: AudioNode,
+    isCancelled: () => boolean = () => false
+  ) {
+    const attempt = ++this.lastAttempt
+    const isWanted = () =>
+      !this.isStopped && !isCancelled() && attempt > this.connectedAttempt
     let stream: MediaStream | undefined
     const discard = () => stream?.getTracks().forEach(track => track.stop())
     try {
@@ -210,6 +218,7 @@ export class Microphone {
       const source = context.createMediaStreamSource(stream)
       source.connect(input)
       this.releaseSource()
+      this.connectedAttempt = attempt
       this.input = input
       this.stream = stream
       this.source = source
@@ -223,15 +232,17 @@ export class Microphone {
 
   /**
    * 外れたマイクの代わりに、別のマイクを同じ加工につなぐ。
-   * 止められたか、先につなぎ替えられていたらundefined
+   * 止められたか取り消されたか、ほかのつなぎ直しでつながっていたらundefined
    */
-  async reconnect() {
+  async reconnect(isCancelled: () => boolean = () => false) {
     const { context, input, stream } = this
     if (this.isStopped || !context || !input) return undefined
     try {
-      return await this.connect(context, input)
+      return await this.connect(context, input, isCancelled)
     } catch (e) {
-      if (this.isStopped || this.stream !== stream) return undefined
+      if (this.isStopped || isCancelled() || this.stream !== stream) {
+        return undefined
+      }
       throw e
     }
   }
@@ -432,7 +443,7 @@ const unmuteMicrophone = async (
     if (isCancelled()) return
     // 外れたマイクの代わりがなかったときは、つなぎ直してから戻す
     if (microphone.isUnplugged) {
-      const connected = await microphone.reconnect()
+      const connected = await microphone.reconnect(isCancelled)
       if (connected?.usedFallback) notifyFallback(target)
     }
     if (isCancelled()) return

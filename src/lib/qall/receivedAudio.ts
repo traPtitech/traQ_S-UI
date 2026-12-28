@@ -1,6 +1,11 @@
 import type { Track } from 'livekit-client'
 
-import { masterVolumeToGain, resumeOnGesture, resumePlayer } from './audio'
+import {
+  createPlaybackContext,
+  masterVolumeToGain,
+  resumeOnGesture,
+  resumePlayer
+} from './audio'
 import type { AudioOutput } from './audioOutput'
 
 export type Voice = {
@@ -9,14 +14,8 @@ export type Voice = {
 }
 
 const createWebAudio = () => {
-  try {
-    const context = new AudioContext()
-    return { context, master: context.createGain() }
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.warn('[Qall] Web Audio is not available', e)
-    return undefined
-  }
+  const context = createPlaybackContext()
+  return context && { context, master: context.createGain() }
 }
 
 const rampTo = ({ gain, context }: GainNode, volume: number) => {

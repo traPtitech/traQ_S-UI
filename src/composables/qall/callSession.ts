@@ -1,6 +1,11 @@
-import { reactive, shallowReactive, shallowRef } from 'vue'
+import { reactive, ref, shallowReactive, shallowRef } from 'vue'
 
-import type { LocalTrack, Room } from 'livekit-client'
+import type {
+  LocalTrack,
+  LocalTrackPublication,
+  RemoteTrackPublication,
+  Room
+} from 'livekit-client'
 
 import { waitAtMost } from '/@/lib/basic/timer'
 import type { AudioOutput } from '/@/lib/qall/audioOutput'
@@ -9,6 +14,28 @@ import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 
 import type { Camera } from './camera'
 import type { Microphone, MicrophoneSettings } from './microphone'
+import type { ScreenSharePair } from './screenShareAttributes'
+
+export type TrackInfo = (
+  | {
+      isRemote: true
+      trackPublication: RemoteTrackPublication
+    }
+  | {
+      isRemote: false
+      trackPublication: LocalTrackPublication | undefined
+    }
+) & {
+  userId: string
+  identity: string
+}
+
+/** LiveKitにつながっている端末 */
+type CallParticipant = Readonly<{
+  identity: string
+  isLocal: boolean
+  canPublish: boolean
+}>
 
 export type VideoKind = 'camera' | 'screenShare'
 type StartKind = VideoKind | 'microphone'
@@ -22,10 +49,12 @@ const noop = () => undefined
 const END_SOUND_TIMEOUT_MS = 5000
 
 /**
- * 1回の通話で使う資源をまとめて持つ。
+ * 1回の通話で使う資源と、通話が終わったら捨てる状態をまとめて持つ。
+ * 通話だけの状態は必ずここに足す。次の通話は新しいセッションで始まるので、退出時に戻さなくてよい。
  * 非同期の処理は開始時のセッションだけを触り、再開したら isClosed を見て自分の資源を片付ける。
  */
 export class CallSession {
+  readonly channelId: string
   readonly room: Room
   readonly audioOutput: AudioOutput
   readonly receivedAudio: ReceivedAudio
@@ -35,10 +64,31 @@ export class CallSession {
   mixerContext?: AudioContext
   /** 公開できたマイク。オン・オフの表示もここから決め、ほかには持たない */
   private readonly mic = shallowReactive<{ current?: Microphone }>({})
-  /** カメラの背景に選んだファイル。次の通話で映さないよう、通話ごとに選ぶ */
-  readonly backgroundFile = shallowRef<File>()
   /** 参加し終えたか。参加の途中の切断は参加の失敗として扱う */
-  joined = false
+  readonly joined = ref(false)
+  /** 受信しているトラックと、自分が公開しているトラック。SIDをキーにする */
+  readonly tracks: Map<string, TrackInfo> = reactive(new Map())
+  /** 効果音を除く、通話にいる全員。traQのルームの一覧は、遅れたり届かなかったりする */
+  readonly participants = shallowRef<CallParticipant[]>([])
+  readonly canPublish = ref(false)
+  readonly isWebinar = ref(false)
+  /** 発言権限の変更が返ってくるのを待っている人 */
+  readonly pendingPermissionUserIds = reactive(new Set<string>())
+  /** 発言権限が変わったことを、最後に伝えた知らせ */
+  permissionNotice?: { id: number; release: () => void }
+  readonly speakerIdentities = shallowRef<
+    { identity: string; name?: string }[]
+  >([])
+  readonly screenSharePairs = shallowRef<ScreenSharePair[]>([])
+  /** 端末ごとに変えた音量。identityをキーにする */
+  readonly deviceVolumes = reactive(new Map<string, number>())
+  /** 画面共有の、共有している端末ごとの音量。共有し直したり再接続したりしても変えない */
+  readonly shareVolumes = reactive(new Map<string, number>())
+  readonly isSubView = ref(false)
+  /** 大きく表示しているトラックのSID */
+  readonly selectedSid = ref<string>()
+  /** カメラの背景に選んだファイル */
+  readonly backgroundFile = shallowRef<File>()
   /**
    * 公開できたカメラと画面共有。再接続でSIDが変わっても引けるよう、トラックそのものをキーにする。
    * 公開し直せなかったものも止めるまで持ち、表示と停止はここも見る
@@ -69,11 +119,13 @@ export class CallSession {
   private closed = false
 
   constructor(
+    channelId: string,
     room: Room,
     audioOutput: AudioOutput,
     receivedAudio: ReceivedAudio,
     microphoneSettings: MicrophoneSettings
   ) {
+    this.channelId = channelId
     this.room = room
     this.audioOutput = audioOutput
     this.receivedAudio = receivedAudio
