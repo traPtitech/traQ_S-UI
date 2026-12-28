@@ -32,6 +32,7 @@ export {
   constructClipFoldersPath,
   constructFilesPath,
   constructMessagesPath,
+  constructThreadLocationFromDraft,
   constructUserPath
 } from './routes'
 

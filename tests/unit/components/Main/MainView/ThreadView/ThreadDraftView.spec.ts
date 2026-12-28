@@ -1,5 +1,6 @@
 import type { FunctionalComponent, PropType } from 'vue'
 import { defineComponent, effectScope, h, reactive, ref } from 'vue'
+import type { LocationQuery } from 'vue-router'
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
@@ -13,8 +14,9 @@ import { useThreadsStore } from '/@/store/entities/threads'
 const threadId = '10000000-0000-4000-8000-000000000001'
 const otherThreadId = '10000000-0000-4000-8000-000000000002'
 
-const currentRoute = ref({
+const currentRoute = ref<{ path: string; query: LocationQuery; hash: string }>({
   path: '/channels/general',
+  hash: '',
   query: { 'parent-message': 'parent-message', message: 'entry-message' }
 })
 
@@ -34,9 +36,7 @@ vi.mock('vue-router', () => ({
     replace: mocks.replace
   })
 }))
-vi.mock('/@/router', () => ({
-  constructChannelPath: (path: string) => '/channels/' + path
-}))
+vi.mock('/@/router', () => import('/@/router/routes'))
 
 vi.mock('/@/lib/apis', () => ({
   default: {
@@ -205,6 +205,7 @@ describe('ThreadDraftView', () => {
     threadDrafts.value.clear()
     currentRoute.value = {
       path: '/channels/general',
+      hash: '',
       query: { 'parent-message': 'parent-message', message: 'entry-message' }
     }
     scope = effectScope()
@@ -301,6 +302,7 @@ describe('ThreadDraftView', () => {
 
     currentRoute.value = {
       path: '/channels/general',
+      hash: '',
       query: { 'parent-message': 'parent-message', message: '' }
     }
     await send(wrapper)
@@ -313,7 +315,11 @@ describe('ThreadDraftView', () => {
       content: '編集後の一行目\n二行目'
     })
     expect(mocks.createThread).toHaveBeenCalledBefore(mocks.postMessage)
-    expect(mocks.replace).toHaveBeenCalledWith(`/channels/general/${threadId}`)
+    expect(mocks.replace).toHaveBeenCalledWith({
+      path: `/channels/general/${threadId}`,
+      query: {},
+      hash: ''
+    })
   })
 
   it('uses the displayed timestamped name when the first line is empty', async () => {
@@ -352,6 +358,12 @@ describe('ThreadDraftView', () => {
     expect(useThreadsStore().threadsMap.value.has(otherThreadId)).toBe(false)
     expect(mocks.replace).not.toHaveBeenCalled()
 
+    currentRoute.value = {
+      ...currentRoute.value,
+      query: { ...currentRoute.value.query, file: 'file-id' },
+      hash: '#section'
+    }
+
     emitThreadCreated(threadId)
     await flushPromises()
     expect(useThreadsStore().threadsMap.value.has(threadId)).toBe(true)
@@ -359,9 +371,11 @@ describe('ThreadDraftView', () => {
       'parent-message',
       threadId
     )
-    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
-      `/channels/general/${threadId}`
-    )
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+      path: `/channels/general/${threadId}`,
+      query: { file: 'file-id' },
+      hash: '#section'
+    })
     expect(mocks.createThread).not.toHaveBeenCalled()
     expect(mocks.postMessage).not.toHaveBeenCalled()
 
@@ -403,9 +417,11 @@ describe('ThreadDraftView', () => {
     expect(mocks.postMessage).toHaveBeenCalledExactlyOnceWith(threadId, {
       content: '投稿する本文'
     })
-    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
-      `/channels/general/${threadId}`
-    )
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+      path: `/channels/general/${threadId}`,
+      query: {},
+      hash: ''
+    })
   })
 
   it('reuses the created thread when retrying a failed post', async () => {
@@ -426,6 +442,10 @@ describe('ThreadDraftView', () => {
       parentMessageId: 'parent-message'
     })
     expect(mocks.postMessage).toHaveBeenCalledTimes(2)
-    expect(mocks.replace).toHaveBeenCalledWith(`/channels/general/${threadId}`)
+    expect(mocks.replace).toHaveBeenCalledWith({
+      path: `/channels/general/${threadId}`,
+      query: {},
+      hash: ''
+    })
   })
 })

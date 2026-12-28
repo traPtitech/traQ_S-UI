@@ -22,6 +22,7 @@ import router, {
   RouteName,
   constructChannelPath,
   constructFilesPath,
+  constructThreadLocationFromDraft,
   fileQueryKey,
   isFileModalRoute
 } from '/@/router'
@@ -223,18 +224,14 @@ const useRouteWatcher = () => {
       if (parentMessage.threadId) {
         moveThreadDraft(parentMessageId, parentMessage.threadId)
         const parentPath = channelIdToPathString(id)
-        const threadPath = parentPath
-          ? `${parentPath}/${parentMessage.threadId}`
-          : parentMessage.threadId
-        const query = { ...route.query }
-        delete query['parent-message']
-        delete query['message']
         await context.wait(
-          router.replace({
-            path: constructChannelPath(threadPath),
-            query,
-            hash: route.hash
-          })
+          router.replace(
+            constructThreadLocationFromDraft(
+              route,
+              parentPath,
+              parentMessage.threadId
+            )
+          )
         )
         return true
       }

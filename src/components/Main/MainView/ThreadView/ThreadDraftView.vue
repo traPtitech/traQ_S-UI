@@ -75,7 +75,7 @@ import apis from '/@/lib/apis'
 import { getFullDayWithTimeString, getSecondsString } from '/@/lib/basic/date'
 import { getFirstQuery } from '/@/lib/basic/url'
 import { getThreadDraftName } from '/@/lib/threadDraftName'
-import { constructChannelPath } from '/@/router'
+import { constructThreadLocationFromDraft } from '/@/router'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useThreadsStore } from '/@/store/entities/threads'
 import { useMainViewStore } from '/@/store/ui/mainView'
@@ -231,7 +231,11 @@ const isCurrentDraft = () => {
 const navigateToThread = (threadId: ThreadChannelId) => {
   const parentPath = channelIdToPathString(props.parentChannelId)
   void router.replace(
-    constructChannelPath(parentPath ? `${parentPath}/${threadId}` : threadId)
+    constructThreadLocationFromDraft(
+      router.currentRoute.value,
+      parentPath,
+      threadId
+    )
   )
 }
 

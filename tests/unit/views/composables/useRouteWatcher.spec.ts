@@ -31,13 +31,13 @@ vi.mock('/@/store/entities/threads', () => ({
   })
 }))
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route }))
-vi.mock('/@/router', () => ({
+vi.mock('/@/router', async () => ({
+  ...(await import('/@/router/routes')),
   default: { replace: mocks.replace },
   fileQueryKey: 'file',
   getFileQueryId: (query: { file?: string }) => query.file,
   isFileModalRoute: (name: string) => name === 'channel',
-  RouteName: { Channel: 'channel', File: 'file', User: 'user' },
-  constructChannelPath: (path: string) => `/channels/${path}`
+  RouteName: { Channel: 'channel', File: 'file', User: 'user' }
 }))
 vi.mock('/@/lib/apis', () => ({
   default: { getChannel: mocks.getChannel }
