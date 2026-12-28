@@ -2681,6 +2681,21 @@ describe('useLiveKitSDK sessions', () => {
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 
+    it('stops it without publishing it when its video has ended', async () => {
+      const { localParticipant, tracks } = await loseShare()
+      const [picture, sound] = tracks
+      picture.end()
+      localParticipant.publishTrack.mockClear()
+
+      room(0).emit(RoomEvent.Reconnected)
+      await settle()
+
+      expect(localParticipant.publishTrack).not.toHaveBeenCalled()
+      expect(sound.stopped).toBe(true)
+      expect(sdk.isScreenSharing.value).toBe(false)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
     it('stops it and tells the user when it fails again', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       const { localParticipant, tracks } = await loseShare()
@@ -2730,6 +2745,108 @@ describe('useLiveKitSDK sessions', () => {
     disconnect()
     await settle()
     expect(played).toEqual(['qall_joined', 'qall_left'])
+  })
+
+  describe('when only the audio of a screen share ends', () => {
+    const prepareShare = () => {
+      const video = new fake.FakeTrack('video', Track.Source.ScreenShare)
+      const audio = new fake.FakeTrack('audio', Track.Source.ScreenShareAudio)
+      vi.mocked(createLocalScreenTracks).mockResolvedValue([
+        video,
+        audio
+      ] as never)
+      return { video, audio }
+    }
+    /** 終わったトラックは公開できない */
+    const rejectEnded = () => {
+      const { publishTrack } = room(0).localParticipant
+      const publish = publishTrack.getMockImplementation()
+      publishTrack.mockImplementation(async track => {
+        if (!publish || track.stopped) throw new Error('the track has ended')
+        return publish(track)
+      })
+    }
+    const publishedKinds = () =>
+      Array.from(
+        room(0).localParticipant.trackPublications.values(),
+        p => (p as { source: string }).source
+      ).filter(source => source.startsWith('screen_share'))
+
+    it.each([
+      ['while it is published', true],
+      ['while it is not published', false]
+    ])(
+      'republishes the video after a reconnect when it ended %s',
+      async (_, isPublishedThen) => {
+        await join('a')
+        const { video, audio } = prepareShare()
+        await sdk.addScreenShareTrack()
+        rejectEnded()
+        const { localParticipant } = room(0)
+
+        if (isPublishedThen) await localParticipant.unpublishTrack(audio)
+        await localParticipant.unpublishTrack(video, false)
+        await localParticipant.unpublishTrack(audio, false)
+        audio.end()
+        localParticipant.publishTrack.mockClear()
+        room(0).emit(RoomEvent.Reconnected)
+        await settle()
+
+        expect(localParticipant.publishTrack).toHaveBeenCalledOnce()
+        expect(publishedKinds()).toEqual([Track.Source.ScreenShare])
+        expect(video.stopped).toBe(false)
+        expect(sdk.isScreenSharing.value).toBe(true)
+        expect(toast.addErrorToast).not.toHaveBeenCalled()
+
+        await sdk.stopScreenShare()
+        expect(video.stopped).toBe(true)
+        expect(sdk.isScreenSharing.value).toBe(false)
+      }
+    )
+
+    it.each([
+      ['before', 'video'],
+      ['just after', 'audio']
+    ])(
+      'goes on sharing the video when it ends %s it is published',
+      async (_, kind) => {
+        await join('a')
+        const { audio } = prepareShare()
+        const { publishTrack } = room(0).localParticipant
+        const publish = publishTrack.getMockImplementation()
+        publishTrack.mockImplementation(async track => {
+          const publication = await publish?.(track)
+          if (track.kind === kind) {
+            audio.end()
+            await room(0).localParticipant.unpublishTrack(audio)
+          }
+          return publication as never
+        })
+
+        await expect(sdk.addScreenShareTrack()).resolves.toBe(true)
+        expect(publishedKinds()).toEqual([Track.Source.ScreenShare])
+        expect(sdk.isScreenSharing.value).toBe(true)
+        expect(room(0).localParticipant.attributes).toEqual({})
+        expect(toast.addErrorToast).not.toHaveBeenCalled()
+      }
+    )
+
+    it('goes on sharing the video when it ends while it is being published', async () => {
+      await join('a')
+      const { video, audio } = prepareShare()
+      const { publishTrack } = room(0).localParticipant
+      const publish = publishTrack.getMockImplementation()
+      publishTrack.mockImplementation(async track => {
+        if (track !== audio) return publish?.(track) as never
+        audio.end()
+        throw new Error('the track has ended')
+      })
+
+      await expect(sdk.addScreenShareTrack()).resolves.toBe(true)
+      expect(publishedKinds()).toEqual([Track.Source.ScreenShare])
+      expect(video.stopped).toBe(false)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
   })
 
   it('stops a screen share LiveKit could not republish when leaving', async () => {

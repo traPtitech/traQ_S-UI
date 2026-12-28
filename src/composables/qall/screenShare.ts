@@ -5,7 +5,12 @@ import { isScreenPickerClosed } from '/@/lib/qall/screenPicker'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
-import { isPublished, publishVideoMedia, withdrawTracks } from './localTracks'
+import {
+  isEnded,
+  isPublished,
+  publishVideoMedia,
+  withdrawTracks
+} from './localTracks'
 import {
   clearScreenSharePair,
   getScreenSharePairs,
@@ -61,7 +66,7 @@ const publishScreenShare = async (
   const { localParticipant } = target.room
   const publishedTracks: LocalTrack[] = []
   const videoTrack = getVideoTrack(localTracks)
-  const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
+  let audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
   const shouldAbort = () =>
     isCancelled() ||
     (!!videoTrack?.sid &&
@@ -88,6 +93,7 @@ const publishScreenShare = async (
       publishedTracks.push(t)
     }
     if (shouldAbort()) return await abort()
+    if (audioTrack && isEnded(audioTrack)) audioTrack = undefined
     // 停止が属性の反映を待たずに音声も止められるよう、公開できたら一組で持つ
     if (videoTrack) target.screenShares.set(videoTrack, audioTrack)
 

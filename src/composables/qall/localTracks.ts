@@ -22,22 +22,6 @@ export const isPublished = (participant: LocalParticipant, track: LocalTrack) =>
     publication => publication.track === track
   )
 
-/** カメラか、画面共有の映像・音声を公開する */
-export const publishVideoMedia = (
-  participant: LocalParticipant,
-  track: LocalTrack
-) =>
-  participant.publishTrack(
-    track,
-    track.kind === Track.Kind.Video
-      ? { simulcast: true }
-      : {
-          audioPreset: AudioPresets.musicHighQualityStereo,
-          dtx: false,
-          red: false
-        }
-  )
-
 export const withdrawTrack = (
   participant: LocalParticipant,
   track: LocalTrack
@@ -46,6 +30,37 @@ export const withdrawTrack = (
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to withdraw a track', e)
   })
+
+export const isEnded = (track: LocalTrack) =>
+  track.mediaStreamTrack.readyState === 'ended'
+
+/**
+ * カメラか、画面共有の映像・音声を公開する。
+ * 音声だけが終わっていれば、映像の共有は続けられるので、公開せずに済ませる
+ */
+export const publishVideoMedia = async (
+  participant: LocalParticipant,
+  track: LocalTrack
+) => {
+  const isVideo = track.kind === Track.Kind.Video
+  const isEndedAudio = () => !isVideo && isEnded(track)
+  if (isEndedAudio()) return
+  try {
+    await participant.publishTrack(
+      track,
+      isVideo
+        ? { simulcast: true }
+        : {
+            audioPreset: AudioPresets.musicHighQualityStereo,
+            dtx: false,
+            red: false
+          }
+    )
+  } catch (e) {
+    if (!isEndedAudio()) throw e
+    await withdrawTrack(participant, track)
+  }
+}
 
 /** 取り下げを待ってから対応を消すが、返ってこなくてもこれだけ待ったら消す */
 const WITHDRAWAL_WAIT_MS = 3000
@@ -92,6 +107,16 @@ export const republishVideo = async (
   const isStillUsed = () =>
     !target.isClosed &&
     (target.cameras.has(video) || target.screenShares.has(video))
+  // 公開されていない間に終わったことは、LiveKitから知らされない
+  if (isEnded(video) && isStillUsed()) {
+    await withdrawTracks(localParticipant, target.stopVideoTrack(video)).catch(
+      e => {
+        // eslint-disable-next-line no-console
+        console.warn('[Qall] failed to withdraw the ended video', e)
+      }
+    )
+    return
+  }
   for (const track of [video, target.screenShares.get(video)]) {
     if (!isStillUsed()) return
     if (!track || isPublished(localParticipant, track)) continue

@@ -178,6 +178,10 @@ export class CallSession {
    */
   forgetTrack(track: LocalTrack) {
     this.screenShares.delete(track)
+    // 共有の音声だけが終わったら、映像の共有は続ける
+    for (const [video, audio] of this.screenShares) {
+      if (audio === track) this.screenShares.set(video, undefined)
+    }
     this.stopCamera(track)
     if (this.microphone?.track === track) this.stopMicrophone()
   }

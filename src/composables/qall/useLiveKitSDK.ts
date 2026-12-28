@@ -24,6 +24,7 @@ import { useToastStore } from '/@/store/ui/toast'
 import { CallSession } from './callSession'
 import { type BackgroundType, startCamera } from './camera'
 import {
+  isEnded,
   isScreenShareSource,
   republishVideo,
   stopVideos,
@@ -137,7 +138,7 @@ function handleLocalTrackUnpublished(
   // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
   const track = publication.track && toRaw(publication.track)
   const current = session.value
-  if (!current || track?.mediaStreamTrack.readyState !== 'ended') return
+  if (!current || !track || !isEnded(track)) return
   // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
   if (current.screenShares.has(track)) {
     const videoSid = publication.trackSid
@@ -162,7 +163,7 @@ function handleLocalTrackPublished(
   if (!publication.track) return
   // 止めた後にLiveKitが公開し直してきたトラックは、映らないので取り下げる
   const track = toRaw(publication.track)
-  if (track.mediaStreamTrack.readyState === 'ended') {
+  if (isEnded(track)) {
     void withdrawTrack(participant, track)
     return
   }
