@@ -251,6 +251,8 @@ const fake = vi.hoisted(() => {
     }
     /** LiveKitと同じく、公開中のトラックを止めて外す */
     async disconnect() {
+      // LiveKitは、退出を送ってから切断するので、送れないと何も止めずに終わる
+      await checkpoint('disconnect')
       this.isConnected = false
       this.localParticipant.trackPublications.forEach(p =>
         (p as { track: FakeTrack }).track.stop()
@@ -592,6 +594,16 @@ describe('useLiveKitSDK sessions', () => {
       'room1.connected',
       'room1.disconnect'
     ])
+  })
+
+  it('leaves even if the disconnect fails', async () => {
+    await join('a')
+    fake.faults.target = { op: 'disconnect', index: 1, mode: 'reject' }
+
+    await expect(sdk.leaveRoom()).resolves.toBeUndefined()
+
+    expect(fake.faults.fired).toBe(true)
+    expect(at(fake.FakeMixer.instances, 0).played).toContain('qall_end')
   })
 
   it('does not let an old leave touch the next call', async () => {
@@ -2825,7 +2837,16 @@ describe('useLiveKitSDK with injected failures', () => {
           [c, { label: 'audio context', isReleased: () => c.closed }] as const
       ),
       ...fake.FakeRoom.instances.map(
-        r => [r, { label: r.name, isReleased: () => !r.isConnected }] as const
+        r =>
+          [
+            r,
+            {
+              label: r.name,
+              // 切断できなければ、サーバーが気づくまでつながったままになる
+              isReleased: () =>
+                !r.isConnected || fake.faults.target?.op === 'disconnect'
+            }
+          ] as const
       ),
       ...Array.from(
         fake.borrowed,

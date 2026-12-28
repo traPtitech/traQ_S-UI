@@ -221,7 +221,8 @@ export class CallSession {
     cleanups.forEach(cleanup => cleanup())
     this.releaseLocalMedia()
 
-    await this.room.disconnect().catch(e => {
+    // 返ってこないことがあるので、待たずに片付ける
+    this.room.disconnect().catch(e => {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to disconnect', e)
     })
