@@ -21,7 +21,7 @@ import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
-import { CallSession } from './callSession'
+import { CallSession, type VideoKind } from './callSession'
 import { type BackgroundType, startCamera } from './camera'
 import {
   isEnded,
@@ -143,14 +143,11 @@ function handleLocalTrackUnpublished(
   if (current.screenShares.has(track)) {
     const videoSid = publication.trackSid
     const [, ...rest] = current.stopVideoTrack(track)
-    withdrawTracks(
+    void withdrawTracks(
       participant,
       rest,
       hasScreenSharePair(participant, videoSid) ? videoSid : undefined
-    ).catch(e => {
-      // eslint-disable-next-line no-console
-      console.warn('[Qall] failed to withdraw the screen share audio', e)
-    })
+    )
   }
   current.forgetTrack(track)
 }
@@ -371,7 +368,7 @@ const joinRoom = async (
     await newRoom.connect(endpoint, token)
     if (!isCurrent()) {
       // 接続中に閉じられた場合、close()の切断は接続前に済んでいる
-      await newRoom.disconnect()
+      void newRoom.disconnect().catch(() => undefined)
       return false
     }
     updateParticipants()
@@ -519,28 +516,14 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   return await startScreenShare(target)
 }
 
-const runVideoStop = async (stop: (target: CallSession) => Promise<void>) => {
+const stopVideo = async (kind: VideoKind) => {
   const target = session.value
   if (!target) return
-  try {
-    await stop(target)
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error(e)
-    // 退出で取り下げが打ち切られただけなら知らせない
-    if (target.isClosed) return
-    addErrorToast('映像の停止に失敗しました')
-  }
+  target.cancelStarts(kind)
+  await stopVideos(target, kind)
 }
-
-const stopCamera = () => {
-  session.value?.cancelStarts('camera')
-  return runVideoStop(target => stopVideos(target, 'camera'))
-}
-const stopScreenShare = () => {
-  session.value?.cancelStarts('screenShare')
-  return runVideoStop(target => stopVideos(target, 'screenShare'))
-}
+const stopCamera = () => stopVideo('camera')
+const stopScreenShare = () => stopVideo('screenShare')
 
 const publishData = async (data: { type: 'stamp'; message: string }) => {
   if (!room.value) return

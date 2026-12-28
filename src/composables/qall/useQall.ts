@@ -7,6 +7,7 @@ import {
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
+import { waitAtMost } from '/@/lib/basic/timer'
 import { isSoundboardIdentity } from '/@/lib/qall/identity'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
@@ -114,18 +115,14 @@ const SETTINGS_WAIT_MS = 3000
 
 /** 読む前に参加すると、選んだ機器や音量を使わずに音が出る。参加してよいか */
 const waitForSettings = async () => {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const results = await Promise.race([
+  const results = await waitAtMost(
     // 片方を読めなくても、もう片方は待つ
     Promise.allSettled([
       rtcSettings.restoringPromise,
       useUserVolume().restoringPromise
     ]),
-    new Promise<undefined>(resolve => {
-      timer = setTimeout(() => resolve(undefined), SETTINGS_WAIT_MS)
-    })
-  ])
-  clearTimeout(timer)
+    SETTINGS_WAIT_MS
+  )
   if (!results) {
     addToast({
       type: 'error',

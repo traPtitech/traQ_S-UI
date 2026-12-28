@@ -52,6 +52,10 @@ export const resendScreenShareAttribute = async (
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to resend the screen share attribute', e)
+    if (target.isClosed || !target.screenShares.has(video)) return
+    addErrorToast(
+      '共有の音声が相手に届いていないかもしれません。共有し直してください'
+    )
   }
 }
 
@@ -73,18 +77,17 @@ const publishScreenShare = async (
       !localParticipant.trackPublications.has(videoTrack.sid))
   const abort = async (pairedVideoSid?: string) => {
     localTracks.forEach(t => target.stopVideoTrack(t))
-    await withdrawTracks(
-      localParticipant,
-      publishedTracks,
-      pairedVideoSid
-    ).catch(e => {
-      // eslint-disable-next-line no-console
-      console.warn('[Qall] failed to withdraw the screen share', e)
-    })
+    await withdrawTracks(localParticipant, publishedTracks, pairedVideoSid)
     return false
   }
   // 時間切れで失敗しても、サーバーには届いていることがある
   let sentVideoSid: string | undefined
+  /** 対応を送る間の再接続で、別のSIDで公開し直されたか。新しい対応はそのときに送っている */
+  const isRepublished = () =>
+    !!videoTrack &&
+    !!sentVideoSid &&
+    videoTrack.sid !== sentVideoSid &&
+    localTracks.every(t => isPublished(localParticipant, t))
 
   try {
     for (const t of localTracks) {
@@ -106,7 +109,8 @@ const publishScreenShare = async (
     }
     return true
   } catch (e) {
-    await abort(sentVideoSid)
+    if (!shouldAbort() && isRepublished()) return true
+    await abort(videoTrack?.sid ?? sentVideoSid)
     throw e
   }
 }

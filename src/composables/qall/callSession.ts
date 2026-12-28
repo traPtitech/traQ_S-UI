@@ -2,6 +2,7 @@ import { reactive, shallowReactive, shallowRef } from 'vue'
 
 import type { LocalTrack, Room } from 'livekit-client'
 
+import { waitAtMost } from '/@/lib/basic/timer'
 import type { AudioOutput } from '/@/lib/qall/audioOutput'
 import type { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
@@ -239,16 +240,7 @@ export class CallSession {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to disconnect', e)
     })
-    if (endSound) {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([
-        endSound,
-        new Promise<void>(resolve => {
-          timer = setTimeout(resolve, END_SOUND_TIMEOUT_MS)
-        })
-      ])
-      clearTimeout(timer)
-    }
+    if (endSound) await waitAtMost(endSound, END_SOUND_TIMEOUT_MS)
     const mixerContext = this.mixerContext
     if (mixerContext) {
       setTimeout(() => {

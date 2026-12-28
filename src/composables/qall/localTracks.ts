@@ -7,6 +7,7 @@ import type {
 } from 'livekit-client'
 import { AudioPresets, Track } from 'livekit-client'
 
+import { waitAtMost } from '/@/lib/basic/timer'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession, VideoKind } from './callSession'
@@ -22,14 +23,15 @@ export const isPublished = (participant: LocalParticipant, track: LocalTrack) =>
     publication => publication.track === track
   )
 
+const warnWithdrawal = (e: unknown) => {
+  // eslint-disable-next-line no-console
+  console.warn('[Qall] failed to withdraw a track', e)
+}
+
 export const withdrawTrack = (
   participant: LocalParticipant,
   track: LocalTrack
-) =>
-  participant.unpublishTrack(track, true).catch(e => {
-    // eslint-disable-next-line no-console
-    console.warn('[Qall] failed to withdraw a track', e)
-  })
+) => participant.unpublishTrack(track, true).catch(warnWithdrawal)
 
 export const isEnded = (track: LocalTrack) =>
   track.mediaStreamTrack.readyState === 'ended'
@@ -66,7 +68,8 @@ export const publishVideoMedia = async (
 const WITHDRAWAL_WAIT_MS = 3000
 
 /**
- * 手元で止めたトラックの公開を取り下げる。どれかが失敗しても残りを試してから投げる
+ * 手元で止めたトラックの公開を取り下げる。
+ * もう何も送っていないので、相手に伝えるのに失敗しても投げない
  */
 export const withdrawTracks = async (
   participant: LocalParticipant,
@@ -74,28 +77,17 @@ export const withdrawTracks = async (
   /** 音声との対応も消す画面共有の、映像のSID */
   pairedVideoSid?: string
 ) => {
-  const withdrawals = Promise.allSettled(
-    tracks.map(t => participant.unpublishTrack(t, true))
+  const withdrawals = Promise.all(
+    tracks.map(t => withdrawTrack(participant, t))
   )
-  let clearing: Promise<unknown> = Promise.resolve()
   if (pairedVideoSid) {
     // 先に消すと、相手には取り下げが届くまで共有の音声が別の参加者に見える
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      withdrawals,
-      new Promise(resolve => {
-        timer = setTimeout(resolve, WITHDRAWAL_WAIT_MS)
-      })
-    ])
-    clearTimeout(timer)
-    clearing = clearScreenSharePair(participant, pairedVideoSid)
+    await waitAtMost(withdrawals, WITHDRAWAL_WAIT_MS)
+    await clearScreenSharePair(participant, pairedVideoSid).catch(
+      warnWithdrawal
+    )
   }
-  const results = await Promise.allSettled([withdrawals, clearing])
-  const failure = [
-    ...(results[0].status === 'fulfilled' ? results[0].value : []),
-    results[1]
-  ].find(r => r.status === 'rejected')
-  if (failure) throw failure.reason
+  await withdrawals
 }
 
 /** 公開されていない映像と共有の音声を、同じトラックで公開し直す。できなければ止める */
@@ -107,14 +99,13 @@ export const republishVideo = async (
   const isStillUsed = () =>
     !target.isClosed &&
     (target.cameras.has(video) || target.screenShares.has(video))
-  // 公開されていない間に終わったことは、LiveKitから知らされない
+  const giveUp = async () => {
+    addErrorToast('再接続で映像を共有できなかったため、共有を止めました')
+    await withdrawTracks(localParticipant, target.stopVideoTrack(video))
+  }
+  // つながらない時間が長いと、公開し直そうとしたLiveKitがトラックを止めている
   if (isEnded(video) && isStillUsed()) {
-    await withdrawTracks(localParticipant, target.stopVideoTrack(video)).catch(
-      e => {
-        // eslint-disable-next-line no-console
-        console.warn('[Qall] failed to withdraw the ended video', e)
-      }
-    )
+    await giveUp()
     return
   }
   for (const track of [video, target.screenShares.get(video)]) {
@@ -126,14 +117,7 @@ export const republishVideo = async (
       if (!isStillUsed()) return
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to republish the video', e)
-      addErrorToast('再接続で映像を共有できなかったため、共有を止めました')
-      await withdrawTracks(
-        localParticipant,
-        target.stopVideoTrack(video)
-      ).catch(e => {
-        // eslint-disable-next-line no-console
-        console.warn('[Qall] failed to withdraw the video', e)
-      })
+      await giveUp()
       return
     }
     if (!isStillUsed()) {
@@ -174,8 +158,5 @@ export const stopVideos = async (target: CallSession, kind: VideoKind) => {
   // 再接続で映像だけ公開し直せなかった共有は、残った音声の公開も取り下げる
   const held = target.stopUnpublishedVideo(kind)
   if (held.length > 0) withdrawals.push(withdrawTracks(localParticipant, held))
-  const failure = (await Promise.allSettled(withdrawals)).find(
-    r => r.status === 'rejected'
-  )
-  if (failure) throw failure.reason
+  await Promise.all(withdrawals)
 }
