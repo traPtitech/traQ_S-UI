@@ -89,6 +89,10 @@ import { isAxiosError } from 'axios'
 import AStamp from '/@/components/UI/AStamp.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 import apis from '/@/lib/apis'
+import { useStampHistory } from '/@/store/domain/stampHistory'
+import { useStampRecommendations } from '/@/store/domain/stampRecommendations'
+import { useStampPalettesStore } from '/@/store/entities/stampPalettes'
+import { useStampsStore } from '/@/store/entities/stamps'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 // UI imports
 import { useToastStore } from '/@/store/ui/toast'
@@ -103,6 +107,11 @@ const audioName = ref('')
 const isUploading = ref(false)
 
 // StampPicker関連
+// 設定画面を直接開くと、まだ読み込まれていない
+useStampsStore().fetchStamps()
+useStampPalettesStore().fetchStampPalettes()
+useStampHistory().fetchStampHistory()
+useStampRecommendations().fetchStampRecommendations()
 const stampId = ref('')
 const stampPickerButton = useTemplateRef<HTMLButtonElement>('stampPickerButton')
 const {

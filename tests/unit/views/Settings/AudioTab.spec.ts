@@ -17,10 +17,26 @@ const apis = vi.hoisted(() => ({
   postSoundboard: vi.fn()
 }))
 vi.mock('/@/lib/apis', () => ({ default: apis }))
+const fetches = vi.hoisted(() => ({
+  fetchStamps: vi.fn(),
+  fetchStampPalettes: vi.fn(),
+  fetchStampHistory: vi.fn(),
+  fetchStampRecommendations: vi.fn()
+}))
+vi.mock('/@/store/entities/stamps', () => ({ useStampsStore: () => fetches }))
+vi.mock('/@/store/domain/stampHistory', () => ({
+  useStampHistory: () => fetches
+}))
+vi.mock('/@/store/domain/stampRecommendations', () => ({
+  useStampRecommendations: () => fetches
+}))
 vi.mock('/@/store/entities/stampPalettes', async () => {
   const { ref } = await import('vue')
   return {
-    useStampPalettesStore: () => ({ nonEmptyStampPaletteIds: ref([]) })
+    useStampPalettesStore: () => ({
+      ...fetches,
+      nonEmptyStampPaletteIds: ref([])
+    })
   }
 })
 vi.mock('/@/components/UI/AStamp.vue', () => ({
@@ -51,6 +67,14 @@ describe('AudioTab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
+  })
+
+  it('loads what the stamp picker needs, also when it is opened directly', () => {
+    mount(AudioTab, { global: { plugins: [boolAttr] } })
+
+    for (const fetch of Object.values(fetches)) {
+      expect(fetch).toHaveBeenCalledOnce()
+    }
   })
 
   it('closes its stamp picker when it is left', async () => {
