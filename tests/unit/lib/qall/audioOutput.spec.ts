@@ -227,6 +227,70 @@ describe('AudioOutput', () => {
     expect(playedOn).toEqual(['headset'])
   })
 
+  it('moves to another speaker without waiting for the list of devices', async () => {
+    const { output, start } = setUp('headset')
+    connect('desk', 'headset')
+    output.settleMicrophone()
+    const { playedOn, sink } = start()
+    await settle()
+
+    let list: (devices: MediaDeviceInfo[]) => void = () => undefined
+    const listing = vi
+      .spyOn(mediaDevices, 'enumerateDevices')
+      .mockReturnValueOnce(
+        new Promise(resolve => {
+          list = resolve
+        })
+      )
+    onTestFinished(() => listing.mockRestore())
+    output.update()
+    await settle()
+    chosen = ''
+    output.update()
+    await settle()
+    expect(sink()).toBe('')
+    expect(playedOn).toEqual(['headset', ''])
+
+    // 後から届いた、前のスピーカーの一覧では決め直さない
+    list([{ kind: 'audiooutput', deviceId: 'headset' } as MediaDeviceInfo])
+    await settle()
+    expect(sink()).toBe('')
+    expect(playedOn).toEqual(['headset', ''])
+    expect(onProblem).not.toHaveBeenCalled()
+  })
+
+  it('changes the speaker of a sound one at a time, up to the last choice', async () => {
+    const { output, start } = setUp('')
+    for (const id of ['headset', 'monitor', 'desk']) usable.add(id)
+    const { playedOn, sink } = start()
+    await settle()
+
+    const applied: string[] = []
+    let finish = (): void => undefined
+    vi.mocked(applySinkId).mockImplementation(async (context, deviceId) => {
+      applied.push(deviceId)
+      await new Promise<void>(resolve => {
+        finish = resolve
+      })
+      sinks.set(context, deviceId)
+      return 'applied'
+    })
+    for (const id of ['headset', 'monitor', 'desk']) {
+      chosen = id
+      output.update()
+      await settle()
+    }
+    expect(applied).toEqual(['headset'])
+
+    finish()
+    await settle()
+    expect(applied).toEqual(['headset', 'desk'])
+    finish()
+    await settle()
+    expect(sink()).toBe('desk')
+    expect(playedOn).toEqual(['', 'desk'])
+  })
+
   it('plays a voice that starts while the chosen speaker is unplugged', async () => {
     const { output, start } = setUp('headset')
     connect('desk', 'headset')

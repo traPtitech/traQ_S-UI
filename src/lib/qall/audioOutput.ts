@@ -6,7 +6,6 @@ export type SpeakerProblem = 'fallback' | 'failed'
 type Playback = {
   play: () => void
   attempt: number
-  operation: Promise<void>
 }
 
 /**
@@ -14,6 +13,8 @@ type Playback = {
  */
 export class AudioOutput {
   private readonly playbacks = new Map<AudioPlayer, Playback>()
+  /** 出力先の変更は1つずつ行う。返ってこないことのある一覧の取得は、ここに含めない */
+  private readonly switching = new WeakMap<AudioPlayer, Promise<boolean>>()
   private readonly reported = new Set<SpeakerProblem>()
   private lastDeviceId: string
   /** マイクを許可するまで、選んだスピーカーを使えないブラウザがある */
@@ -34,12 +35,8 @@ export class AudioOutput {
    * 決められなければ、鳴っている音は今の出力先で続け、まだ鳴らしていない音は次に決まるまで鳴らさない
    */
   start(player: AudioPlayer, play: () => void) {
-    this.playbacks.set(player, {
-      play,
-      attempt: 0,
-      operation: Promise.resolve()
-    })
-    this.apply(player)
+    this.playbacks.set(player, { play, attempt: 0 })
+    void this.apply(player)
   }
 
   remove(player: AudioPlayer) {
@@ -51,7 +48,7 @@ export class AudioOutput {
     const deviceId = this.getDeviceId()
     if (deviceId !== this.lastDeviceId) this.reported.clear()
     this.lastDeviceId = deviceId
-    for (const player of this.playbacks.keys()) this.apply(player)
+    for (const player of this.playbacks.keys()) void this.apply(player)
   }
 
   /** マイクの許可を待ち終えたら、使えなかったスピーカーを試し直す */
@@ -65,30 +62,43 @@ export class AudioOutput {
     this.playbacks.clear()
   }
 
-  private apply(player: AudioPlayer) {
+  private async apply(player: AudioPlayer) {
     const playback = this.playbacks.get(player)
     if (!playback) return
     const attempt = ++playback.attempt
     const isLatest = () =>
       this.playbacks.get(player) === playback && playback.attempt === attempt
-    playback.operation = playback.operation.then(async () => {
-      if (!isLatest()) return
-      const deviceId = this.getDeviceId()
-      // 使っているスピーカーが外れても、同じIDの設定は成功するので、先に確かめる
-      const result = (await hasLostSpeaker(player, deviceId))
-        ? 'failed'
-        : await applySinkId(player, deviceId)
-      if (!isLatest()) return
-      if (result === 'failed') {
-        if (deviceId !== '' && !this.isMicrophoneSettled) return
-        const canFallBack =
-          deviceId !== '' && (await applySinkId(player, '')) === 'applied'
-        if (!isLatest()) return
-        this.report(canFallBack ? 'fallback' : 'failed')
-        if (!canFallBack) return
-      }
-      playback.play()
-    })
+    const deviceId = this.getDeviceId()
+
+    await this.switching.get(player)
+    if (!isLatest()) return
+    // 使っているスピーカーが外れても、同じIDの設定は成功するので、先に確かめる
+    const isLost = await hasLostSpeaker(player, deviceId)
+    if (!isLatest()) return
+
+    const switching = this.switchTo(player, deviceId, isLost, isLatest)
+    this.switching.set(player, switching)
+    if (!(await switching) || !isLatest()) return
+    playback.play()
+  }
+
+  /** @returns 選んだスピーカーか、代わりの既定のスピーカーに決まったか */
+  private async switchTo(
+    player: AudioPlayer,
+    deviceId: string,
+    isLost: boolean,
+    isLatest: () => boolean
+  ) {
+    if (!isLost && (await applySinkId(player, deviceId)) !== 'failed') {
+      return true
+    }
+    if (!isLatest() || (deviceId !== '' && !this.isMicrophoneSettled)) {
+      return false
+    }
+    const canFallBack =
+      deviceId !== '' && (await applySinkId(player, '')) === 'applied'
+    if (isLatest()) this.report(canFallBack ? 'fallback' : 'failed')
+    return canFallBack
   }
 
   private report(problem: SpeakerProblem) {
