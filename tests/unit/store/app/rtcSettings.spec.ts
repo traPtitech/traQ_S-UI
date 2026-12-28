@@ -145,6 +145,20 @@ describe('rtcSettings migrations', () => {
     expect((await readStoredState())['masterVolume']).toBe(0.4)
   })
 
+  it('is loaded in both of two tabs opened together for the first time', async () => {
+    const open = async () => {
+      vi.resetModules()
+      setActivePinia(createPinia())
+      const { useRtcSettings } = await import('/@/store/app/rtcSettings')
+      return useRtcSettings()
+    }
+
+    const tabs = [await open(), await open()]
+
+    await Promise.all(tabs.map(tab => tab.restoringPromise))
+    expect(tabs.map(tab => tab.masterVolume.value)).toEqual([0.5, 0.5])
+  })
+
   it('does not halve the default for new users', async () => {
     const { useRtcSettings } = await import('/@/store/app/rtcSettings')
     const { masterVolume, restoringPromise } = useRtcSettings()
