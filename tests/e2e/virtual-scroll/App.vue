@@ -51,7 +51,7 @@ import ChannelsTab from '/@/components/Main/NavigationBar/NavigationContent/Chan
 import HomeTab from '/@/components/Main/NavigationBar/NavigationContent/HomeTab.vue'
 import { provideNavigationVisibility } from '/@/components/Main/NavigationBar/composables/useNavigationVisibility'
 import GroupCreateModal from '/@/components/Modal/GroupCreateModal/GroupCreateModal.vue'
-import { constructTreeFromIds } from '/@/lib/channelTree'
+import { constructTreeFromIds, rootChannelId } from '/@/lib/channelTree'
 import { isWebKit } from '/@/lib/dom/browser'
 import { renderInline } from '/@/lib/markdown/markdown'
 import { resolveTheme } from '/@/lib/theme/resolve'
@@ -106,7 +106,7 @@ const scrollElement = ref<HTMLElement | null>(null)
 const roots = computed(() =>
   constructTreeFromIds(
     [...channels.channelsMap.value.values()]
-      .filter(c => c.parentId === null)
+      .filter(c => c.parentId === rootChannelId)
       .map(c => c.id),
     channels.channelsMap.value
   )
