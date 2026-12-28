@@ -3485,6 +3485,20 @@ describe('useLiveKitSDK sessions', () => {
       )
     })
 
+    it('tells again when it fails after it had recovered', async () => {
+      const { fail, recover } = await setUp()
+      await fail()
+      recover()
+      await reconnect()
+      expect(toast.addErrorToast).toHaveBeenCalledOnce()
+
+      room(0).localParticipant.setAttributes.mockRejectedValue(
+        new Error('timed out')
+      )
+      await reconnect()
+      expect(toast.addErrorToast).toHaveBeenCalledTimes(2)
+    })
+
     it('does not tell about a pairing that a later reconnect replaced', async () => {
       const { video, audio, fail, recover } = await setUp()
       recover()

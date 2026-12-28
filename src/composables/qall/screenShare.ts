@@ -19,7 +19,7 @@ import {
 
 const { addErrorToast } = useToastStore()
 
-/** 共有の映像ごとの、対応の送り直しの回数と、失敗を知らせたか */
+/** 共有の映像ごとの、対応の送り直しの回数と、失敗したままだと知らせたか */
 const resends = new WeakMap<LocalTrack, { attempt: number; isTold: boolean }>()
 
 /**
@@ -51,6 +51,7 @@ export const resendScreenShareAttribute = async (
     .filter(sid => !participant.trackPublications.has(sid))
   try {
     await sendScreenSharePair(participant, videoSid, audioSid, endedVideoSids)
+    resend.isTold = false
     if (target.isClosed) return
     if (target.screenShares.get(video) !== audio) {
       await clearScreenSharePair(participant, videoSid)
