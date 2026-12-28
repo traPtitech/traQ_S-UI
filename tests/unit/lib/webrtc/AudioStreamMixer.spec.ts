@@ -89,6 +89,23 @@ describe('AudioStreamMixer', () => {
     expect(context.state).toBe('suspended')
   })
 
+  it('does not count a sound that could not be played', async () => {
+    const { context, sources } = createContext()
+    const mixer = new AudioStreamMixer(context as unknown as AudioContext, 1)
+    await mixer.initializePromise
+    context.resume.mockRejectedValueOnce(new Error('not allowed'))
+    await expect(mixer.playFileSource('qall_start')).rejects.toThrow(
+      'not allowed'
+    )
+    context.suspend.mockClear()
+
+    const joined = mixer.playFileSource('qall_joined')
+    await vi.waitFor(() => expect(sources).toHaveLength(2))
+    sources[1]?.dispatchEvent(new Event('ended'))
+    await joined
+    expect(context.suspend).toHaveBeenCalledOnce()
+  })
+
   it('finishes a sound even if the context cannot be suspended or resumed', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
