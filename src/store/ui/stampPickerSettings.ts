@@ -95,8 +95,8 @@ const useStampPickerSettingsPinia = defineStore(
       if (tab.type === 'palette') {
         const stamps = stampPalettesMap.value.get(tab.id)?.stamps ?? []
         return stamps
-          .slice(0, QUICK_REACTION_COUNT)
           .filter(id => stampsMap.value.has(id))
+          .slice(0, QUICK_REACTION_COUNT)
       }
 
       const ids =

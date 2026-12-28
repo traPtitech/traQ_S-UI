@@ -111,6 +111,19 @@ describe('stamp picker settings', () => {
     ])
   })
 
+  it('skips deleted stamps before limiting quick reactions to three', () => {
+    stampPalettesMap.value.set(palette.id, {
+      ...palette,
+      stamps: ['deleted', 'd', 'c', 'b', 'a']
+    })
+
+    const { quickReactionSource, quickReactionStampIds } =
+      useStampPickerSettings()
+    quickReactionSource.value = 'palette:my-palette'
+
+    expect(quickReactionStampIds.value).toEqual(['d', 'c', 'b'])
+  })
+
   it('changes quick reactions independently and falls back when the selected source is unavailable', () => {
     const { stampSets, selectedStampSet } = useStampSetSelector()
     const { quickReactionSource, quickReactionStampIds } =
