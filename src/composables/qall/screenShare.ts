@@ -14,6 +14,7 @@ import {
   isEnded,
   isPublished,
   publishVideoMedia,
+  republishVideo,
   warnWithdrawal,
   watchAudioEnd,
   withdrawTracks
@@ -124,9 +125,7 @@ const publishScreenShare = async (
   const publishedTracks: LocalTrack[] = []
   const videoTrack = getVideoTrack(localTracks)
   const shouldAbort = () =>
-    isCancelled() ||
-    (!!videoTrack?.sid &&
-      !localParticipant.trackPublications.has(videoTrack.sid))
+    isCancelled() || (!!videoTrack && isEnded(videoTrack))
   const abort = async () => {
     localTracks.forEach(t => target.stopVideoTrack(t))
     await withdrawTracks(localParticipant, publishedTracks)
@@ -149,6 +148,9 @@ const publishScreenShare = async (
     target.screenShares.set(videoTrack, audioTrack)
     // 再接続で公開が外れている間に終わると、LiveKitは公開が外れたことを知らせない
     videoTrack.once(TrackEvent.Ended, () => endScreenShare(target, videoTrack))
+    // 音声の公開を待つ間の再接続で、映像の公開が外れたままになることがある
+    await republishVideo(target, videoTrack)
+    if (!target.screenShares.has(videoTrack)) return false
     void sendScreenShareAttribute(target, videoTrack)
   }
   return true

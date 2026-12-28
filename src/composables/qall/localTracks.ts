@@ -71,8 +71,8 @@ export const publishTrack = async (
     await localParticipant.publishTrack(track, options)
   } catch (e) {
     // つながる前にやり直すと、LiveKitは前の接続で送っていたトラックを受け付けない
-    await waitForReconnection(room)
-    // 通話が終わったときも、トラックは止まっている
+    if (!isEnded(track)) await waitForReconnection(room)
+    // 待つ間に通話が終わったときも、トラックは止まっている
     if (isEnded(track)) throw e
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to publish a track, retrying', e)
