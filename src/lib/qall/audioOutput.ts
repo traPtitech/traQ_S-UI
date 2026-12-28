@@ -1,4 +1,10 @@
-import { type AudioPlayer, applySinkId, hasLostSpeaker, isUsing } from './audio'
+import {
+  type AudioPlayer,
+  applySinkId,
+  canChangeSpeaker,
+  hasLostSpeaker,
+  isUsing
+} from './audio'
 
 /** fallback: 既定のスピーカーで代わりに鳴らす。failed: 出力先を変えられなかった */
 export type SpeakerProblem = 'fallback' | 'failed'
@@ -80,16 +86,25 @@ export class AudioOutput {
 
     await this.switching.get(player)
     if (!isLatest()) return
+    const decide = () => {
+      playback.decidedFor = deviceId
+      playback.play()
+    }
+    if (!canChangeSpeaker(player)) {
+      decide()
+      return
+    }
+    // 選んだスピーカーになっていれば、返ってこないことのある一覧を待たずに鳴らす
+    const isChosen = deviceId !== '' && isUsing(player, deviceId)
+    if (isChosen) decide()
     // 使っているスピーカーが外れても、同じIDの設定は成功するので、先に確かめる
     const isLost = await hasLostSpeaker(player, deviceId)
-    if (!isLatest()) return
+    if (!isLatest() || (isChosen && !isLost)) return
 
     if (isLost || !isUsing(player, deviceId)) playback.decidedFor = undefined
     const switching = this.switchTo(player, deviceId, isLost, isLatest)
     this.switching.set(player, switching)
-    if (!(await switching) || !isLatest()) return
-    playback.decidedFor = deviceId
-    playback.play()
+    if ((await switching) && isLatest()) decide()
   }
 
   /** @returns 選んだスピーカーか、代わりの既定のスピーカーに決まったか */
@@ -102,9 +117,9 @@ export class AudioOutput {
     if (!isLost && (await applySinkId(player, deviceId)) !== 'failed') {
       return true
     }
-    if (!isLatest() || (deviceId !== '' && !this.isMicrophoneSettled)) {
-      return false
-    }
+    // 外れたスピーカーは、マイクの許可を待っても使えない
+    const mayWorkLater = !isLost && deviceId !== '' && !this.isMicrophoneSettled
+    if (!isLatest() || mayWorkLater) return false
     const canFallBack =
       deviceId !== '' && (await applySinkId(player, '')) === 'applied'
     if (isLatest()) this.report(canFallBack ? 'fallback' : 'failed')

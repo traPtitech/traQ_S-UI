@@ -5,40 +5,46 @@ import {
 import type { LocalVideoTrack } from 'livekit-client'
 
 import {
+  type BackgroundType,
+  type ProcessedBackground,
   createFileBackground,
   createScreenBackground
 } from '/@/lib/qall/cameraBackground'
 import { CameraTrack } from '/@/lib/qall/cameraTrack'
-import { isDeviceMissing } from '/@/lib/qall/deviceError'
+import { isDeviceDenied, isDeviceMissing } from '/@/lib/qall/deviceError'
 import { isScreenPickerClosed } from '/@/lib/qall/screenPicker'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
-import { publishVideoMedia, withdrawTrack, withdrawTracks } from './localTracks'
+import {
+  isEnded,
+  publishVideoMedia,
+  withdrawTrack,
+  withdrawTracks
+} from './localTracks'
 
 const virtualBackgroundAssetsPath =
   'https://cdn.jsdelivr.net/npm/@shiguredo/virtual-background@latest/dist'
 
 const { addErrorToast } = useToastStore()
 
-type ProcessedBackground = 'blur' | 'file' | 'screen'
-export type BackgroundType = 'original' | ProcessedBackground
-
-export type CameraOptions = {
+type CameraOptions = {
   /** 使うカメラ。空なら、許可する前などでIDが分からないので、ブラウザに任せる */
   deviceId?: string
   backgroundType: BackgroundType
   backgroundFile?: File
 }
 
-/** 使えなくなったもの。カメラが外れたか、背景に映す画面の共有が終わったか */
-type CameraLoss = 'camera' | 'background'
+/** 使えなくなったもの。カメラが外れたか、背景に映す画面の共有が終わったか、加工が止まったか */
+type CameraLoss = 'camera' | 'background' | 'processing'
 /** missing: 始めようとしたカメラがなかった */
-type CameraProblem = CameraLoss | 'missing'
+type CameraProblem = CameraLoss | 'missing' | 'denied'
 
 const problemMessages: Record<CameraProblem, string> = {
   camera: 'カメラが使えなくなったため、カメラを止めました',
   background: '背景に映す画面の共有が終わったため、カメラを止めました',
+  processing: '背景を加工できなくなったため、カメラを止めました',
+  denied: 'カメラの使用が許可されていません。ブラウザの設定を確認してください',
   missing:
     'カメラが見つからないため、共有を始められませんでした。カメラの接続と設定を確認してください'
 }
@@ -59,7 +65,9 @@ const getCameraStream = async (deviceId: string | undefined) => {
       video: deviceId ? { deviceId: { exact: deviceId } } : true
     })
   } catch (e) {
-    throw isDeviceMissing(e) ? new CameraError('missing', { cause: e }) : e
+    if (isDeviceMissing(e)) throw new CameraError('missing', { cause: e })
+    if (isDeviceDenied(e)) throw new CameraError('denied', { cause: e })
+    throw e
   }
 }
 
@@ -184,13 +192,19 @@ export class Camera {
     return this.isStopped
   }
 
+  /** 使っているカメラ */
+  get deviceId() {
+    return this.source?.getSettings().deviceId
+  }
+
   private get screenTrack() {
     return this.screen?.getVideoTracks()[0]
   }
 
   private get loss(): CameraLoss | undefined {
     if (this.screenTrack?.readyState === 'ended') return 'background'
-    return this.source?.readyState === 'ended' ? 'camera' : undefined
+    if (this.source?.readyState === 'ended') return 'camera'
+    return this.track && isEnded(this.track) ? 'processing' : undefined
   }
 
   /** 使えなくなったら呼ぶ。すでに使えなければ、すぐに呼ぶ。まだ使えるか */
@@ -204,6 +218,12 @@ export class Camera {
     this.screenTrack?.addEventListener('ended', notify('background'), {
       once: true
     })
+    // カメラが動いていても、加工に失敗すると加工後のトラックだけが終わる
+    this.track?.mediaStreamTrack.addEventListener(
+      'ended',
+      notify('processing'),
+      { once: true }
+    )
     return true
   }
 
@@ -228,10 +248,7 @@ const stopLostCamera = async (
   await withdrawTracks(
     target.room.localParticipant,
     target.stopVideoTrack(track)
-  ).catch(e => {
-    // eslint-disable-next-line no-console
-    console.warn('[Qall] failed to withdraw the lost camera', e)
-  })
+  )
 }
 
 const publishCamera = async (
@@ -257,19 +274,20 @@ const publishCamera = async (
   return camera.onLost(loss => void stopLostCamera(target, track, loss))
 }
 
-/** @returns カメラを始められたか */
+/** @returns 始めたカメラのID。始められなければfalse */
 export const startCamera = async (
   target: CallSession,
   options: CameraOptions
-): Promise<boolean> => {
+): Promise<{ deviceId: string | undefined } | false> => {
   const camera = new Camera()
   const { isCancelled, finish } = target.start('camera', () => camera.stop())
   try {
     const track = await camera.open(options)
     if (!track) return false
-    return await camera.waitUnlessLost(
+    const isStarted = await camera.waitUnlessLost(
       target.runVideoOperation(() => publishCamera(target, camera, track))
     )
+    return isStarted && { deviceId: camera.deviceId }
   } catch (e) {
     // 取り消しで止めたトラックの公開が失敗しても知らせない
     if (isCancelled()) return false

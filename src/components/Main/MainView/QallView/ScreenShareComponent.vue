@@ -46,6 +46,7 @@ const volume = computed({
       step="0.01"
       :class="$style.volume"
       @click.stop
+      @touchstart.stop
     />
   </div>
 </template>

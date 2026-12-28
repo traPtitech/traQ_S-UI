@@ -1,3 +1,5 @@
+import type { Ref } from 'vue'
+
 import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -5,13 +7,19 @@ import FormButton from '/@/components/UI/FormButton.vue'
 
 const addCameraTrack = vi.hoisted(() => vi.fn())
 const addErrorToast = vi.hoisted(() => vi.fn())
+const canProcess = vi.hoisted(() => vi.fn(() => true))
+vi.mock('@shiguredo/virtual-background', () => ({
+  VirtualBackgroundProcessor: { isSupported: canProcess }
+}))
 vi.mock('/@/composables/qall/useQall', async () => {
   const { ref } = await import('vue')
   const backgroundFile = ref<File>()
+  const isCameraOn = ref(false)
   return {
     useQall: () => ({
       addCameraTrack,
       backgroundFile,
+      isCameraOn,
       isCameraStarting: ref(false)
     })
   }
@@ -55,7 +63,10 @@ describe('CameraDetailSetting', () => {
     setActivePinia(createPinia())
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: { enumerateDevices: async () => cameras }
+      value: {
+        enumerateDevices: async () => cameras,
+        getDisplayMedia: async () => undefined
+      }
     })
   })
 
@@ -141,12 +152,78 @@ describe('CameraDetailSetting', () => {
     const { wrapper, settings } = await setup()
     expect(wrapper.text()).toContain('No Label')
 
-    addCameraTrack.mockImplementationOnce(async () => (isAllowed = true))
+    // 許可の画面で、先頭でないカメラを選んだ
+    addCameraTrack.mockImplementationOnce(async () => {
+      isAllowed = true
+      return { deviceId: 'back' }
+    })
     await settings.startCamera()
     await wrapper.vm.$nextTick()
 
     expect(wrapper.text()).not.toContain('No Label')
+    expect(
+      wrapper.find<HTMLSelectElement>('#camera-select').element.value
+    ).toBe('back')
+    await settings.startCamera()
+    expect(addCameraTrack).toHaveBeenLastCalledWith(
+      'back',
+      'original',
+      undefined
+    )
+  })
+
+  it('does not call the chosen camera unplugged while the IDs are hidden', async () => {
+    const { wrapper, settings } = await setup()
+    await wrapper.find('#camera-select').setValue('back')
+
+    navigator.mediaDevices.enumerateDevices = async () =>
+      [{ kind: 'videoinput', deviceId: '', label: '' }] as MediaDeviceInfo[]
+    await settings.updateVideoInputs()
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).not.toContain('未接続')
+  })
+
+  it('shows the latest cameras when an older list arrives later', async () => {
+    const { wrapper, settings } = await setup()
+    const answers: ((devices: MediaDeviceInfo[]) => void)[] = []
+    navigator.mediaDevices.enumerateDevices = () =>
+      new Promise(resolve => answers.push(resolve))
+    const updates = [settings.updateVideoInputs(), settings.updateVideoInputs()]
+
+    answers[1]?.(cameras)
+    answers[0]?.(cameras.slice(0, 1))
+    await Promise.all(updates)
+    await wrapper.vm.$nextTick()
+
     expect(wrapper.text()).toContain('back')
+  })
+
+  it('offers only the backgrounds this device can show', async () => {
+    const offered = async () => {
+      const { wrapper } = await setup()
+      return wrapper.findAll('input[type="radio"]').map(r => r.element.id)
+    }
+    expect(await offered()).toEqual(['original', 'blur', 'file', 'screen'])
+
+    Reflect.deleteProperty(navigator.mediaDevices, 'getDisplayMedia')
+    expect(await offered()).toEqual(['original', 'blur', 'file'])
+
+    canProcess.mockReturnValue(false)
+    onTestFinished(() => void canProcess.mockReturnValue(true))
+    expect(await offered()).toEqual(['original'])
+  })
+
+  it('tells that a change is not applied to the camera that is on', async () => {
+    const { wrapper } = await setup()
+    expect(wrapper.text()).not.toContain('今のカメラには反映されません')
+
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { isCameraOn } = useQall() as unknown as { isCameraOn: Ref<boolean> }
+    isCameraOn.value = true
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('今のカメラには反映されません')
   })
 
   it('does not show the real background when no image is chosen yet', async () => {

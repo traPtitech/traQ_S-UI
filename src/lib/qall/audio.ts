@@ -11,6 +11,10 @@ type WithSinkId = {
 
 const isElement = (player: AudioPlayer) => player instanceof HTMLMediaElement
 
+/** 変えられなければ、いつも既定のスピーカーから鳴る */
+export const canChangeSpeaker = (player: AudioPlayer) =>
+  typeof (player as WithSinkId).setSinkId === 'function'
+
 export type SinkIdResult = 'applied' | 'unsupported' | 'failed'
 
 /** 出力先がこのスピーカーになっているか */

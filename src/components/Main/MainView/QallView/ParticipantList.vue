@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { User } from '@traptitech/traq'
 
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
@@ -34,14 +34,18 @@ const deviceLabel = computed(() => {
 })
 /** 1台だけなら、次の通話でも使えるようその人の音量として保存する */
 const isVolumePerDevice = hasOtherDevices
+const volumeLabel = computed(() =>
+  isVolumePerDevice.value
+    ? `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
+    : `${participant.displayName} の音量`
+)
 
 const minValue = 0
 const maxValue = 2
-const volume = ref<number | string>(trackInfo ? getVolume(trackInfo) : 1)
+const volume = computed(() => (trackInfo ? getVolume(trackInfo) : 1))
 
 const sliderStyle = computed(() => {
-  const val = Number(volume.value)
-  const percent = ((val - minValue) / (maxValue - minValue)) * 100
+  const percent = ((volume.value - minValue) / (maxValue - minValue)) * 100
   // TODO ここもSCSS変数でかける？
   return {
     background: `
@@ -53,18 +57,9 @@ const sliderStyle = computed(() => {
     `
   }
 })
-watch(
-  () => (trackInfo ? getVolume(trackInfo) : 1),
-  v => {
-    if (Number(volume.value) !== v) {
-      volume.value = v
-    }
-  }
-)
 const onInput = (e: Event) => {
   if (!(e.target instanceof HTMLInputElement) || !trackInfo) return
-  volume.value = e.target.value
-  setVolume(trackInfo, Number(volume.value), {
+  setVolume(trackInfo, Number(e.target.value), {
     perDevice: isVolumePerDevice.value
   })
 }
@@ -74,7 +69,9 @@ const onInput = (e: Event) => {
   <div :class="$style.container">
     <div :class="$style.leftSide">
       <UserIcon :size="40" :user-id="participant.id" />
-      <bdi :class="$style.userName">{{ participant.displayName }}</bdi>
+      <bdi :class="$style.userName" :title="participant.displayName">
+        {{ participant.displayName }}
+      </bdi>
       <span v-if="deviceLabel" :class="$style.deviceLabel">
         {{ deviceLabel }}
       </span>
@@ -101,8 +98,10 @@ const onInput = (e: Event) => {
         step="0.01"
         :style="sliderStyle"
         :class="$style.volumeSlider"
-        :title="isVolumePerDevice ? 'この端末の音量 (通話中のみ)' : undefined"
+        :title="volumeLabel"
+        :aria-label="volumeLabel"
         @input="onInput"
+        @touchstart.stop
       />
     </div>
   </div>
@@ -110,6 +109,7 @@ const onInput = (e: Event) => {
 
 <style lang="scss" module>
 .container {
+  gap: 8px;
   padding: 8px;
   border-bottom: 1px solid rgba(206, 214, 219, 0.2);
   display: flex;
@@ -129,6 +129,7 @@ const onInput = (e: Event) => {
   align-items: center;
 }
 
+// 長い名前で、音量をはみ出させない
 .userName {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -165,6 +166,7 @@ const onInput = (e: Event) => {
 }
 
 .rightSide {
+  flex-shrink: 0;
   margin-left: auto;
   display: flex;
   align-items: center;

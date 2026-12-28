@@ -244,6 +244,17 @@ describe('CallSession', () => {
     expect(microphone.stop).toHaveBeenCalledOnce()
   })
 
+  it('keeps the video of a screen share whose audio has stopped', () => {
+    const session = createSession(createRoom().room)
+    const [video, audio] = [createTrack(), createTrack()]
+    session.screenShares.set(video as never, audio as never)
+
+    session.forgetTrack(audio as never)
+
+    expect([...session.screenShares]).toEqual([[video, undefined]])
+    expect(video.stop).not.toHaveBeenCalled()
+  })
+
   it('stops the video it owns but no longer publishes', () => {
     const { room } = createRoom()
     const session = createSession(room)

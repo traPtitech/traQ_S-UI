@@ -2,6 +2,7 @@ import { reactive, shallowReactive, shallowRef } from 'vue'
 
 import type { LocalTrack, Room } from 'livekit-client'
 
+import { waitAtMost } from '/@/lib/basic/timer'
 import type { AudioOutput } from '/@/lib/qall/audioOutput'
 import type { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 import type AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
@@ -10,9 +11,9 @@ import type { Camera } from './camera'
 import type { Microphone, MicrophoneSettings } from './microphone'
 
 export type VideoKind = 'camera' | 'screenShare'
-export type StartKind = VideoKind | 'microphone'
+type StartKind = VideoKind | 'microphone'
 
-export type DeviceProblem =
+type DeviceProblem =
   'missingMicrophone' | 'suppressorFailed' | 'noiseGateFailed'
 
 const noop = () => undefined
@@ -180,6 +181,10 @@ export class CallSession {
    */
   forgetTrack(track: LocalTrack) {
     this.screenShares.delete(track)
+    // 共有の音声だけが終わったら、映像の共有は続ける
+    for (const [video, audio] of this.screenShares) {
+      if (audio === track) this.screenShares.set(video, undefined)
+    }
     this.stopCamera(track)
     if (this.microphone?.track === track) this.stopMicrophone()
   }
@@ -238,16 +243,7 @@ export class CallSession {
       // eslint-disable-next-line no-console
       console.warn('[Qall] failed to disconnect', e)
     })
-    if (endSound) {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([
-        endSound,
-        new Promise<void>(resolve => {
-          timer = setTimeout(resolve, END_SOUND_TIMEOUT_MS)
-        })
-      ])
-      clearTimeout(timer)
-    }
+    if (endSound) await waitAtMost(endSound, END_SOUND_TIMEOUT_MS)
     const mixerContext = this.mixerContext
     if (mixerContext) {
       setTimeout(() => {

@@ -1,14 +1,16 @@
 <template>
   <section>
     <p v-if="isRestoringSlow && state.restoring" :class="$style.warning">
-      保存した設定を読み込めていません。ここで変えた内容は保存されないので、traQを開いているほかのタブを閉じてから変えてください。
+      保存した設定を読み込めていません。ここで変えた内容は保存されないので、traQを開いているほかのタブを閉じて、このページを再読み込みしてから変えてください。
     </p>
     <section :class="$style.element">
       <div :class="$style.contents">
         <div :class="$style.enable">
           <section :class="$style.section">
             <h3 :class="$style.heading">メッセージの読み上げ</h3>
-            <p>Qallしているチャンネルに投稿されたメッセージを読み上げます。</p>
+            <p>
+              Qallしているチャンネルに投稿されたメッセージを、既定のスピーカーから読み上げます。
+            </p>
           </section>
           <AToggle
             v-if="isTtsSupported"
@@ -133,6 +135,8 @@ import { computed, onUnmounted, reactive, ref } from 'vue'
 import { useEventListener, useTimeout } from '@vueuse/core'
 
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
+import { masterVolumeToGain } from '/@/lib/qall/audio'
+import { listDevicesWithMicrophone } from '/@/lib/qall/deviceList'
 import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
@@ -145,19 +149,43 @@ const withSelected = (options: Option[], selected: string, label: string) =>
     ? options
     : [...options, { key: label, value: selected }]
 
+const deviceOptions = (
+  name: 'マイク' | 'スピーカー',
+  devices: MediaDeviceInfo[],
+  selected: string
+) =>
+  withSelected(
+    [
+      { key: `既定の${name}`, value: '' },
+      ...devices
+        // ''と同じものなので、前に選んでいたときだけ見せる
+        .filter(d => d.deviceId !== 'default' || selected === 'default')
+        .map(d => ({ key: d.label, value: d.deviceId }))
+    ],
+    selected,
+    `選択中の${name}（接続されていません）`
+  )
+
 const useDevicesInfo = () => {
-  const { ensureDeviceIds, selectAvailableAudioInput } = useRtcSettings()
   const devices = ref<MediaDeviceInfo[]>([])
   const fetchFailed = ref(false)
 
+  let latestList = 0
+  const showDevices = (listed: MediaDeviceInfo[] | undefined) => {
+    latestList++
+    if (listed) devices.value = listed
+    fetchFailed.value = !listed?.length
+  }
   const fetchDeviceList = async () => {
+    const list = ++latestList
+    let listed: MediaDeviceInfo[] | undefined
     try {
-      devices.value = await navigator.mediaDevices.enumerateDevices()
-    } catch (_) {
-      fetchFailed.value = true
-      return
+      listed = await navigator.mediaDevices.enumerateDevices()
+    } catch {
+      listed = undefined
     }
-    fetchFailed.value = devices.value.length === 0
+    // 先に始めた取得が後から返ってきても、新しい一覧を戻さない
+    if (list === latestList) showDevices(listed)
   }
 
   const needsPermission = computed(() => {
@@ -178,18 +206,10 @@ const useDevicesInfo = () => {
     stopAsking()
     const { signal } = (asking = new AbortController())
     // 使っている間しか名前を返さないブラウザがあるので、マイクを開いている間の一覧を使う
-    const listed = await ensureDeviceIds(signal)
-    if (signal.aborted) {
-      await fetchDeviceList()
-      return
-    }
-    if (listed) {
-      devices.value = listed
-      fetchFailed.value = listed.length === 0
-    } else {
-      await fetchDeviceList()
-    }
-    if (needsPermission.value) {
+    const listed = await listDevicesWithMicrophone(signal)
+    if (listed) showDevices(listed)
+    else await fetchDeviceList()
+    if (!signal.aborted && needsPermission.value) {
       addErrorToast(
         'マイクを使えませんでした。ブラウザの許可や、ほかのアプリが使っていないかを確認してください'
       )
@@ -197,11 +217,7 @@ const useDevicesInfo = () => {
   }
 
   useEventListener(navigator.mediaDevices, 'devicechange', fetchDeviceList)
-  fetchDeviceList().then(() => {
-    if (!fetchFailed.value && !needsPermission.value) {
-      selectAvailableAudioInput(devices.value)
-    }
-  })
+  void fetchDeviceList()
 
   const audioInputDevices = computed(() =>
     devices.value.filter(d => d.kind === 'audioinput')
@@ -276,7 +292,7 @@ const state = reactive(useRtcSettings())
 const isRestoringSlow = useTimeout(1000)
 
 const formatMasterVolume = (v: number) =>
-  `${Math.round(state.masterVolume * 200)}%`
+  `${Math.round(masterVolumeToGain(v) * 100)}%`
 
 const formatNoiseGateThreshold = (v: number) => `${v}dB`
 
@@ -291,30 +307,15 @@ const {
 const isAudioWorkletSupported = checkAudioWorkletSupport()
 
 const audioInputDeviceOptions = computed(() =>
-  withSelected(
-    audioInputDevices.value.map(d => ({ key: d.label, value: d.deviceId })),
-    state.audioInputDeviceId,
-    '選択中のマイク（接続されていません）'
-  )
+  deviceOptions('マイク', audioInputDevices.value, state.audioInputDeviceId)
 )
-
 const audioOutputDeviceOptions = computed(() =>
-  withSelected(
-    [
-      { key: '既定のスピーカー', value: '' },
-      ...audioOutputDevices.value
-        // 「既定のスピーカー」と同じものなので、前に選んでいたときだけ見せる
-        .filter(
-          d =>
-            d.deviceId !== 'default' || state.audioOutputDeviceId === 'default'
-        )
-        .map(d => ({ key: d.label, value: d.deviceId }))
-    ],
-    state.audioOutputDeviceId,
-    '選択中のスピーカー（接続されていません）'
+  deviceOptions(
+    'スピーカー',
+    audioOutputDevices.value,
+    state.audioOutputDeviceId
   )
 )
-
 const { isTtsSupported, voiceOptions } = useVoices()
 
 const isOutputDeviceSelectable =

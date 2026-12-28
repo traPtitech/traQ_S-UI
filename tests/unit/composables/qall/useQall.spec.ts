@@ -14,7 +14,10 @@ const { clearParticipantVolumes } = vi.hoisted(() => ({
 vi.mock('/@/composables/qall/useQallVolume', () => ({
   clearParticipantVolumes
 }))
-const settings = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
+const settings = vi.hoisted(() => ({
+  restoringPromise: Promise.resolve(),
+  isTtsEnabled: { value: true }
+}))
 vi.mock('/@/store/app/rtcSettings', () => ({ useRtcSettings: () => settings }))
 const volumes = vi.hoisted(() => ({ restoringPromise: Promise.resolve() }))
 vi.mock('/@/store/app/userVolume', () => ({ useUserVolume: () => volumes }))
@@ -24,10 +27,21 @@ const myId = vi.hoisted(() => ({ value: undefined as string | undefined }))
 vi.mock('/@/store/domain/me', () => ({ useMeStore: () => ({ myId }) }))
 const rooms = vi.hoisted(() => ({ value: [] as unknown[] }))
 vi.mock('/@/store/domain/rooms', () => ({ useRoomsStore: () => ({ rooms }) }))
+const messageListeners = vi.hoisted(
+  () => new Map<string, (event: unknown) => void>()
+)
 vi.mock('/@/store/entities/messages', () => ({
-  messageMitt: { on: vi.fn() }
+  messageMitt: {
+    on: (name: string, listener: (event: unknown) => void) => {
+      messageListeners.set(name, listener)
+    }
+  }
 }))
-vi.mock('/@/store/entities/users', () => ({ useUsersStore: () => ({}) }))
+vi.mock('/@/store/entities/users', () => ({
+  useUsersStore: () => ({
+    usersMap: { value: new Map([['alice', { displayName: 'Alice' }]]) }
+  })
+}))
 const { addErrorToast, addInfoToast, addToast } = vi.hoisted(() => ({
   addErrorToast: vi.fn(),
   addInfoToast: vi.fn(),
@@ -138,16 +152,21 @@ describe('useQall', () => {
       leaveRoom: () => new Promise(() => undefined)
     }
     const { useQall } = await import('/@/composables/qall/useQall')
-    const { joinQall, leaveQall, callingChannel } = useQall()
+    const { joinQall, leaveQall, callingChannel, isSubView } = useQall()
     await joinQall('a')
+    isSubView.value = true
     expect(tts.stop).not.toHaveBeenCalled()
     expect(clearParticipantVolumes).not.toHaveBeenCalled()
 
     if (isDisconnected) qallMitt.emit('disconnected')
     else void leaveQall()
     expect(callingChannel.value).toBe('')
+    expect(isSubView.value).toBe(false)
     expect(tts.stop).toHaveBeenCalledOnce()
     expect(clearParticipantVolumes).toHaveBeenCalledOnce()
+    expect(addErrorToast.mock.calls).toEqual(
+      isDisconnected ? [['通話から切断されました']] : []
+    )
   })
 
   it('can join after a try made before the user was loaded', async () => {
@@ -162,6 +181,88 @@ describe('useQall', () => {
     myId.value = 'me'
     await joinQall('a')
     expect(joinRoom).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads aloud what others post to the channel of the call', async () => {
+    sdk.value = {
+      tracksMap: ref(new Map()),
+      qallMitt: mitt(),
+      joinRoom: async () => true
+    }
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const post = (channelId: string, userId: string) =>
+      messageListeners.get('addMessage')?.({
+        message: { channelId, userId, content: 'hello' }
+      })
+    post('a', 'alice')
+    await useQall().joinQall('a')
+    onTestFinished(() => {
+      settings.isTtsEnabled.value = true
+    })
+
+    post('b', 'alice')
+    post('a', 'me')
+    settings.isTtsEnabled.value = false
+    post('a', 'alice')
+    expect(tts.addQueue).not.toHaveBeenCalled()
+
+    settings.isTtsEnabled.value = true
+    post('a', 'alice')
+    expect(tts.addQueue).toHaveBeenCalledExactlyOnceWith({
+      channelId: 'a',
+      userDisplayName: 'Alice',
+      text: 'hello'
+    })
+  })
+
+  describe('when joining', () => {
+    const setUp = async (joinRoom: () => Promise<boolean>) => {
+      sdk.value = { tracksMap: ref(new Map()), qallMitt: mitt(), joinRoom }
+      const { useQall } = await import('/@/composables/qall/useQall')
+      return useQall()
+    }
+
+    it('tells the user when it fails, and can try again', async () => {
+      vi.spyOn(console, 'error').mockImplementationOnce(() => undefined)
+      const joinRoom = vi
+        .fn(async () => true)
+        .mockRejectedValueOnce(new Error('timeout'))
+      const { joinQall, callingChannel } = await setUp(joinRoom)
+
+      await joinQall('a')
+      expect(callingChannel.value).toBe('')
+      expect(addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        'Qallへの参加に失敗しました'
+      )
+
+      await joinQall('a')
+      expect(callingChannel.value).toBe('a')
+    })
+
+    it('is not in a call it left before connecting', async () => {
+      const { joinQall, callingChannel } = await setUp(async () => false)
+
+      await joinQall('a')
+
+      expect(callingChannel.value).toBe('')
+      expect(addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('does not join twice at once', async () => {
+      let connect: (joined: boolean) => void = () => undefined
+      const joinRoom = vi.fn(
+        () => new Promise<boolean>(resolve => (connect = resolve))
+      )
+      const { joinQall } = await setUp(joinRoom)
+      const joining = joinQall('a')
+      await vi.waitFor(() => expect(joinRoom).toHaveBeenCalled())
+
+      await joinQall('b')
+      connect(true)
+      await joining
+
+      expect(joinRoom).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('while the settings are not restored', () => {

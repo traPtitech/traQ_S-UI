@@ -170,6 +170,7 @@ onUnmounted(() => {
 </template>
 <style lang="scss" module>
 .parentContainer {
+  container-type: size;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -217,6 +218,13 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   width: 100%;
+}
+
+// 低い画面では、拡大したカードを優先する
+@container (height < 240px) {
+  .subViewContainer {
+    display: none;
+  }
 }
 
 .gridContainer {

@@ -9,6 +9,7 @@ import {
 } from '/@/composables/qall/useLiveKitSDK'
 import { clearParticipantVolumes } from '/@/composables/qall/useQallVolume'
 import apis from '/@/lib/apis'
+import { waitAtMost } from '/@/lib/basic/timer'
 import { isSoundboardIdentity } from '/@/lib/qall/identity'
 import { speakingPermissionErrors } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -50,13 +51,12 @@ const { addErrorToast, addInfoToast, addToast } = useToastStore()
 const { usersMap } = useUsersStore()
 const { addQueue, stop: stopReading } = useTts()
 
-const meStore = useMeStore()
 const rtcSettings = useRtcSettings()
 
 messageMitt.on('addMessage', ({ message }) => {
   if (!rtcSettings.isTtsEnabled.value) return
   if (callingChannel.value !== message.channelId) return
-  if (meStore.myId.value === message.userId) return
+  if (myId.value === message.userId) return
 
   const userDisplayName =
     usersMap.value.get(message.userId)?.displayName ?? 'はてな'
@@ -158,18 +158,14 @@ const SETTINGS_WAIT_MS = 3000
 
 /** 読む前に参加すると、選んだ機器や音量を使わずに音が出る。参加してよいか */
 const waitForSettings = async () => {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const results = await Promise.race([
+  const results = await waitAtMost(
     // 片方を読めなくても、もう片方は待つ
     Promise.allSettled([
       rtcSettings.restoringPromise,
       useUserVolume().restoringPromise
     ]),
-    new Promise<undefined>(resolve => {
-      timer = setTimeout(() => resolve(undefined), SETTINGS_WAIT_MS)
-    })
-  ])
-  clearTimeout(timer)
+    SETTINGS_WAIT_MS
+  )
   if (!results) {
     addToast({
       type: 'error',

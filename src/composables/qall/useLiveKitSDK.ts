@@ -1,4 +1,4 @@
-import { type Ref, computed, ref, shallowRef, toRaw, watch } from 'vue'
+import { type Ref, computed, ref, shallowRef, watch } from 'vue'
 
 import type {
   LocalParticipant,
@@ -14,6 +14,7 @@ import mitt from 'mitt'
 import apis from '/@/lib/apis'
 import { resumeOnGesture } from '/@/lib/qall/audio'
 import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
+import type { BackgroundType } from '/@/lib/qall/cameraBackground'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
 import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
@@ -21,9 +22,10 @@ import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
-import { CallSession } from './callSession'
-import { type BackgroundType, startCamera } from './camera'
+import { CallSession, type VideoKind } from './callSession'
+import { startCamera } from './camera'
 import {
+  isEnded,
   isScreenShareSource,
   releaseVideo,
   republishVideo,
@@ -141,21 +143,18 @@ function handleLocalTrackUnpublished(
   // when local tracks are ended, update UI to remove them from rendering
   tracksMap.value.delete(publication.trackSid)
   // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
-  const track = publication.track && toRaw(publication.track)
+  const track = publication.track
   const current = session.value
-  if (!current || track?.mediaStreamTrack.readyState !== 'ended') return
+  if (!current || !track || !isEnded(track)) return
   // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
   if (current.screenShares.has(track)) {
     const videoSid = publication.trackSid
     const [, ...rest] = current.stopVideoTrack(track)
-    withdrawTracks(
+    void withdrawTracks(
       participant,
       rest,
       hasScreenSharePair(participant, videoSid) ? videoSid : undefined
-    ).catch(e => {
-      // eslint-disable-next-line no-console
-      console.warn('[Qall] failed to withdraw the screen share audio', e)
-    })
+    )
   }
   current.forgetTrack(track)
 }
@@ -209,11 +208,10 @@ function handleLocalTrackPublished(
   publication: LocalTrackPublication,
   participant: LocalParticipant
 ) {
-  // when local tracks are ended, update UI to remove them from rendering
-  if (!publication.track) return
+  const { track } = publication
+  if (!track) return
   // 止めた後にLiveKitが公開し直してきたトラックは、映らないので取り下げる
-  const track = toRaw(publication.track)
-  if (track.mediaStreamTrack.readyState === 'ended') {
+  if (isEnded(track)) {
     void withdrawTrack(participant, track)
     return
   }
@@ -348,6 +346,9 @@ const startSoundEffects = async (
   }
 }
 
+/** 返ってこないと、ほかの通話にも参加できないままになる */
+const JOIN_REQUEST_TIMEOUT_MS = 10000
+
 /**
  * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない
  *
@@ -376,8 +377,10 @@ const joinRoom = async (
   void replaceSession(newSession, { silent: true })
   const isCurrent = () => session.value === newSession
   try {
-    const endpoint = (await apis.getQallEndpoints()).data.endpoint
-    const token = (await apis.getLiveKitToken(roomName, asWebinar)).data.token
+    const options = { timeout: JOIN_REQUEST_TIMEOUT_MS }
+    const endpoint = (await apis.getQallEndpoints(options)).data.endpoint
+    const token = (await apis.getLiveKitToken(roomName, asWebinar, options))
+      .data.token
     if (!isCurrent()) return false
 
     // set up event listeners
@@ -431,7 +434,7 @@ const joinRoom = async (
     await newRoom.connect(endpoint, token)
     if (!isCurrent()) {
       // 接続中に閉じられた場合、close()の切断は接続前に済んでいる
-      await newRoom.disconnect()
+      void newRoom.disconnect().catch(() => undefined)
       return false
     }
     canPublish.value =
@@ -506,7 +509,7 @@ const notifySpeakerProblem = (problem: SpeakerProblem) => {
   addInfoToast(
     problem === 'fallback'
       ? '設定されたスピーカーが使えないため、既定のスピーカーから再生します'
-      : 'スピーカーを切り替えられませんでした'
+      : 'スピーカーを切り替えられませんでした。別のスピーカーを選んでください'
   )
 }
 
@@ -571,7 +574,7 @@ const addCameraTrack = async (
   deviceId?: string,
   backgroundType: BackgroundType = 'original',
   backgroundFile?: File
-): Promise<boolean> => {
+) => {
   if (isCameraStarting.value) return false
   const target = sessionForVideo()
   if (!target) return false
@@ -585,28 +588,14 @@ const addScreenShareTrack = async (): Promise<boolean> => {
   return await startScreenShare(target)
 }
 
-const runVideoStop = async (stop: (target: CallSession) => Promise<void>) => {
+const stopVideo = async (kind: VideoKind) => {
   const target = session.value
   if (!target) return
-  try {
-    await stop(target)
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error(e)
-    // 退出で取り下げが打ち切られただけなら知らせない
-    if (target.isClosed) return
-    addErrorToast('映像の停止に失敗しました')
-  }
+  target.cancelStarts(kind)
+  await stopVideos(target, kind)
 }
-
-const stopCamera = () => {
-  session.value?.cancelStarts('camera')
-  return runVideoStop(target => stopVideos(target, 'camera'))
-}
-const stopScreenShare = () => {
-  session.value?.cancelStarts('screenShare')
-  return runVideoStop(target => stopVideos(target, 'screenShare'))
-}
+const stopCamera = () => stopVideo('camera')
+const stopScreenShare = () => stopVideo('screenShare')
 
 const publishData = async (data: { type: 'stamp'; message: string }) => {
   if (!room.value) return

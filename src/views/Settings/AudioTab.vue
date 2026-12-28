@@ -20,6 +20,7 @@
           :disabled="isUploading"
           @click="openFileDialog"
         />
+        <p>{{ supportedSounds }}</p>
       </div>
       <div v-if="selectedFile" :class="$style.fileInfo">
         <p>選択されたファイル: {{ selectedFile.name }}</p>
@@ -33,7 +34,14 @@
             required
           />
         </div>
-        <AStamp v-if="stampId" :stamp-id="stampId" :size="32" />
+        <div v-if="stampId" :class="$style.chosenStamp">
+          <AStamp :stamp-id="stampId" :size="32" />
+          <FormButton
+            label="スタンプを外す"
+            type="secondary"
+            @click="stampId = ''"
+          />
+        </div>
         <div ref="stampPickerButton">
           <FormButton
             label="アイコンスタンプを選択 (任意)"
@@ -82,12 +90,17 @@ import { isAxiosError } from 'axios'
 import AStamp from '/@/components/UI/AStamp.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 import apis from '/@/lib/apis'
+import { useStampHistory } from '/@/store/domain/stampHistory'
+import { useStampRecommendations } from '/@/store/domain/stampRecommendations'
+import { useStampPalettesStore } from '/@/store/entities/stampPalettes'
+import { useStampsStore } from '/@/store/entities/stamps'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 // UI imports
 import { useToastStore } from '/@/store/ui/toast'
 
 /** サーバーが受け付ける名前の長さ */
 const soundNameMaxLength = 32
+const supportedSounds = '30秒以内の mp3 / wav / ogg に対応しています'
 
 // UI・状態
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -96,6 +109,11 @@ const audioName = ref('')
 const isUploading = ref(false)
 
 // StampPicker関連
+// 設定画面を直接開くと、まだ読み込まれていない
+useStampsStore().fetchStamps()
+useStampPalettesStore().fetchStampPalettes()
+useStampHistory().fetchStampHistory()
+useStampRecommendations().fetchStampRecommendations()
 const stampId = ref('')
 const stampPickerButton = useTemplateRef<HTMLButtonElement>('stampPickerButton')
 const {
@@ -123,7 +141,10 @@ const { addErrorToast, addSuccessToast } = useToastStore()
  * ファイル選択ダイアログを開く
  */
 const openFileDialog = () => {
-  fileInput.value?.click()
+  if (!fileInput.value) return
+  // 直した同じ名前のファイルも選び直せるようにする
+  fileInput.value.value = ''
+  fileInput.value.click()
 }
 
 /**
@@ -167,14 +188,14 @@ const handleUpload = async () => {
       stampId.value || undefined
     )
     addSuccessToast('アップロードが完了しました')
-    await loadSoundboardList() // サウンド一覧を再取得
-    resetUploadForm() // フォームリセット
+    resetUploadForm()
+    void loadSoundboardList()
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[Soundboard] failed to upload', e)
     addErrorToast(
       isAxiosError(e) && e.response?.status === 400
-        ? 'アップロードできない音声です (30秒以内の mp3 / wav / ogg に対応しています)'
+        ? `アップロードできない音声です (${supportedSounds})`
         : 'アップロードに失敗しました'
     )
   } finally {
@@ -186,9 +207,6 @@ const resetUploadForm = () => {
   selectedFile.value = null
   audioName.value = ''
   stampId.value = ''
-  if (fileInput.value) {
-    fileInput.value.value = ''
-  }
 }
 
 /**
@@ -226,7 +244,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 16px;
 }
-.nameInput {
+.nameInput,
+.chosenStamp {
   display: flex;
   align-items: center;
   gap: 8px;

@@ -18,6 +18,7 @@ import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
 import { getDevicePositions, groupByDevice } from '/@/lib/qall/identity'
+import { canShareScreen } from '/@/lib/qall/screenPicker'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 import { useToastStore } from '/@/store/ui/toast'
@@ -141,6 +142,8 @@ const handleGroup = () => {
 
 const showSoundBoard = ref(false)
 
+const isScreenShareable = canShareScreen()
+
 const filteredParticipants = computed(() => {
   const micTracks = new Map<string, TrackInfo>()
   for (const trackInfo of cardTracksMap.value.values()) {
@@ -206,12 +209,14 @@ const toggleDanmaku = () => {
         <span v-if="isWebinar" :class="$style.webinarBadge">ウェビナー</span>
         <IconButton
           :icon-name="`comment${showDanmaku ? '' : '-off'}-outline`"
+          :title="showDanmaku ? 'コメントを流さない' : 'コメントを流す'"
           icon-mdi
           :class="$style.headerButton"
           @click="toggleDanmaku"
         />
         <IconButton
           icon-name="close"
+          title="Qallを小さく表示"
           icon-mdi
           :class="$style.headerButton"
           @click="isSubView = true"
@@ -229,6 +234,7 @@ const toggleDanmaku = () => {
                 <div>
                   <CallControlButtonSmall
                     icon="sound_detection_loud_sound"
+                    label="サウンドボード"
                     :on-click="handleSound"
                   />
                   <SoundBoard v-if="showSoundBoard" />
@@ -237,6 +243,7 @@ const toggleDanmaku = () => {
               <div ref="reactionButton">
                 <CallControlButtonSmall
                   icon="add_reaction"
+                  label="スタンプでリアクション"
                   :on-click="handleReaction"
                 />
               </div>
@@ -245,16 +252,23 @@ const toggleDanmaku = () => {
             <p v-if="isWebinar && !canPublish" :class="$style.listenerNote">
               ウェビナーのため視聴のみです（発言権限を持つ人が付与できます）
             </p>
-            <div v-if="canPublish" :class="$style.buttonWithDetail">
+            <div
+              v-if="canPublish && isScreenShareable"
+              :class="$style.buttonWithDetail"
+            >
               <CallControlButton
                 :icon="screenShareIcon"
+                :label="isScreenShareActive ? '画面共有を止める' : '画面を共有'"
                 :is-on="isScreenShareActive"
                 :is-starting="isScreenShareStarting"
                 :on-click="toggleScreen"
                 :mdi="false"
                 :inverted="isScreenShareActive"
               />
-              <DetailButton @click="showShareScreenSettingDetail = true" />
+              <DetailButton
+                label="画面共有の設定"
+                @click="showShareScreenSettingDetail = true"
+              />
             </div>
             <ScreenShareDetailSetting
               :open="showShareScreenSettingDetail"
@@ -263,12 +277,16 @@ const toggleDanmaku = () => {
             <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="cameraIcon"
+                :label="isCameraActive ? 'カメラを止める' : 'カメラを使う'"
                 :is-on="isCameraActive"
                 :is-starting="isCameraStarting"
                 :on-click="toggleVideo"
                 :inverted="isCameraActive"
               />
-              <DetailButton @click="showCameraDetailSetting = true" />
+              <DetailButton
+                label="カメラの設定"
+                @click="showCameraDetailSetting = true"
+              />
             </div>
             <CameraDetailSetting
               :open="showCameraDetailSetting"
@@ -277,6 +295,7 @@ const toggleDanmaku = () => {
             <CallControlButton
               v-if="canPublish"
               :icon="micIcon"
+              :label="isMicActive ? 'ミュート' : 'マイクをオンにする'"
               :is-on="isMicActive"
               :is-starting="isMicStarting"
               :on-click="toggleAudio"
@@ -284,6 +303,7 @@ const toggleDanmaku = () => {
             />
             <CallControlButton
               icon="phone-hangup"
+              label="Qallから退出"
               is-on
               :on-click="leaveQall"
               :on-background-color="'#F26451'"
@@ -321,6 +341,7 @@ const toggleDanmaku = () => {
                   </div>
                   <CallControlButtonSmall
                     icon="account-multiple"
+                    label="参加者の一覧"
                     :on-click="handleGroup"
                     mdi
                   />
@@ -375,6 +396,12 @@ const toggleDanmaku = () => {
 }
 
 .controlBar {
+  // 1列にぎりぎり並ぶ560〜720pxでは、右下のメッセージのボタンに重なるので、その分を空ける
+  padding-right: clamp(
+    0px,
+    min((100% - 560px) * 100, (720px - 100%) * 100),
+    3.5rem
+  );
   display: flex;
   flex-wrap: wrap;
   justify-content: center;

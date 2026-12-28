@@ -1,11 +1,15 @@
 import { computed, ref } from 'vue'
 
 import { useQall } from '/@/composables/qall/useQall'
+import {
+  type BackgroundType,
+  getSupportedBackgrounds
+} from '/@/lib/qall/cameraBackground'
 import { useToastStore } from '/@/store/ui/toast'
 
 const videoInputs = ref<MediaDeviceInfo[]>([])
 const chosenCameraId = ref('')
-const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
+const backgroundType = ref<BackgroundType>('original')
 
 /** 使うカメラ。まだ選んでいなければ先頭のカメラ。選んだものが外れていても、ほかのカメラに替えない */
 const selectedCameraId = computed({
@@ -14,15 +18,24 @@ const selectedCameraId = computed({
     chosenCameraId.value = id
   }
 })
-const isSelectedCameraMissing = computed(
-  () =>
+/** 使っている間しかIDを返さないブラウザもあるので、IDが分からないカメラだけなら、外れたとは言わない */
+const isSelectedCameraMissing = computed(() => {
+  const ids = videoInputs.value.map(d => d.deviceId)
+  const areIdsHidden = ids.length > 0 && ids.every(id => id === '')
+  return (
     chosenCameraId.value !== '' &&
-    videoInputs.value.every(d => d.deviceId !== chosenCameraId.value)
-)
+    !areIdsHidden &&
+    !ids.includes(chosenCameraId.value)
+  )
+})
 
+let latestList = 0
 const updateVideoInputs = async () => {
+  const list = ++latestList
   try {
     const devices = await navigator.mediaDevices.enumerateDevices()
+    // 先に始めた取得が後から返ってきても、新しい一覧を戻さない
+    if (list !== latestList) return
     videoInputs.value = devices.filter(d => d.kind === 'videoinput')
   } catch (e) {
     // eslint-disable-next-line no-console
@@ -44,16 +57,22 @@ export const useCameraSettings = () => {
       addErrorToast('背景画像を選択してください')
       return
     }
-    await addCameraTrack(
-      selectedCameraId.value,
+    const requestedId = selectedCameraId.value
+    const started = await addCameraTrack(
+      requestedId,
       backgroundType.value,
       backgroundFile.value
     )
+    // ブラウザの許可の画面で選んだカメラを、次も使う
+    if (started && requestedId === '') {
+      chosenCameraId.value = started.deviceId ?? ''
+    }
     // 許可するまで名前とIDは分からず、使えなかったカメラは外れているかもしれないので、一覧を取り直す
     await updateVideoInputs()
   }
 
   return {
+    supportedBackgrounds: getSupportedBackgrounds(),
     videoInputs,
     selectedCameraId,
     isSelectedCameraMissing,

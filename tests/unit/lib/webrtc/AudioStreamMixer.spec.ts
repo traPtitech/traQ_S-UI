@@ -4,6 +4,7 @@ const node = () => ({ connect: vi.fn(), disconnect: vi.fn() })
 
 const createContext = () => {
   const sources: EventTarget[] = []
+  const gains: { value: number }[] = []
   const context = {
     state: 'suspended' as AudioContextState,
     destination: {},
@@ -13,7 +14,11 @@ const createContext = () => {
     suspend: vi.fn(async () => {
       context.state = 'suspended'
     }),
-    createGain: () => ({ ...node(), gain: { value: 1 } }),
+    createGain: () => {
+      const gain = { value: 1 }
+      gains.push(gain)
+      return { ...node(), gain }
+    },
     createMediaStreamDestination: () => ({ ...node(), stream: {} }),
     createMediaStreamSource: () => node(),
     decodeAudioData: vi.fn(async () => ({})),
@@ -25,7 +30,7 @@ const createContext = () => {
       return source
     }
   }
-  return { context, sources }
+  return { context, sources, gains }
 }
 
 describe('AudioStreamMixer', () => {
@@ -37,6 +42,19 @@ describe('AudioStreamMixer', () => {
   })
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('plays the sounds at the master volume, like the voices', async () => {
+    const { context, gains } = createContext()
+    const mixer = new AudioStreamMixer(context as unknown as AudioContext, 0.5)
+    await mixer.initializePromise
+    const values = () => gains.map(gain => gain.value)
+    expect(values()).toEqual([1])
+
+    mixer.setMasterVolume(0.25)
+    void mixer.playFileSource('qall_joined')
+
+    expect(values()).toEqual([0.5, 0.09375])
   })
 
   it('keeps the context running while another sound plays', async () => {
@@ -114,18 +132,14 @@ describe('AudioStreamMixer', () => {
       await mixer.initializePromise
       // 閉じたcontextは再開も停止もできない
       context.resume.mockImplementation(() => new Promise(() => undefined))
-      const suspending = Promise.reject(new Error('closed'))
-      const handled = vi.spyOn(suspending, 'catch')
-      context.suspend.mockReturnValue(suspending)
+      context.suspend.mockRejectedValue(new Error('closed'))
 
       const playing = mixer.playFileSource('qall_end')
       await vi.waitFor(() => expect(sources).toHaveLength(1))
       await vi.advanceTimersByTimeAsync(10_000)
 
       await expect(playing).resolves.toBeUndefined()
-      // 止められなかったことは無視する
-      expect(handled).toHaveBeenCalled()
-      suspending.catch(() => undefined)
+      expect(context.suspend).toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }

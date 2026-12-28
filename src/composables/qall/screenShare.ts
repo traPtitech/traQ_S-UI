@@ -5,7 +5,12 @@ import { isScreenPickerClosed } from '/@/lib/qall/screenPicker'
 import { useToastStore } from '/@/store/ui/toast'
 
 import type { CallSession } from './callSession'
-import { isPublished, publishVideoMedia, withdrawTracks } from './localTracks'
+import {
+  isEnded,
+  isPublished,
+  publishVideoMedia,
+  withdrawTracks
+} from './localTracks'
 import {
   clearScreenSharePair,
   getScreenSharePairs,
@@ -47,6 +52,10 @@ export const resendScreenShareAttribute = async (
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Qall] failed to resend the screen share attribute', e)
+    if (target.isClosed || !target.screenShares.has(video)) return
+    addErrorToast(
+      '共有の音声が相手に届いていないかもしれません。共有し直してください'
+    )
   }
 }
 
@@ -61,25 +70,24 @@ const publishScreenShare = async (
   const { localParticipant } = target.room
   const publishedTracks: LocalTrack[] = []
   const videoTrack = getVideoTrack(localTracks)
-  const audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
+  let audioTrack = localTracks.find(t => t.kind === Track.Kind.Audio)
   const shouldAbort = () =>
     isCancelled() ||
     (!!videoTrack?.sid &&
       !localParticipant.trackPublications.has(videoTrack.sid))
   const abort = async (pairedVideoSid?: string) => {
     localTracks.forEach(t => target.stopVideoTrack(t))
-    await withdrawTracks(
-      localParticipant,
-      publishedTracks,
-      pairedVideoSid
-    ).catch(e => {
-      // eslint-disable-next-line no-console
-      console.warn('[Qall] failed to withdraw the screen share', e)
-    })
+    await withdrawTracks(localParticipant, publishedTracks, pairedVideoSid)
     return false
   }
   // 時間切れで失敗しても、サーバーには届いていることがある
   let sentVideoSid: string | undefined
+  /** 対応を送る間の再接続で、別のSIDで公開し直されたか。新しい対応はそのときに送っている */
+  const isRepublished = () =>
+    !!videoTrack &&
+    !!sentVideoSid &&
+    videoTrack.sid !== sentVideoSid &&
+    localTracks.every(t => isPublished(localParticipant, t))
 
   try {
     for (const t of localTracks) {
@@ -88,6 +96,7 @@ const publishScreenShare = async (
       publishedTracks.push(t)
     }
     if (shouldAbort()) return await abort()
+    if (audioTrack && isEnded(audioTrack)) audioTrack = undefined
     // 停止が属性の反映を待たずに音声も止められるよう、公開できたら一組で持つ
     if (videoTrack) target.screenShares.set(videoTrack, audioTrack)
 
@@ -100,7 +109,8 @@ const publishScreenShare = async (
     }
     return true
   } catch (e) {
-    await abort(sentVideoSid)
+    if (!shouldAbort() && isRepublished()) return true
+    await abort(videoTrack?.sid ?? sentVideoSid)
     throw e
   }
 }

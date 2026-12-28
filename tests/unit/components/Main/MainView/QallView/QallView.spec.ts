@@ -29,7 +29,8 @@ describe('QallView', () => {
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: Object.assign(new EventTarget(), {
-        enumerateDevices: async () => []
+        enumerateDevices: async () => [],
+        getDisplayMedia: async () => undefined
       })
     })
     qall.value = {
@@ -219,6 +220,13 @@ describe('QallView', () => {
       expect.any(TypeError)
     )
     warn.mockRestore()
+  })
+
+  it('offers to share the screen only where the browser can', () => {
+    expect(buttonOf(mountView(), 'screen-share')).toBeDefined()
+
+    Reflect.deleteProperty(navigator.mediaDevices, 'getDisplayMedia')
+    expect(buttonOf(mountView(), 'screen-share')).toBeUndefined()
   })
 
   it('closes its reaction picker when it is left', async () => {

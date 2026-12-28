@@ -17,10 +17,26 @@ const apis = vi.hoisted(() => ({
   postSoundboard: vi.fn()
 }))
 vi.mock('/@/lib/apis', () => ({ default: apis }))
+const fetches = vi.hoisted(() => ({
+  fetchStamps: vi.fn(),
+  fetchStampPalettes: vi.fn(),
+  fetchStampHistory: vi.fn(),
+  fetchStampRecommendations: vi.fn()
+}))
+vi.mock('/@/store/entities/stamps', () => ({ useStampsStore: () => fetches }))
+vi.mock('/@/store/domain/stampHistory', () => ({
+  useStampHistory: () => fetches
+}))
+vi.mock('/@/store/domain/stampRecommendations', () => ({
+  useStampRecommendations: () => fetches
+}))
 vi.mock('/@/store/entities/stampPalettes', async () => {
   const { ref } = await import('vue')
   return {
-    useStampPalettesStore: () => ({ nonEmptyStampPaletteIds: ref([]) })
+    useStampPalettesStore: () => ({
+      ...fetches,
+      nonEmptyStampPaletteIds: ref([])
+    })
   }
 })
 vi.mock('/@/components/UI/AStamp.vue', () => ({
@@ -51,6 +67,14 @@ describe('AudioTab', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
+  })
+
+  it('loads what the stamp picker needs, also when it is opened directly', () => {
+    mount(AudioTab, { global: { plugins: [boolAttr] } })
+
+    for (const fetch of Object.values(fetches)) {
+      expect(fetch).toHaveBeenCalledOnce()
+    }
   })
 
   it('closes its stamp picker when it is left', async () => {
@@ -95,6 +119,79 @@ describe('AudioTab', () => {
       expect.anything(),
       '🔊'.repeat(32),
       undefined
+    )
+  })
+
+  it('can upload without the stamp chosen before', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    const buttonOf = (label: string) =>
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === label)
+    expect(buttonOf('スタンプを外す')).toBeUndefined()
+
+    buttonOf('アイコンスタンプを選択 (任意)')?.vm.$emit('click')
+    useStampPicker().selectHandler.value({ id: 'stamp' })
+    await flushPromises()
+    buttonOf('スタンプを外す')?.vm.$emit('click')
+    await flushPromises()
+    expect(buttonOf('スタンプを外す')).toBeUndefined()
+
+    buttonOf('アップロード')?.vm.$emit('click')
+    await flushPromises()
+    expect(apis.postSoundboard).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'sound',
+      undefined
+    )
+  })
+
+  it('lets a file of the same name be chosen again after fixing it', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    const input = wrapper.get<HTMLInputElement>('input[type="file"]').element
+    // 値が残っていると、同じ名前のファイルを選んでもブラウザは何も知らせない
+    let value = 'C:\\fakepath\\sound.mp3'
+    Object.defineProperty(input, 'value', {
+      get: () => value,
+      set: v => (value = v)
+    })
+    const valueWhenOpened = vi.fn()
+    input.click = () => valueWhenOpened(value)
+
+    wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === '音声ファイルを選択')
+      ?.vm.$emit('click')
+
+    expect(valueWhenOpened).toHaveBeenCalledExactlyOnceWith('')
+  })
+
+  it('is ready for the next file without waiting for the list', async () => {
+    const wrapper = await selectFile('sound.mp3')
+    apis.postSoundboard.mockResolvedValueOnce(undefined)
+    apis.getSoundboardList.mockReturnValueOnce(new Promise(() => undefined))
+
+    wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === 'アップロード')
+      ?.vm.$emit('click')
+    await flushPromises()
+
+    expect(apis.getSoundboardList).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('#audioName').exists()).toBe(false)
+    expect(
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === '音声ファイルを選択')
+        ?.props('disabled')
+    ).toBe(false)
+  })
+
+  it('shows which files are accepted before choosing one', () => {
+    const wrapper = mount(AudioTab, { global: { plugins: [boolAttr] } })
+
+    expect(wrapper.text()).toContain(
+      '30秒以内の mp3 / wav / ogg に対応しています'
     )
   })
 
