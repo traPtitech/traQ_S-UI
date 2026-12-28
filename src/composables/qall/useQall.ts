@@ -46,7 +46,7 @@ const {
   qallMitt
 } = useLiveKitSDK()
 const { myId } = useMeStore()
-const { addErrorToast, addInfoToast, addToast } = useToastStore()
+const { addErrorToast, addInfoToast, addToast, deleteToast } = useToastStore()
 const { usersMap } = useUsersStore()
 const { addQueue, stop: stopReading } = useTts()
 
@@ -156,9 +156,13 @@ const changeSpeakingPermission = async (
     // eslint-disable-next-line no-console
     console.error('[Qall] failed to change the speaking permission', detail)
     // 抜けた通話の失敗は、次の通話では知らせない
-    if (session.value === target) {
-      addToast({ type: 'error', text: message, timeout: LONG_NOTICE_MS })
-    }
+    if (session.value !== target) return
+    const id = addToast({
+      type: 'error',
+      text: message,
+      timeout: LONG_NOTICE_MS
+    })
+    target.hold(() => deleteToast(id))
   }
   pending.add(userId)
   try {

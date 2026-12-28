@@ -40,14 +40,14 @@ vi.mock('/@/store/entities/users', () => ({
     usersMap: { value: new Map([['alice', { displayName: 'Alice' }]]) }
   })
 }))
-const { addErrorToast, addInfoToast, addToast } = vi.hoisted(() => ({
+const toast = vi.hoisted(() => ({
   addErrorToast: vi.fn(),
   addInfoToast: vi.fn(),
-  addToast: vi.fn()
+  addToast: vi.fn(),
+  deleteToast: vi.fn()
 }))
-vi.mock('/@/store/ui/toast', () => ({
-  useToastStore: () => ({ addErrorToast, addInfoToast, addToast })
-}))
+const { addErrorToast, addInfoToast, addToast, deleteToast } = toast
+vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
 
 const changeParticipantRole = vi.hoisted(() => vi.fn())
 vi.mock('/@/lib/apis', () => ({ default: { changeParticipantRole } }))
@@ -56,9 +56,9 @@ let session = shallowRef<CallSession>()
 const connect = async (channelId: string) => {
   session.value = new CallSession(
     channelId,
-    {} as Room,
-    {} as AudioOutput,
-    {} as ReceivedAudio,
+    { disconnect: async () => undefined } as Room,
+    { close: () => undefined } as AudioOutput,
+    { close: () => undefined } as ReceivedAudio,
     { deviceId: '', noiseSuppression: 'none', noiseGateThreshold: -100 }
   )
   session.value.joined.value = true
@@ -338,6 +338,18 @@ describe('useQall', () => {
       await changing
 
       expect(addToast).not.toHaveBeenCalled()
+    })
+
+    it('takes the notice of a failure away when the call ends', async () => {
+      addToast.mockReturnValueOnce(7)
+      changeParticipantRole.mockRejectedValueOnce(new Error('timeout'))
+      const { changeSpeakingPermission } = await setUp()
+      await changeSpeakingPermission('alice', false)
+      expect(deleteToast).not.toHaveBeenCalled()
+
+      await session.value?.close({ silent: true })
+
+      expect(deleteToast).toHaveBeenCalledExactlyOnceWith(7)
     })
   })
 
