@@ -38,7 +38,7 @@ import {
   startMicrophone,
   toggleMicrophone
 } from './microphone'
-import { resendScreenShareAttribute, startScreenShare } from './screenShare'
+import { sendScreenShareAttribute, startScreenShare } from './screenShare'
 import {
   getScreenSharePairs,
   hasScreenSharePair
@@ -168,7 +168,7 @@ function handleLocalTrackPublished(
     userId: userIdFromIdentity(participant.identity),
     identity: participant.identity
   })
-  void resendScreenShareAttribute(target, track)
+  void sendScreenShareAttribute(target, track)
 }
 
 function handleActiveSpeakerChange(
@@ -191,7 +191,7 @@ async function handleReconnected(target: CallSession) {
   updateParticipants(target)
   // 接続が切れて送れなかった画面共有の対応を送り直す
   for (const video of target.screenShares.keys()) {
-    void resendScreenShareAttribute(target, video)
+    void sendScreenShareAttribute(target, video)
   }
   // 完全な再接続で公開し直せなかった映像も、同じトラックで公開し直す
   for (const video of [
@@ -203,15 +203,24 @@ async function handleReconnected(target: CallSession) {
   await recoverMicrophone(target)
 }
 
-function handleDataReceived(
-  _target: CallSession,
-  payload: Uint8Array<ArrayBufferLike>
-) {
-  const data = JSON.parse(decoder.decode(payload))
-  if (!data.type || !data.message) return
-  if (data.type === 'stamp') {
-    qallMitt.emit('pushStamp', data.message)
+/** ほかの参加者は何でも送れるので、スタンプとして読めないものは捨てる */
+const parseStampMessage = (payload: Uint8Array) => {
+  try {
+    const data = JSON.parse(decoder.decode(payload)) as {
+      type?: unknown
+      message?: unknown
+    } | null
+    return data?.type === 'stamp' && typeof data.message === 'string'
+      ? data.message
+      : undefined
+  } catch {
+    return undefined
   }
+}
+
+function handleDataReceived(_target: CallSession, payload: Uint8Array) {
+  const stampId = parseStampMessage(payload)
+  if (stampId) qallMitt.emit('pushStamp', stampId)
 }
 
 function handleParticipantConnected(

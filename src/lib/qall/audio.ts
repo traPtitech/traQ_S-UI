@@ -26,6 +26,27 @@ export const createPlaybackContext = () => {
   }
 }
 
+/**
+ * マイクを加工するcontext。sampleRateの指定があり、それで使えるなら、そのレートで作る。
+ * Firefoxは、端末のレートと違うcontextにマイクをつなげない
+ */
+export const createMicrophoneContext = (sampleRate?: number) => {
+  const context = new AudioContext()
+  if (!sampleRate || context.sampleRate === sampleRate) return context
+  let resampling: AudioContext | undefined
+  try {
+    resampling = new AudioContext({ sampleRate })
+    // つなげなければ例外になる
+    const { stream } = context.createMediaStreamDestination()
+    resampling.createMediaStreamSource(stream)
+    context.close().catch(() => undefined)
+    return resampling
+  } catch {
+    resampling?.close().catch(() => undefined)
+    return context
+  }
+}
+
 /** 通話の音を鳴らすスピーカーを選べるか。受信した音声を鳴らすもので決まる */
 export const isSpeakerSelectable = () =>
   canChangeSpeaker(

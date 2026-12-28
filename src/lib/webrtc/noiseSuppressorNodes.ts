@@ -12,6 +12,8 @@ import rnnoiseSimdWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.w
 import speexWasmPath from '@sapphi-red/web-noise-suppressor/speex.wasm?url'
 import speexWorkletPath from '@sapphi-red/web-noise-suppressor/speexWorklet.js?url'
 
+import { RNNOISE_SAMPLE_RATE } from './noiseSuppression'
+
 /** 取得に失敗してエラーページが返っても投げられず、そのまま使うと無音になる */
 const checkWasm = (binary: ArrayBuffer) => {
   if (!WebAssembly.validate(binary)) {
@@ -53,6 +55,9 @@ const loadSpeexWasmBinary = () => {
 }
 
 export const createRnnoiseNode = async (context: AudioContext) => {
+  if (context.sampleRate !== RNNOISE_SAMPLE_RATE) {
+    throw new Error(`RNNoise cannot be used at ${context.sampleRate} Hz`)
+  }
   const [wasmBinary] = await Promise.all([
     loadRnnoiseWasmBinary(),
     context.audioWorklet.addModule(rnnoiseWorkletPath)

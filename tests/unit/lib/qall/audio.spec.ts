@@ -1,5 +1,6 @@
 import {
   applySinkId,
+  createMicrophoneContext,
   isSpeakerSelectable,
   masterVolumeToGain,
   resumeOnGesture
@@ -15,6 +16,56 @@ describe('masterVolumeToGain', () => {
   it('does not return a negative gain', () => {
     expect(masterVolumeToGain(-1)).toBe(0)
   })
+})
+
+describe('createMicrophoneContext', () => {
+  const stubContext = (deviceSampleRate: number, canResample = true) => {
+    const contexts: { sampleRate: number; closed: boolean }[] = []
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        closed = false
+        readonly sampleRate: number
+        constructor(options?: AudioContextOptions) {
+          this.sampleRate = options?.sampleRate ?? deviceSampleRate
+          contexts.push(this)
+        }
+        createMediaStreamDestination() {
+          return { stream: { sampleRate: this.sampleRate } }
+        }
+        createMediaStreamSource(stream: { sampleRate: number }) {
+          if (!canResample && stream.sampleRate !== this.sampleRate) {
+            throw new DOMException('different sample-rate', 'NotSupportedError')
+          }
+        }
+        async close() {
+          this.closed = true
+        }
+      }
+    )
+    return contexts
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['the rate of the device by default', 44100, undefined, true, 44100],
+    ['the requested rate', 44100, 48000, true, 48000],
+    ['the rate of the device if it is requested', 48000, 48000, false, 48000],
+    ['the rate of the device if others are refused', 44100, 48000, false, 44100]
+  ])(
+    'uses %s and leaves no other context open',
+    (_, deviceRate, requested, canResample, expected) => {
+      const contexts = stubContext(deviceRate, canResample)
+
+      const context = createMicrophoneContext(requested)
+
+      expect(context.sampleRate).toBe(expected)
+      expect(contexts.filter(c => !c.closed)).toEqual([context])
+    }
+  )
 })
 
 describe('isSpeakerSelectable', () => {

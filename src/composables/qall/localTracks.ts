@@ -3,7 +3,7 @@ import type {
   LocalTrack,
   LocalTrackPublication
 } from 'livekit-client'
-import { AudioPresets, Track } from 'livekit-client'
+import { AudioPresets, Track, TrackEvent } from 'livekit-client'
 
 import { waitAtMost } from '/@/lib/basic/timer'
 import { useToastStore } from '/@/store/ui/toast'
@@ -21,7 +21,7 @@ export const isPublished = (participant: LocalParticipant, track: LocalTrack) =>
     publication => publication.track === track
   )
 
-const warnWithdrawal = (e: unknown) => {
+export const warnWithdrawal = (e: unknown) => {
   // eslint-disable-next-line no-console
   console.warn('[Qall] failed to withdraw a track', e)
 }
@@ -34,6 +34,15 @@ export const withdrawTrack = (
 export const isEnded = (track: LocalTrack) =>
   track.mediaStreamTrack.readyState === 'ended'
 
+/** 共有元の都合で終わった音声。つながらないまま待ったLiveKitが止めたものは含まない */
+const endedAudio = new WeakSet<LocalTrack>()
+
+/** 共有を始めるときに呼ぶ。音声だけが終わっても、映像の共有は続けられるようにする */
+export const watchAudioEnd = (track: LocalTrack) => {
+  if (track.kind !== Track.Kind.Audio) return
+  track.once(TrackEvent.Ended, () => endedAudio.add(track))
+}
+
 /**
  * カメラか、画面共有の映像・音声を公開する。
  * 音声だけが終わっていれば、映像の共有は続けられるので、公開せずに済ませる
@@ -43,8 +52,8 @@ export const publishVideoMedia = async (
   track: LocalTrack
 ) => {
   const isVideo = track.kind === Track.Kind.Video
-  const isEndedAudio = () => !isVideo && isEnded(track)
-  if (isEndedAudio()) return
+  if (endedAudio.has(track)) return
+  if (!isVideo && isEnded(track)) throw new Error('The audio has been stopped')
   try {
     await participant.publishTrack(
       track,
@@ -57,7 +66,7 @@ export const publishVideoMedia = async (
           }
     )
   } catch (e) {
-    if (!isEndedAudio()) throw e
+    if (!endedAudio.has(track)) throw e
     await withdrawTrack(participant, track)
   }
 }

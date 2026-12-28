@@ -6,3 +6,6 @@ export const isNoiseSuppressionType = (
 ): value is NoiseSuppressionType => {
   return (noiseSuppressionTypes as readonly string[]).includes(value)
 }
+
+/** RNNoiseは、どのレートの音も48kHzとして処理する */
+export const RNNOISE_SAMPLE_RATE = 48000
