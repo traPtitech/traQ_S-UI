@@ -1,6 +1,9 @@
-@use 'sass:meta';
-@include meta.load-css('@traptitech/traq-markdown-it/src/css/stamp');
+@use '@traq-flavored-markdown/plugin-traq/styles/stamp.css';
+@use '@traq-flavored-markdown/plugin-traq/styles/stamp-effect.css';
 
-html[data-eco-mode='false'] {
-  @include meta.load-css('@traptitech/traq-markdown-it/src/css/stampEffect');
+html[data-eco-mode='true'] .emoji-effect {
+  &,
+  .emoji {
+    animation: none !important;
+  }
 }

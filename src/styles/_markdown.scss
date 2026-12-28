@@ -1,29 +1,29 @@
 @use 'sass:meta';
 @use 'mixins';
-@use '@traptitech/traq-markdown-it/src/css/markdown' with (
-  $link-color: var(--markdown-link-text),
-  $hr-color: var(--markdown-hr-text),
-  $h6-color: var(--markdown-h6-text),
-  $quote-text-color: var(--markdown-quote-text),
-  $quote-bar-color: var(--markdown-quote-bar),
-  $code-background-color: var(--markdown-code-background),
-  $code-file-name-background-color: var(--markdown-code-file-name-background),
-  $table-td-border-color: var(--markdown-table-td-border),
-  $table-tr-border-color: var(--markdown-table-tr-border),
-  $table-tr-background-color: var(--markdown-table-tr-background),
-  $table-tr-background-color2: var(--markdown-table-tr-background2),
-  $img-background-color: var(--markdown-img-background),
-  $mark-color: var(--markdown-mark-text),
-  $mark-background-color: var(--markdown-mark-background),
-  $spoiler-background-color: var(--markdown-spoiler-background),
-  $spoiler-shown-background-color: var(--markdown-spoiler-shown-background),
-  $link-text-color: var(--markdown-embed-link-text),
-  $link-background-color: var(--markdown-embed-link-background),
-  $link-highlight-text-color: var(--markdown-embed-link-highlight-text),
-  $link-highlight-background-color: var(
-      --markdown-embed-link-highlight-background
-    )
-);
+@use '@traq-flavored-markdown/profile-traq/index.css';
+
+.markdown-body,
+.markdown-inline-body {
+  --tfm-link-color: var(--markdown-link-text);
+  --tfm-hr-color: var(--markdown-hr-text);
+  --tfm-h6-color: var(--markdown-h6-text);
+  --tfm-quote-text-color: var(--markdown-quote-text);
+  --tfm-quote-bar-color: var(--markdown-quote-bar);
+  --tfm-code-bg: var(--markdown-code-background);
+  --tfm-code-filename-bg: var(--markdown-code-file-name-background);
+  --tfm-table-cell-border-color: var(--markdown-table-td-border);
+  --tfm-table-row-border-color: var(--markdown-table-tr-border);
+  --tfm-table-row-bg: var(--markdown-table-tr-background);
+  --tfm-table-row-alt-bg: var(--markdown-table-tr-background2);
+  --tfm-mark-color: var(--markdown-mark-text);
+  --tfm-mark-bg: var(--markdown-mark-background);
+  --tfm-spoiler-bg: var(--markdown-spoiler-background);
+  --tfm-spoiler-revealed-bg: var(--markdown-spoiler-shown-background);
+  --tfm-mention-color: var(--markdown-embed-link-text);
+  --tfm-mention-bg: var(--markdown-embed-link-background);
+  --tfm-mention-highlight-color: var(--markdown-embed-link-highlight-text);
+  --tfm-mention-highlight-bg: var(--markdown-embed-link-highlight-background);
+}
 
 html[data-code-highlight='light'] {
   @include meta.load-css('highlight.js/styles/atom-one-light');
@@ -41,17 +41,6 @@ html[data-stamp-edge='true'] {
       drop-shadow(-0.1px 0.1px 0 rgb(255, 255, 255, 0.1))
       drop-shadow(-0.1px -0.1px 0 rgb(255, 255, 255, 0.1));
   }
-}
-
-.markdown-body .katex {
-  display: inline-flex;
-  max-width: 100%;
-  overflow: auto hidden;
-  padding: 2px;
-}
-
-.markdown-body a {
-  font-variant-ligatures: no-contextual;
 }
 
 // WebKitではtext-autospaceの空白が幅計算に含まれないため、改行が発生し、レイアウトが崩れる

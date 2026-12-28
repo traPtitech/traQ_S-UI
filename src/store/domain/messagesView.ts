@@ -1,11 +1,10 @@
-import type { EmbeddingOrUrl, ExternalUrl } from '@traptitech/traq-markdown-it'
-
 import { ref } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
-import { isExternalUrl, isFile, isMessage } from '/@/lib/guard/embeddingOrUrl'
+import { isFile, isMessage, isOgpLink } from '/@/lib/guard/embeddingOrUrl'
 import { render } from '/@/lib/markdown/markdown'
+import type { EmbeddingOrUrl, ExternalUrl } from '/@/lib/markdown/types'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { MessageId } from '/@/types/entity-ids'
@@ -14,9 +13,9 @@ const ignoredHostNamesSet = new Set<string>(
   window.traQConfig.ogpIgnoreHostNames
 )
 
-const isIncludedHost = (url: ExternalUrl) => {
+const isIncludedHost = (link: ExternalUrl) => {
   try {
-    const hostName = new URL(url.url).hostname
+    const hostName = new URL(link.destination.url).hostname
     return !ignoredHostNamesSet.has(hostName)
   } catch {
     return false // 不正なURL
@@ -61,13 +60,13 @@ const useMessagesViewPinia = defineStore('domain/messagesView', () => {
         }
       })
     const urlPromises = rendered.embeddings
-      .filter(isExternalUrl)
+      .filter(isOgpLink)
       .filter(isIncludedHost)
       .slice(0, 2) // OGPが得られるかにかかわらず2個に制限
       .map(async e => {
         try {
           await messagesStore.fetchOgpData({
-            url: e.url
+            url: e.destination.url
           })
         } catch {
           // TODO: エラー処理、無効な埋め込みの扱いを考える必要あり
