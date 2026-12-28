@@ -80,6 +80,18 @@ export class AudioOutput {
 
     await this.switching.get(player)
     if (!isLatest()) return
+    const decide = () => {
+      playback.decidedFor = deviceId
+      playback.play()
+    }
+    // 前の変更で選んだスピーカーになっていれば、返ってこないことのある一覧を待たずに鳴らす
+    if (
+      deviceId !== '' &&
+      playback.decidedFor !== deviceId &&
+      isUsing(player, deviceId)
+    ) {
+      decide()
+    }
     // 使っているスピーカーが外れても、同じIDの設定は成功するので、先に確かめる
     const isLost = await hasLostSpeaker(player, deviceId)
     if (!isLatest()) return
@@ -87,9 +99,7 @@ export class AudioOutput {
     if (isLost || !isUsing(player, deviceId)) playback.decidedFor = undefined
     const switching = this.switchTo(player, deviceId, isLost, isLatest)
     this.switching.set(player, switching)
-    if (!(await switching) || !isLatest()) return
-    playback.decidedFor = deviceId
-    playback.play()
+    if ((await switching) && isLatest()) decide()
   }
 
   /** @returns 選んだスピーカーか、代わりの既定のスピーカーに決まったか */

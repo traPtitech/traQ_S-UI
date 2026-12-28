@@ -227,6 +227,88 @@ describe('AudioOutput', () => {
     expect(playedOn).toEqual(['headset'])
   })
 
+  describe('while the list of devices does not come back', () => {
+    beforeEach(() => {
+      const listing = vi
+        .spyOn(mediaDevices, 'enumerateDevices')
+        .mockReturnValue(new Promise(() => undefined))
+      return () => listing.mockRestore()
+    })
+    /** 次の変更は、返り値を呼ぶまで終わらない */
+    const holdNextChange = (result: SinkIdResult) => {
+      let finish = (): void => undefined
+      vi.mocked(applySinkId).mockImplementationOnce(
+        async (context, deviceId) => {
+          await new Promise<void>(resolve => {
+            finish = resolve
+          })
+          if (result === 'applied') sinks.set(context, deviceId)
+          return result
+        }
+      )
+      return () => finish()
+    }
+
+    it('plays on the speaker applied after the microphone was allowed', async () => {
+      const finish = holdNextChange('applied')
+      const { output, start } = setUp('headset')
+      const { context, playedOn } = start()
+      await settle()
+      output.settleMicrophone()
+      await settle()
+      expect(playedOn).toEqual([])
+
+      finish()
+      await settle()
+      expect(playedOn).toEqual(['headset'])
+      expect(output.isDecided(context)).toBe(true)
+    })
+
+    it('falls back when the list shows later that the applied speaker is lost', async () => {
+      let list: (devices: MediaDeviceInfo[]) => void = () => undefined
+      vi.mocked(mediaDevices.enumerateDevices).mockReturnValue(
+        new Promise(resolve => {
+          list = resolve
+        })
+      )
+      const finish = holdNextChange('applied')
+      const { output, start } = setUp('headset')
+      const { playedOn, sink } = start()
+      await settle()
+      output.settleMicrophone()
+      finish()
+      await settle()
+
+      list([{ kind: 'audiooutput', deviceId: 'desk' } as MediaDeviceInfo])
+      await settle()
+      expect(sink()).toBe('')
+      expect(playedOn).toEqual(['headset', ''])
+      expect(onProblem).toHaveBeenCalledExactlyOnceWith('fallback')
+    })
+
+    it('goes on with the speaker chosen again before the change to another one failed', async () => {
+      const { output, start } = setUp('headset')
+      usable.add('headset')
+      output.settleMicrophone()
+      const { context } = start()
+      await settle()
+      expect(output.isDecided(context)).toBe(true)
+
+      const finish = holdNextChange('failed')
+      chosen = 'monitor'
+      output.update()
+      await settle()
+      chosen = 'headset'
+      output.update()
+      await settle()
+      expect(output.isDecided(context)).toBe(false)
+
+      finish()
+      await settle()
+      expect(output.isDecided(context)).toBe(true)
+    })
+  })
+
   it('moves to another speaker without waiting for the list of devices', async () => {
     const { output, start } = setUp('headset')
     connect('desk', 'headset')
