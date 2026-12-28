@@ -15,6 +15,7 @@ const emit = defineEmits<{
 const {
   videoInputs,
   selectedCameraId,
+  isSelectedCameraMissing,
   backgroundType,
   backgroundFile,
   startCamera
@@ -63,6 +64,12 @@ const handleClose = () => {
                   :value="device.deviceId"
                 >
                   {{ device.label || 'No Label' }}
+                </option>
+                <option
+                  v-if="isSelectedCameraMissing"
+                  :value="selectedCameraId"
+                >
+                  選択中のカメラ（未接続）
                 </option>
               </select>
             </div>

@@ -66,11 +66,7 @@ describe('CameraDetailSetting', () => {
       wrapper.find<HTMLSelectElement>('#camera-select').element.value
     ).toBe('front')
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenCalledWith(
-      cameras[0],
-      'original',
-      undefined
-    )
+    expect(addCameraTrack).toHaveBeenCalledWith('front', 'original', undefined)
   })
 
   it('keeps the chosen camera and background when it is opened again', async () => {
@@ -86,7 +82,54 @@ describe('CameraDetailSetting', () => {
     ).toBe('back')
     expect(reopened.find<HTMLInputElement>('#blur').element.checked).toBe(true)
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenCalledWith(cameras[1], 'blur', undefined)
+    expect(addCameraTrack).toHaveBeenCalledWith('back', 'blur', undefined)
+  })
+
+  it('does not replace the chosen camera while it is unplugged', async () => {
+    const { wrapper, settings } = await setup()
+    const select = wrapper.find<HTMLSelectElement>('#camera-select')
+    await select.setValue('back')
+
+    navigator.mediaDevices.enumerateDevices = async () => cameras.slice(0, 1)
+    await settings.updateVideoInputs()
+    await wrapper.vm.$nextTick()
+    expect(select.element.value).toBe('back')
+    expect(select.element.selectedOptions[0]?.text).toContain('未接続')
+    await settings.startCamera()
+    expect(addCameraTrack).toHaveBeenLastCalledWith(
+      'back',
+      'original',
+      undefined
+    )
+
+    await select.setValue('front')
+    expect(wrapper.text()).not.toContain('未接続')
+    await settings.startCamera()
+    expect(addCameraTrack).toHaveBeenLastCalledWith(
+      'front',
+      'original',
+      undefined
+    )
+  })
+
+  it('moves to the next camera when the first one could not be used', async () => {
+    const { settings } = await setup()
+    // 外れたことが一覧にまだ出ていない
+    navigator.mediaDevices.enumerateDevices = async () => cameras.slice(1)
+    addCameraTrack.mockResolvedValueOnce(false)
+    await settings.startCamera()
+    expect(addCameraTrack).toHaveBeenLastCalledWith(
+      'front',
+      'original',
+      undefined
+    )
+
+    await settings.startCamera()
+    expect(addCameraTrack).toHaveBeenLastCalledWith(
+      'back',
+      'original',
+      undefined
+    )
   })
 
   it('lists the cameras by name once the camera is allowed', async () => {

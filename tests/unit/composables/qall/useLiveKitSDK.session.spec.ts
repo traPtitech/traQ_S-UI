@@ -2649,6 +2649,48 @@ describe('useLiveKitSDK sessions', () => {
     expect(toast.addErrorToast).toHaveBeenCalled()
   })
 
+  it.each(['OverconstrainedError', 'NotFoundError'])(
+    'does not use another camera when the chosen one is gone (%s)',
+    async name => {
+      await join('a')
+      const screen = new fake.FakeTrack('video')
+      // 背景の画面を選んでいる間に、選んだカメラが外れた
+      getDisplayMedia.mockResolvedValue(screenOf(screen))
+      getUserMedia.mockImplementation(
+        async ({ video }: MediaStreamConstraints) => {
+          const { deviceId } = Object(video)
+          if (deviceId?.exact === 'desk') throw new DOMException('', name)
+          return {
+            getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+          }
+        }
+      )
+
+      await expect(sdk.addCameraTrack('desk', 'screen')).resolves.toBe(false)
+
+      expect(getUserMedia).toHaveBeenLastCalledWith({
+        video: { deviceId: { exact: 'desk' } }
+      })
+      expect(screen.stopped).toBe(true)
+      expect(sdk.isCameraOn.value).toBe(false)
+      expect(fake.log).not.toContain('room1.publish video')
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('カメラが見つからない')
+      )
+    }
+  )
+
+  it('lets the browser choose the camera while its ID is not known', async () => {
+    await join('a')
+    getUserMedia.mockResolvedValueOnce({
+      getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+    })
+
+    await expect(sdk.addCameraTrack('', 'original')).resolves.toBe(true)
+
+    expect(getUserMedia).toHaveBeenLastCalledWith({ video: true })
+  })
+
   it('stays silent when the screen picker for the background is closed', async () => {
     await join('a')
     getDisplayMedia.mockRejectedValue(
