@@ -78,9 +78,13 @@ const resetTabOrder = () => {
 </script>
 
 <style lang="scss" module>
+$tab-height: 36px;
+
 .scrollArea {
   @include background-secondary;
   position: relative;
+  // スクロールバーが占める高さを含めて選択線の下に余白を確保する
+  min-block-size: calc($tab-height + 8px);
   overflow-x: auto;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
@@ -98,8 +102,6 @@ const resetTabOrder = () => {
 .row {
   inline-size: max-content;
   padding-inline: 8px;
-  // オーバーレイスクロールバーとタブの選択線が重ならないようにする
-  padding-block-end: 8px;
 }
 .tabList {
   flex: none;
@@ -108,6 +110,7 @@ const resetTabOrder = () => {
 .resetButton {
   flex: none;
   inline-size: 32px;
+  block-size: $tab-height;
 }
 .divider {
   flex: 0 0 1px;
@@ -120,7 +123,6 @@ const resetTabOrder = () => {
   @include color-ui-secondary;
   display: grid;
   place-items: center;
-  height: 36px;
   cursor: pointer;
 
   &:hover {

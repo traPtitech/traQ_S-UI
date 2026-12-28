@@ -37,7 +37,6 @@ withDefaults(
   align-items: center;
   justify-content: center;
   position: relative;
-  height: 36px;
   cursor: pointer;
   &[aria-pressed='true'] {
     @include color-accent-primary;
