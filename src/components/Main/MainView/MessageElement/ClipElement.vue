@@ -28,8 +28,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, shallowRef, toRef } from 'vue'
+import { computed, inject, ref, shallowRef, toRef } from 'vue'
 
+import { legacyMessageObserverKey } from '/@/components/Main/MainView/MessagesScroller/messageScrollerProps'
 import ClickOutside from '/@/components/UI/ClickOutside'
 import useEmbeddings from '/@/composables/message/useEmbeddings'
 import useResponsive from '/@/composables/useResponsive'
@@ -63,15 +64,17 @@ const bodyRef = shallowRef<HTMLDivElement | null>(null)
 const { isMobile } = useResponsive()
 const message = computed(() => messagesMap.value.get(props.messageId))
 
-const { embeddingsState } = useEmbeddings(props)
+if (inject(legacyMessageObserverKey, false)) {
+  const { embeddingsState } = useEmbeddings(props)
 
-useElementRenderObserver(
-  bodyRef,
-  false,
-  toRef(props, 'messageId'),
-  embeddingsState,
-  emit
-)
+  useElementRenderObserver(
+    bodyRef,
+    false,
+    toRef(props, 'messageId'),
+    embeddingsState,
+    emit
+  )
+}
 
 const { isHovered, onPointerEnter, onClick, onMouseLeave, onClickOutside } =
   useMessageToolsHover()

@@ -10,7 +10,28 @@
       :data-route-path="route.path"
       :class="$style.panel"
     >
-      <RouterView v-if="view === 'groups'" />
+      <KeepAlive v-if="view === 'messages'">
+        <VirtualMessageList
+          v-if="messagesActive"
+          :message-ids="messageIds"
+          :retained-id="retainedId"
+          :entry-message-id="entry"
+          has-older
+          :has-newer="false"
+          :busy="false"
+          @load="loads++"
+        >
+          <template #default="{ messageId }">
+            <div
+              :style="{ height: 60 + (Number(messageId) % 3) * 12 + 'px' }"
+              :data-loads="loads"
+            >
+              {{ messageId }}
+            </div>
+          </template>
+        </VirtualMessageList>
+      </KeepAlive>
+      <RouterView v-else-if="view === 'groups'" />
       <NavigationContent
         v-else-if="view === 'channels' || view === 'home'"
         :current-navigation="view"
@@ -49,6 +70,7 @@ import { UserPermission } from '@traptitech/traq'
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import VirtualMessageList from '/@/components/Main/MainView/MessagesScroller/VirtualMessageList.vue'
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
 import NavigationContent from '/@/components/Main/NavigationBar/NavigationContent.vue'
 import { provideNavigationVisibility } from '/@/components/Main/NavigationBar/composables/useNavigationVisibility'
@@ -96,7 +118,12 @@ const route = useRoute()
 const router = useRouter()
 
 const generation = ref(0)
-const view = ref<ChannelFixture['view'] | 'groups'>('channels')
+const view = ref<ChannelFixture['view'] | 'groups' | 'messages'>('channels')
+const messagesActive = ref(true)
+const messageIds = ref<string[]>([])
+const retainedId = ref<string>()
+const entry = ref<string>()
+const loads = ref(0)
 const width = ref(320)
 const visible = ref(true)
 provideNavigationVisibility(visible)
@@ -178,6 +205,31 @@ window.virtualScrollHarness = {
     await nextTick()
   },
 
+  async loadMessages(start, count, id) {
+    entry.value = id
+    loads.value = 0
+    view.value = 'messages'
+    generation.value++
+    await window.virtualScrollHarness.setMessages(start, count)
+  },
+  async setRetainedId(id) {
+    retainedId.value = id
+    await nextTick()
+  },
+  async setMessages(start, count) {
+    messageIds.value = Array.from({ length: count }, (_, i) =>
+      String(start + i)
+    )
+    await nextTick()
+  },
+  async setMessagesActive(active) {
+    messagesActive.value = active
+    await nextTick()
+  },
+  async deleteMessage(id) {
+    messageIds.value = messageIds.value.filter(item => item !== id)
+    await nextTick()
+  },
   async loadGroups({ managesAllGroups = true, path = groupsPath } = {}) {
     await ready
     if (!me.detail.value) throw new Error('Missing logged-in user')
