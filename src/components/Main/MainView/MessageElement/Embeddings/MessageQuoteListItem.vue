@@ -54,7 +54,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeMount, ref, useId, watchEffect } from 'vue'
+import { computed, onBeforeMount, ref, useId } from 'vue'
 
 import FoldButton from '/@/components/UI/FoldButton.vue'
 import MarkdownContent from '/@/components/UI/MarkdownContent.vue'
@@ -78,7 +78,7 @@ const props = defineProps<{
 }>()
 
 const { renderedContentMap, renderMessageContent } = useMessagesView()
-const { messagesMap, fetchFileMetaData } = useMessagesStore()
+const { messagesMap } = useMessagesStore()
 const { dmChannelsMap } = useChannelsStore()
 const { embeddingsState } = useEmbeddings(props)
 
@@ -86,12 +86,6 @@ onBeforeMount(() => {
   if (!renderedContentMap.value.has(props.messageId)) {
     renderMessageContent(props.messageId)
   }
-})
-
-watchEffect(async () => {
-  await Promise.allSettled(
-    embeddingsState.fileIds.map(fileId => fetchFileMetaData({ fileId }))
-  )
 })
 
 const message = computed(() => messagesMap.value.get(props.messageId))

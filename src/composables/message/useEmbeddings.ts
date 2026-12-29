@@ -1,6 +1,7 @@
 import { computed, reactive } from 'vue'
 
-import { isExternalUrl, isFile, isMessage } from '/@/lib/guard/embeddingOrUrl'
+import { isFile, isMessage } from '/@/lib/guard/embeddingOrUrl'
+import { previewUrls } from '/@/lib/markdown/previewUrls'
 import { useMessagesView } from '/@/store/domain/messagesView'
 import type { MessageId } from '/@/types/entity-ids'
 
@@ -15,14 +16,10 @@ const useEmbeddings = (props: { messageId: MessageId }) => {
     quoteMessageIds: computed(
       () => embeddings.value?.filter(isMessage).map(e => e.id) ?? []
     ),
-    externalUrls: computed(() =>
-      [
-        ...new Set(
-          embeddings.value?.filter(isExternalUrl).map(e => e.url) ?? []
-        )
-      ].slice(0, 2)
-    )
+    externalUrls: computed(() => previewUrls(embeddings.value ?? []))
   })
+
   return { embeddingsState: state }
 }
+
 export default useEmbeddings
