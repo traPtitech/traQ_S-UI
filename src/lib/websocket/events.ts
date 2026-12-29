@@ -141,7 +141,10 @@ export type MessageCreatedEvent = {
 }
 export type MessageUpdatedEvent = MessageIdBody
 export type MessageDeletedEvent = MessageIdBody
-export type MessageReadEvent = MessageIdBody
+export type MessageReadEvent = {
+  id: ChannelId
+  until?: { id: MessageId; createdAt: string }
+}
 
 export interface MessageStampedEvent {
   message_id: MessageId

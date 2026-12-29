@@ -48,7 +48,9 @@ export const sampleRows = async (
     )
 
     // 見出しとマージンによる余白を除いて、行が埋める範囲を求める。
-    const content = element.children[1]?.getBoundingClientRect()
+    const content = (
+      element.children[1] ?? element.firstElementChild
+    )?.getBoundingClientRect()
     const start = Math.max(0, (content?.top ?? bounds.top) - bounds.top)
 
     const end = Math.min(

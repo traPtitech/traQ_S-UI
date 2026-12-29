@@ -40,13 +40,14 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, shallowRef, toRef } from 'vue'
+import { computed, inject, reactive, ref, shallowRef, toRef } from 'vue'
 
 import MessageTools, {
   useMessageToolsHover
 } from '/@/components/Main/MainView/MessageElement/MessageTools.vue'
+import { legacyMessageObserverKey } from '/@/components/Main/MainView/MessagesScroller/legacy/observer'
 import ClickOutside from '/@/components/UI/ClickOutside'
-import useEmbeddings from '/@/composables/message/useEmbeddings'
+import { useRenderedMessage } from '/@/composables/message/useRenderedMessage'
 import useResponsive from '/@/composables/useResponsive'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStore'
@@ -86,15 +87,17 @@ const message = computed(() => messagesMap.value.get(props.messageId))
 const { editingMessageId } = useMessageEditingStateStore()
 const isEditing = computed(() => props.messageId === editingMessageId.value)
 
-const { embeddingsState } = useEmbeddings(props)
+if (inject(legacyMessageObserverKey, false)) {
+  const embeddingsState = reactive(useRenderedMessage(props))
 
-useElementRenderObserver(
-  bodyRef,
-  toRef(props, 'isEntryMessage'),
-  toRef(props, 'messageId'),
-  embeddingsState,
-  emit
-)
+  useElementRenderObserver(
+    bodyRef,
+    toRef(props, 'isEntryMessage'),
+    toRef(props, 'messageId'),
+    embeddingsState,
+    emit
+  )
+}
 
 const { isHovered, onPointerEnter, onClick, onMouseLeave, onClickOutside } =
   useMessageToolsHover()

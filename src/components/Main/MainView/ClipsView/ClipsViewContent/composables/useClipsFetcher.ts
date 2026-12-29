@@ -7,9 +7,9 @@ import {
   watch
 } from 'vue'
 
-import type { MessageScrollerInstance } from '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue'
 import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
 import useMessageFetcher from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
+import type { MessageScrollerInstance } from '/@/components/Main/MainView/MessagesScroller/legacy/LegacyMessagesScroller.vue'
 import useMittListener from '/@/composables/utils/useMittListener'
 import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
@@ -116,7 +116,7 @@ const useClipsFetcher = (
       await fetchMessage({
         messageId: message_id
       })
-      messagesFetcher.addNewMessage(message_id)
+      messagesFetcher.addNewMessage(message_id, 'clip')
     }
   )
   useMittListener(
