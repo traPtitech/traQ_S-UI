@@ -7,16 +7,24 @@ import {
 describe('描画準備範囲', () => {
   const ids = Array.from({ length: 30 }, (_, i) => String(i))
   const range = { startIndex: 10, endIndex: 13 }
+  const rendered = { start: 8, end: 16 }
 
   it('描画済みの範囲を除き、進行方向の近い順に準備する', () => {
-    expect(getPreparationIds(ids, range, 2, 'up')).toEqual(['7', '6', '5', '4'])
-    expect(getPreparationIds(ids, range, 2, 'down')).toEqual([
+    expect(getPreparationIds(ids, range, rendered, 'up')).toEqual([
+      '7',
+      '6',
+      '5',
+      '4'
+    ])
+
+    expect(getPreparationIds(ids, range, rendered, 'down')).toEqual([
       '16',
       '17',
       '18',
       '19'
     ])
-    expect(getPreparationIds(ids, range, 2, undefined)).toEqual([
+
+    expect(getPreparationIds(ids, range, rendered, undefined)).toEqual([
       '7',
       '16',
       '6',
@@ -26,8 +34,11 @@ describe('描画準備範囲', () => {
 
   it('端では準備できる側を優先し、反対の端に回り込まない', () => {
     const start = { startIndex: 0, endIndex: 2 }
-    expect(getPreparationIds(ids, start, 6, 'up')).toEqual([])
-    expect(getPreparationIds(ids, start, 6, undefined)).toEqual([
+    const page = { start: 0, end: 9 }
+
+    expect(getPreparationIds(ids, start, page, 'up')).toEqual([])
+
+    expect(getPreparationIds(ids, start, page, undefined)).toEqual([
       '9',
       '10',
       '11'

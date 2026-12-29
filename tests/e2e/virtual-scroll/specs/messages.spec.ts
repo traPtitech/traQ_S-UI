@@ -23,7 +23,12 @@ test('最新を追従し、長い投稿の末尾まで表示する', async ({ pa
   const scroll = page.getByTestId('messages-scroll')
   await expect(row(page, 1000)).toBeInViewport()
   await expect.poll(() => gap(scroll)).toBeLessThanOrEqual(1)
-  expect(await page.locator('[data-message-id]').count()).toBeLessThan(40)
+  await expect(row(page, 961)).toBeAttached()
+
+  expect(await page.locator('[data-message-id]').count()).toBeLessThanOrEqual(
+    70
+  )
+
   await page.evaluate(() => window.virtualScrollHarness.setMessages(1, 1001))
   await expect(row(page, 1001)).toBeInViewport()
   await row(page, 1001)
@@ -42,6 +47,34 @@ test('最新を追従し、長い投稿の末尾まで表示する', async ({ pa
     el.scrollTop = el.scrollHeight
   })
   await expect.poll(() => gap(scroll)).toBeLessThanOrEqual(1)
+})
+
+test('隣のページの DOM を保持し、離れたページは破棄する', async ({ page }) => {
+  await page.evaluate(() => window.virtualScrollHarness.loadMessages(1, 300))
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(row(page, 300)).toBeInViewport()
+  await expect(row(page, 241)).toBeAttached()
+
+  const original = await row(page, 270).elementHandle()
+  await row(page, 270).evaluate(el => el.scrollIntoView({ block: 'center' }))
+  await expect(row(page, 270)).toBeInViewport()
+
+  await scroll.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+  })
+
+  await expect(row(page, 300)).toBeInViewport()
+
+  expect(
+    await row(page, 270).evaluate((el, before) => el === before, original)
+  ).toBe(true)
+
+  await scroll.evaluate(el => {
+    el.scrollTop = 0
+  })
+
+  await expect(row(page, 1)).toBeInViewport()
+  await expect(row(page, 270)).not.toBeAttached()
 })
 
 test('先頭への追加、画面上下の行の高さ変更、新着で閲覧位置を保つ', async ({

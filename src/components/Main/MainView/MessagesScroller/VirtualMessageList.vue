@@ -22,35 +22,33 @@
         :class="$style.noMoreSeparator"
       />
       <div
-        v-for="row in rows"
-        v-show="row.index >= 0"
-        :key="row.id"
-        :ref="element => measureElement(element as HTMLElement | null)"
-        :data-index="row.index"
-        :data-message-id="row.id"
-        :class="$style.row"
-        :style="{ transform: `translateY(${row.start}px)` }"
+        :class="$style.block"
+        :style="{ transform: `translateY(${blockStart}px)` }"
       >
-        <MessagesScrollerSeparator
-          v-if="row.index === 0 && !hasOlder"
-          title="これ以上メッセージはありません"
-          :class="$style.noMoreSeparator"
-        />
-        <slot :message-id="row.id" :previous-id="messageIds[row.index - 1]" />
+        <div
+          v-for="row in rows"
+          v-show="row.index >= 0"
+          :key="row.id"
+          :ref="element => measureElement(element as HTMLElement | null)"
+          :data-index="row.index"
+          :data-message-id="row.id"
+          :class="$style.row"
+          :style="row.style"
+        >
+          <MessagesScrollerSeparator
+            v-if="row.index === 0 && !hasOlder"
+            title="これ以上メッセージはありません"
+            :class="$style.noMoreSeparator"
+          />
+          <slot :message-id="row.id" :previous-id="messageIds[row.index - 1]" />
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  onScopeDispose,
-  provide,
-  shallowRef,
-  toRef,
-  watch
-} from 'vue'
+import { computed, onScopeDispose, provide, shallowRef, watch } from 'vue'
 
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 
@@ -60,6 +58,7 @@ import type { MessageId } from '/@/types/entity-ids'
 
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
 import { useInitialLayout } from './composables/useInitialLayout'
+import { useMessagePages } from './composables/useMessagePages'
 import { useMessageVirtualizer } from './composables/useMessageVirtualizer'
 import { getPrefetchPlan, getPreparationIds } from './messageScroll'
 import { createPrefetchLogger } from './prefetchLogger'
@@ -94,7 +93,6 @@ const {
 } = useMessageVirtualizer(
   root,
   () => props.messageIds,
-  toRef(props, 'retainedId'),
   () => props.hasNewer,
   props.entryMessageId
 )
@@ -125,19 +123,55 @@ const reachedEntry = computed<boolean>(previous => {
 
 provide(showMessageEmbeddings, reachedEntry)
 
-const rows = computed(() => {
-  const items = virtualizer.value
-    .getVirtualItems()
-    .flatMap(({ index, start }) => {
-      const id = props.messageIds[index]
-      return id ? [{ index, start: start - deferred.value, id }] : []
-    })
+const pages = useMessagePages(
+  virtualizer,
+  () => props.messageIds,
+  () => active.value && revealed.value
+)
 
-  if (retained.value && !props.messageIds.includes(retained.value)) {
-    items.push({ index: -1, start: 0, id: retained.value })
+const pageOffset = computed(() => {
+  const instance = virtualizer.value
+
+  // 保持範囲の先頭位置を読む前に、最新の計測結果をキャッシュへ反映する。
+  instance.getVirtualItems()
+
+  return instance.measurementsCache[pages.value.start]?.start ?? 0
+})
+
+const blockStart = computed(() => pageOffset.value - deferred.value)
+
+interface MessageRow {
+  id: MessageId
+  index: number
+  style?: { position: 'absolute'; insetInline: number; top: string }
+}
+
+// 同じ親の下で通常フローに並べ、履歴が増減しても各投稿の DOM を維持する。
+const rows = computed<MessageRow[]>(() => {
+  const { start, end } = pages.value
+  const editing = retained.value
+  const messages = props.messageIds
+  const rows: MessageRow[] = []
+
+  for (let index = start; index < end; index++) {
+    const id = messages[index]
+    if (id) rows.push({ id, index })
   }
 
-  return items
+  // ブロックの外に出たエディターだけを通常フローから外し、下書きと高さを保つ。
+  if (editing && !rows.some(row => row.id === editing)) {
+    const index = messages.indexOf(editing)
+    const offset = virtualizer.value.measurementsCache[index]?.start ?? 0
+    const top = offset - pageOffset.value
+
+    rows.push({
+      id: editing,
+      index,
+      style: { position: 'absolute', insetInline: 0, top: `${top}px` }
+    })
+  }
+
+  return rows
 })
 
 const totalSize = computed(
@@ -159,19 +193,14 @@ const update = () => {
     return
   }
 
-  const { range, options } = virtualizer.value
+  const range = virtualizer.value.range
   const anchor = range && props.messageIds[range.startIndex]
   if (anchor) emit('anchor', anchor)
 
   if (revealed.value && range) {
     emit(
       'prepare',
-      getPreparationIds(
-        props.messageIds,
-        range,
-        options.overscan,
-        motion.direction
-      )
+      getPreparationIds(props.messageIds, range, pages.value, motion.direction)
     )
   }
 
@@ -250,9 +279,12 @@ defineExpose({ scrollToLatest, farFromBottom })
   min-height: 100%;
 }
 
-.row {
+.block {
   position: absolute;
   inset: 0 0 auto;
+}
+
+.row {
   display: flex;
   flex-direction: column;
 }

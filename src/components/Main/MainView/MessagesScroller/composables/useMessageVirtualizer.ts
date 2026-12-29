@@ -10,7 +10,7 @@ import {
   watch
 } from 'vue'
 
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useResizeObserver } from '@vueuse/core'
 
 import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
@@ -28,7 +28,6 @@ const ESTIMATED_ROW_HEIGHT = 96
 export const useMessageVirtualizer = (
   root: Ref<HTMLElement | null>,
   ids: () => readonly MessageId[],
-  retainedId: Ref<MessageId | undefined>,
   hasNewer: () => boolean,
   entryId?: MessageId
 ) => {
@@ -55,9 +54,6 @@ export const useMessageVirtualizer = (
   const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     computed(() => {
       const messages = ids()
-      const retained = retainedId.value
-        ? messages.indexOf(retainedId.value)
-        : -1
 
       return {
         count: messages.length,
@@ -90,13 +86,7 @@ export const useMessageVirtualizer = (
         },
         useCachedMeasurements: !active.value,
         observeElementOffset: observeOffset,
-        scrollToFn,
-        rangeExtractor: range => {
-          const indexes = defaultRangeExtractor(range)
-          if (retained < 0 || indexes.includes(retained)) return indexes
-
-          return [...indexes, retained].sort((a, b) => a - b)
-        }
+        scrollToFn
       }
     })
   )

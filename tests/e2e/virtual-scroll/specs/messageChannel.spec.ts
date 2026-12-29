@@ -173,8 +173,8 @@ test('コードブロックの開閉を再マウント前の状態で復元し�
   await page.route('**/api/v3/channels/test/messages?*', route =>
     route.fulfill({
       json: [
-        { ...message(60), content },
-        ...Array.from({ length: 29 }, (_, i) => message(59 - i))
+        { ...message(120), content },
+        ...Array.from({ length: 89 }, (_, i) => message(119 - i))
       ],
       headers: { 'x-traq-more': 'false' }
     })
@@ -182,7 +182,7 @@ test('コードブロックの開閉を再マウント前の状態で復元し�
 
   await page.evaluate(() => window.virtualScrollHarness.loadChannel())
   const scroll = page.getByTestId('messages-scroll')
-  const row = scroll.locator('[data-message-id="60"]')
+  const row = scroll.locator('[data-message-id="120"]')
   const toggles = row.locator('.code-toggle')
   const first = toggles.first()
   const last = toggles.last()
@@ -260,8 +260,8 @@ test('コードブロックの開閉を再マウント前の状態で復元し�
 test('描画範囲の外で準備したリンクプレビューをスクロール後に再利用する', async ({
   page
 }) => {
-  // OS のフォント差にかかわらず、45 番の投稿を描画範囲の外かつ先読み範囲内に置く。
   const rowHeight = 96
+
   await page.addStyleTag({
     content: `
       [data-testid="messages-scroll"] { height: 600px !important; }
@@ -269,7 +269,8 @@ test('描画範囲の外で準備したリンクプレビューをスクロー�
     `
   })
 
-  const targetUrl = 'https://example.com/45'
+  // 末尾の2ページ（61〜120番）の外で先読みを確認するため、58番を使う。
+  const targetUrl = 'https://example.com/58'
   const previews: string[] = []
 
   await page.route('**/api/v3/users/me/unread/test?until=*', route =>
@@ -277,9 +278,9 @@ test('描画範囲の外で準備したリンクプレビューをスクロー�
   )
   await page.route('**/api/v3/channels/test/messages?*', route =>
     route.fulfill({
-      json: Array.from({ length: 30 }, (_, i) => ({
-        ...message(60 - i),
-        content: `Message ${60 - i}\n\nhttps://example.com/${60 - i}`
+      json: Array.from({ length: 90 }, (_, i) => ({
+        ...message(120 - i),
+        content: `Message ${120 - i}\n\nhttps://example.com/${120 - i}`
       })),
       headers: { 'x-traq-more': 'false' }
     })
@@ -290,7 +291,7 @@ test('描画範囲の外で準備したリンクプレビューをスクロー�
     await route.fulfill({
       json:
         url === targetUrl
-          ? { type: 'website', title: 'Preview 45', images: [], videos: [] }
+          ? { type: 'website', title: 'Preview 58', images: [], videos: [] }
           : { type: 'empty' }
     })
   })
@@ -307,13 +308,14 @@ test('描画範囲の外で準備したリンクプレビューをスクロー�
   await page.evaluate(() => window.virtualScrollHarness.loadChannel())
   const scroll = page.getByTestId('messages-scroll')
   await preview
-  await expect(scroll.locator('[data-message-id="45"]')).toHaveCount(0)
+  await expect(scroll.locator('[data-message-id="58"]')).toHaveCount(0)
   expect(previews).not.toContain('https://example.com/31')
 
   await scroll.evaluate((el, height) => {
-    el.scrollTop = (45 - 31 - 2) * height
+    el.scrollTop = (58 - 31 - 2) * height
   }, rowHeight)
-  await expect(scroll.getByText('Preview 45')).toBeInViewport()
+
+  await expect(scroll.getByText('Preview 58')).toBeInViewport()
   expect(previews.filter(url => url === targetUrl)).toHaveLength(1)
 })
 
