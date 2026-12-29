@@ -1,221 +1,157 @@
-import { h, nextTick, reactive, shallowRef } from 'vue'
+import { effectScope, nextTick, shallowRef } from 'vue'
 
-import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { Virtualizer } from '@tanstack/vue-virtual'
 
-import useMessageScrollAnchor from '/@/components/Main/MainView/MessagesScroller/composables/useMessageScrollAnchor'
+import { useMessageScrollAnchor } from '/@/components/Main/MainView/MessagesScroller/composables/useMessageScrollAnchor'
+import { useMessageScrollCorrection } from '/@/components/Main/MainView/MessagesScroller/composables/useMessageScrollCorrection'
 
-enableAutoUnmount(afterEach)
-afterEach(() => vi.unstubAllGlobals())
-
-function setup(entryMessageId?: string, isReachedLatest = true) {
-  let resize!: () => void
-  const disconnect = vi.fn()
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      constructor(callback: () => void) {
-        resize = callback
-      }
-      observe = vi.fn()
-      unobserve = vi.fn()
-      disconnect = disconnect
-    }
-  )
-
-  const props = reactive({
-    messageIds: Array.from({ length: 10 }, (_, i) => String(i)),
-    entryMessageId,
-    isReachedLatest,
-    isReachedEnd: false
-  })
+const setup = (entryId?: string, hasNewer = () => false) => {
+  const ids = shallowRef(['b', 'c', 'd'])
   const root = document.createElement('div')
-  const viewport = document.createElement('div')
-  root.append(viewport)
-
-  let top = 0
-  const heights = new Map<string, number>()
-  const height = (id: string) => heights.get(id) ?? 100
-  const offset = (index: number) =>
-    props.messageIds.slice(0, index).reduce((sum, id) => sum + height(id), 0)
-
   Object.defineProperties(root, {
-    clientHeight: { value: 300 },
-    scrollHeight: { get: () => offset(props.messageIds.length) },
-    scrollTop: {
-      get: () => top,
-      set: (value: number) => {
-        top = Math.max(0, Math.min(root.scrollHeight - 300, value))
-      }
-    }
+    scrollHeight: { value: 1200 },
+    clientHeight: { value: 600 }
   })
 
-  function row(id: string) {
-    const element = document.createElement('div')
-    element.dataset['rowId'] = id
-    element.getBoundingClientRect = () =>
-      new DOMRect(
-        0,
-        offset(props.messageIds.indexOf(id)) - top,
-        100,
-        height(id)
-      )
-    return element
-  }
+  const scope = effectScope()
+  const anchor = scope.run(() =>
+    useMessageScrollAnchor(shallowRef(root), () => ids.value, hasNewer, entryId)
+  )
+  if (!anchor) throw new Error('missing anchor')
+  onTestFinished(() => scope.stop())
 
-  viewport.append(...props.messageIds.map(row))
-
-  let position!: ReturnType<typeof useMessageScrollAnchor>
-  const wrapper = mount({
-    setup() {
-      position = useMessageScrollAnchor(
-        shallowRef(root),
-        shallowRef(viewport),
-        props,
-        0
-      )
-      return () => h('div')
-    }
-  })
-
-  const scroll = (value: number) => {
-    root.scrollTop = value
-    position.recordScroll()
-  }
-
-  return {
-    root,
-    viewport,
-    row,
-    props,
-    scroll,
-    resize,
-    heights,
-    position,
-    wrapper,
-    disconnect
-  }
+  return { anchor, ids, root }
 }
 
-it('preserves the first visible row across batched changes above, inside and below', () => {
-  const { root, scroll, heights, resize } = setup()
-  scroll(325)
-  resize()
-  expect(root.scrollTop).toBe(325)
+describe('メッセージのスクロール位置の維持', () => {
+  it('末尾から50px以内で追従し、再取得中も追従を維持する', () => {
+    let refreshing = false
+    const { anchor, root } = setup(undefined, () => refreshing)
+    anchor.nextTarget(false)
 
-  heights.set('3', 160).set('4', 160).set('9', 150)
-  resize()
-  expect(root.scrollTop).toBe(325)
+    root.scrollTop = 549
+    anchor.onScroll()
+    expect(anchor.nextTarget(false)).toBeUndefined()
 
-  heights.set('0', 176).set('2', 130)
-  resize()
-  resize()
-  expect(root.scrollTop).toBe(431)
+    root.scrollTop = 550
+    anchor.onScroll()
+    refreshing = true
+    expect(anchor.nextTarget(false)).toEqual({ type: 'latest' })
 
-  heights.delete('0')
-  resize()
-  expect(root.scrollTop).toBe(355)
-})
+    refreshing = false
+    expect(anchor.nextTarget(false)).toEqual({ type: 'latest' })
+  })
 
-it('preserves a nonzero scroll offset on prepend without counting initial notifications twice', async () => {
-  const { root, viewport, props, row, scroll, resize } = setup()
-  scroll(7)
+  it('履歴の末尾に到達しても最新ページを取得するまでは追従しない', () => {
+    const { anchor, root } = setup(undefined, () => true)
+    expect(anchor.nextTarget(false)).toBeUndefined()
 
-  props.messageIds.unshift('older')
-  viewport.prepend(row('older'))
-  await nextTick()
-  expect(root.scrollTop).toBe(107)
+    root.scrollTop = 600
+    anchor.onScroll()
+    expect(anchor.nextTarget(false)).toBeUndefined()
+  })
 
-  resize()
-  expect(root.scrollTop).toBe(107)
-})
+  it('次の scroll イベントより先に前の操作の終了判定が走ってもジャンプ先の固定を解除する', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
 
-it('follows only within 50px of latest', () => {
-  const { root, scroll, heights, resize } = setup()
-  expect(root.scrollTop).toBe(700)
+    const { anchor, root } = setup('c')
+    const onScrollEnd = vi.fn()
+    const { motion, observeOffset, scrollToFn } = useMessageScrollCorrection(
+      shallowRef(true),
+      anchor.onMovement,
+      onScrollEnd
+    )
+    const instance = new Virtualizer<HTMLElement, HTMLElement>({
+      count: 3,
+      estimateSize: () => 400,
+      getScrollElement: () => root,
+      observeElementRect: vi.fn(),
+      observeElementOffset: observeOffset,
+      scrollToFn,
+      isScrollingResetDelay: 150
+    })
+    instance.scrollElement = root
+    instance.targetWindow = window
+    const stop = observeOffset(instance, vi.fn())
+    onTestFinished(() => stop?.())
 
-  scroll(650)
-  heights.set('9', 140)
-  resize()
-  expect(root.scrollTop).toBe(740)
+    anchor.nextTarget(false)
+    root.dispatchEvent(new Event('scroll'))
+    expect(anchor.atEntry).toBe(true)
 
-  scroll(689)
-  heights.set('9', 200)
-  resize()
-  expect(root.scrollTop).toBe(689)
-})
+    root.scrollTop = 180
+    vi.advanceTimersByTime(150)
+    expect(onScrollEnd).not.toHaveBeenCalled()
 
-it('keeps following latest while refreshing messages', () => {
-  const { root, props, heights, resize } = setup()
-  expect(root.scrollTop).toBe(700)
+    root.dispatchEvent(new Event('scroll'))
+    expect(anchor.atEntry).toBe(false)
+    expect(motion.direction).toBe('down')
 
-  props.isReachedLatest = false
-  heights.set('0', 200)
-  resize()
-  expect(root.scrollTop).toBe(800)
+    vi.advanceTimersByTime(150)
+    expect(onScrollEnd).toHaveBeenCalledOnce()
+  })
 
-  props.isReachedLatest = true
-  heights.set('9', 150)
-  resize()
-  expect(root.scrollTop).toBe(850)
-})
+  it('ジャンプ先と旧先頭が両方見えている間は操作を始めるまでジャンプ先を優先する', async () => {
+    const { anchor, ids } = setup('d')
+    expect(anchor.nextTarget(false)).toEqual({ type: 'entry', index: 2 })
 
-it('does not follow the end of a historical page', () => {
-  const { root, scroll, heights, resize } = setup(undefined, false)
-  scroll(700)
+    ids.value = ['a', ...ids.value]
+    await nextTick()
+    anchor.onMeasure(0)
+    expect(anchor.shouldAdjust(2, false)).toBe(true)
+    expect(anchor.shouldAdjust(3, false)).toBe(false)
 
-  heights.set('9', 180)
-  resize()
-  expect(root.scrollTop).toBe(700)
-})
+    anchor.onMovement({ startIndex: 0, endIndex: 3 }, 300)
+    expect(anchor.shouldAdjust(2, false)).toBe(false)
+    expect(anchor.shouldAdjust(0, false)).toBe(true)
+    expect(anchor.nextTarget(false)).toBeUndefined()
+  })
 
-it('keeps entry at one third until the reader scrolls', () => {
-  const { root, scroll, heights, resize, position } = setup('5')
-  expect(root.scrollTop).toBe(400)
+  it('リストの縮小で末尾に移動してもジャンプ先を維持し、投稿の削除で解除する', async () => {
+    const { anchor, ids } = setup('c')
+    anchor.nextTarget(false)
+    anchor.onMovement({ startIndex: 0, endIndex: 2 }, 800)
+    expect(anchor.atEntry).toBe(true)
 
-  position.recordScroll()
-  heights.set('4', 180)
-  resize()
-  expect(root.scrollTop).toBe(480)
+    ids.value = ['b', 'd']
+    await nextTick()
+    expect(anchor.atEntry).toBe(false)
+    expect(anchor.shouldAdjust(0, false)).toBe(false)
+  })
 
-  scroll(210)
-  heights.set('4', 200)
-  resize()
-  expect(root.scrollTop).toBe(210)
-})
+  it('追加行の初回計測までは旧先頭の高さの変化も補正する', async () => {
+    const { anchor, ids } = setup()
+    ids.value = ['a', ...ids.value]
+    await nextTick()
 
-it('restores a reading position and disconnects on unmount', () => {
-  const { root, position, heights, resize, wrapper, disconnect } = setup()
+    const range = { startIndex: 0, endIndex: 0 }
+    anchor.onMovement(range, 300)
+    expect(anchor.shouldAdjust(1, false)).toBe(true)
+    anchor.onMeasure(0)
+    expect(anchor.shouldAdjust(1, false)).toBe(false)
+    expect(anchor.shouldAdjust(0, false)).toBe(true)
 
-  position.restore(250)
-  heights.set('0', 150)
-  resize()
-  expect(root.scrollTop).toBe(300)
+    anchor.onMovement(range, 200)
+    expect(anchor.shouldAdjust(0, false)).toBe(false)
+    expect(anchor.shouldAdjust(0, true)).toBe(true)
+  })
 
-  wrapper.unmount()
-  expect(disconnect).toHaveBeenCalledOnce()
-})
+  it('遡り始めに保留した末尾追従を、末尾から離れたら解除する', () => {
+    const { anchor, root } = setup()
+    expect(anchor.nextTarget(false)).toEqual({ type: 'latest' })
+    expect(anchor.nextTarget(true)).toBeUndefined()
+    expect(anchor.followPending).toBe(true)
 
-it('keeps the next message stationary when the anchor is deleted', async () => {
-  const { root, viewport, props, scroll } = setup()
-  scroll(325)
+    root.scrollTop = 400
+    anchor.onScroll()
+    expect(anchor.followPending).toBe(false)
+    expect(anchor.nextTarget(false)).toBeUndefined()
 
-  props.messageIds.splice(3, 1)
-  viewport.children[3]?.remove()
-  await nextTick()
-  expect(root.scrollTop).toBe(225)
-})
-
-it('includes separator changes before the visible message', () => {
-  const { root, viewport, scroll, heights, resize } = setup()
-  const message = document.createElement('div')
-  viewport.children[3]?.append(message)
-  let separator = 0
-  message.getBoundingClientRect = () =>
-    new DOMRect(0, 300 + separator - root.scrollTop, 100, 100)
-  scroll(325)
-
-  separator = 32
-  heights.set('3', 132)
-  resize()
-  expect(root.scrollTop).toBe(357)
+    root.scrollTop = 600
+    anchor.onScroll()
+    expect(anchor.nextTarget(false)).toEqual({ type: 'latest' })
+  })
 })

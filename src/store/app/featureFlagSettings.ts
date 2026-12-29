@@ -48,9 +48,9 @@ export const featureFlagDescriptions = {
     endAt: new Date('2027-01-31T23:59')
   },
   message_scroll_anchor: {
-    title: 'メッセージのスクロール位置の保持',
+    title: 'メッセージの仮想スクロール',
     description:
-      '画像や埋め込みコンテンツの読み込みなどでメッセージの高さが変化したときに、閲覧中のメッセージの表示位置を保つようにします。',
+      '表示範囲とその周辺のメッセージを描画し、画像の読み込みなどで高さが変わっても読んでいる位置を保ちます。',
     defaultValue: false,
     endAt: new Date('2027-01-28T23:59')
   }

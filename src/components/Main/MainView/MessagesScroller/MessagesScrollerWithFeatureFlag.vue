@@ -1,6 +1,7 @@
 <template>
   <MessagesScroller
     v-if="featureFlags.message_scroll_anchor.enabled"
+    :key="entryMessageId"
     ref="inner"
     v-bind="props"
   >

@@ -55,6 +55,12 @@ it.each([false, true])(
   async active => {
     featureFlags.value.message_scroll_anchor.enabled = active
 
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(300)
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400)
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+
     const observe = vi.fn()
     vi.stubGlobal(
       'ResizeObserver',
@@ -102,7 +108,7 @@ it.each([false, true])(
       const root = wrapper.get('[data-testid="channel-viewport"]').element
         .parentElement
       expect(element.value).toBe(root)
-      expect(wrapper.find('[data-row-id]').exists()).toBe(enabled)
+      expect(wrapper.find('[data-message-id]').exists()).toBe(enabled)
       expect(slot).toHaveBeenLastCalledWith(
         expect.objectContaining({
           onChangeHeight: enabled ? undefined : expect.any(Function),
@@ -112,13 +118,14 @@ it.each([false, true])(
 
       const clip = wrapper.getComponent(ClipElement).element
       if (enabled) {
-        expect(observe).toHaveBeenCalledWith(root)
+        expect(observe).toHaveBeenCalledWith(root, { box: 'content-box' })
         expect(observe).not.toHaveBeenCalledWith(clip, { box: 'border-box' })
       } else {
         expect(observe).toHaveBeenCalledWith(clip, { box: 'border-box' })
       }
     }
 
+    await nextTick()
     checkScroller(active)
 
     const previous = element.value
