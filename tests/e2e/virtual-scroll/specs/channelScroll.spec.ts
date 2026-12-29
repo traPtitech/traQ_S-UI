@@ -648,24 +648,15 @@ test('ホームの表示領域が復帰した場合にスクロール操作を�
 }) => {
   const scroller = await load({ view: 'home', count: 400, topics: false })
   const panel = page.getByTestId('panel')
-  const unreadHeading = page.getByRole('heading', { name: '未読' })
+  const unreadHeading = scroller.getByRole('heading', { name: '未読' })
 
   await page.evaluate(() => window.virtualScrollHarness.setUnread(160))
-  const position = await unreadHeading.evaluate(heading => {
-    const container = heading.closest<HTMLElement>(
-      '[data-testid="home-scroll"]'
-    )
-    if (!container) throw new Error('Missing home scroller')
 
-    return (
-      container.scrollTop +
-      heading.getBoundingClientRect().top -
-      container.getBoundingClientRect().top +
-      600
-    )
-  })
+  const headingTop = await unreadHeading.evaluate(
+    heading => heading.getBoundingClientRect().top
+  )
 
-  await scroller.evaluate(async (el, position) => {
+  await scroller.evaluate(async (el, headingTop) => {
     const panel = el.closest<HTMLElement>('[data-testid="panel"]')
     if (!panel) throw new Error('Missing navigation panel')
 
@@ -674,14 +665,16 @@ test('ホームの表示領域が復帰した場合にスクロール操作を�
     })
 
     const previousPosition = el.scrollTop
-    el.scrollTop = position
+    el.scrollTop +=
+      headingTop - el.getBoundingClientRect().top + el.clientHeight
+
     if (el.scrollTop === previousPosition) {
       throw new Error('Expected the home scroller to move')
     }
 
     await scrolled
     panel.style.display = 'none'
-  }, position)
+  }, headingTop)
 
   await expect(scroller).toBeHidden()
   await page.evaluate(() => window.virtualScrollHarness.setUnread(120))
