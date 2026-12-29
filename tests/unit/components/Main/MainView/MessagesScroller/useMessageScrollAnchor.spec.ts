@@ -144,6 +144,21 @@ it('follows only within 50px of latest', () => {
   expect(root.scrollTop).toBe(689)
 })
 
+it('keeps following latest while refreshing messages', () => {
+  const { root, props, heights, resize } = setup()
+  expect(root.scrollTop).toBe(700)
+
+  props.isReachedLatest = false
+  heights.set('0', 200)
+  resize()
+  expect(root.scrollTop).toBe(800)
+
+  props.isReachedLatest = true
+  heights.set('9', 150)
+  resize()
+  expect(root.scrollTop).toBe(850)
+})
+
 it('does not follow the end of a historical page', () => {
   const { root, scroll, heights, resize } = setup(undefined, false)
   scroll(700)

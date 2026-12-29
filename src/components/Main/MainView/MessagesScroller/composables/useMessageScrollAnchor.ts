@@ -93,8 +93,7 @@ export default function useMessageScrollAnchor(
             : capture(root)
 
       if (intent.type === 'follow-latest') {
-        if (props.isReachedLatest) root.scrollTop = root.scrollHeight
-        else intent = capture(root)
+        root.scrollTop = root.scrollHeight
       } else {
         const top = root.getBoundingClientRect().top
         if (intent.type === 'jump') {
