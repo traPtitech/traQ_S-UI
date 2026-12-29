@@ -198,11 +198,14 @@ useViewStateSender()
 .navigationWrapper {
   height: 100%;
   width: fit-content;
+
   [data-is-mobile] & {
+    --mobile-navigation-width: 320px;
+
     position: absolute;
     top: 0;
     left: 0;
-    width: 320px;
+    width: var(--mobile-navigation-width);
   }
 }
 .mainViewWrapper {

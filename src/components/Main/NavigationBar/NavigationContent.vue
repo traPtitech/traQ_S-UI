@@ -47,9 +47,6 @@ withDefaults(
   height: 100%;
   backface-visibility: hidden;
   contain: var(--contain-strict);
-
-  // チャンネル一覧の左余白とスクロールバーを含む幅を基準にする
-  container-type: inline-size;
 }
 
 .content {

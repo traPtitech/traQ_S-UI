@@ -1,7 +1,7 @@
 <template>
   <div
     :class="$style.harness"
-    :style="{ width: view === 'groups' ? '100%' : `${width}px` }"
+    :style="{ '--harness-width': view === 'groups' ? '100%' : `${width}px` }"
   >
     <div
       v-show="visible"
@@ -11,8 +11,11 @@
       :class="$style.panel"
     >
       <RouterView v-if="view === 'groups'" />
-      <ChannelsTab v-else-if="view === 'channels'" data-testid="channels-tab" />
-      <HomeTab v-else-if="view === 'home'" data-testid="home-scroll" />
+      <NavigationContent
+        v-else-if="view === 'channels' || view === 'home'"
+        :current-navigation="view"
+        data-testid="navigation-content"
+      />
       <div
         v-else
         ref="scrollElement"
@@ -47,8 +50,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
-import ChannelsTab from '/@/components/Main/NavigationBar/NavigationContent/ChannelsTab.vue'
-import HomeTab from '/@/components/Main/NavigationBar/NavigationContent/HomeTab.vue'
+import NavigationContent from '/@/components/Main/NavigationBar/NavigationContent.vue'
 import { provideNavigationVisibility } from '/@/components/Main/NavigationBar/composables/useNavigationVisibility'
 import GroupCreateModal from '/@/components/Modal/GroupCreateModal/GroupCreateModal.vue'
 import { constructTreeFromIds, rootChannelId } from '/@/lib/channelTree'
@@ -242,14 +244,16 @@ window.virtualScrollHarness = {
 }
 
 .harness {
-  max-width: 100vw;
+  --panel-width: min(100vw, var(--harness-width));
+  --navigation-content-width: calc(var(--panel-width) - 24px);
+
+  width: var(--panel-width);
   padding: 12px;
   height: 100%;
   background: var(--theme-background-secondary-default);
 }
 
 .panel {
-  container-type: inline-size;
   height: min(600px, calc(100dvh - 24px));
   background: var(--theme-background-primary-default);
 }
