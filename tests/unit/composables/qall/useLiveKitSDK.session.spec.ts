@@ -4080,6 +4080,7 @@ describe('useLiveKitSDK sessions', () => {
   it.each([
     ['its camera as the audio', 'TR_share', 'TR_camera', []],
     ['its microphone as the video', 'TR_mic', 'TR_shareAudio', []],
+    ['the same track as both', 'TR_shareAudio', 'TR_shareAudio', []],
     [
       'its camera as the audio of a share not received yet',
       'TR_later',
