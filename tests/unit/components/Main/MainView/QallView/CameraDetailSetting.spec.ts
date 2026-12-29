@@ -6,6 +6,14 @@ import { createPinia, setActivePinia } from 'pinia'
 import FormButton from '/@/components/UI/FormButton.vue'
 
 const addCameraTrack = vi.hoisted(() => vi.fn())
+/** 次に始めるカメラを開く */
+const openCameraOnce = (deviceId: string) =>
+  addCameraTrack.mockImplementationOnce(
+    async (_id, _type, _file, onOpened: (deviceId: string) => void) =>
+      onOpened(deviceId)
+  )
+/** 最後に始めたカメラと背景 */
+const lastStarted = () => addCameraTrack.mock.lastCall?.slice(0, 2)
 const addErrorToast = vi.hoisted(() => vi.fn())
 const canProcess = vi.hoisted(() => vi.fn(() => true))
 vi.mock('@shiguredo/virtual-background', () => ({
@@ -77,7 +85,7 @@ describe('CameraDetailSetting', () => {
       wrapper.find<HTMLSelectElement>('#camera-select').element.value
     ).toBe('front')
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenCalledWith('front', 'original', undefined)
+    expect(lastStarted()).toEqual(['front', 'original'])
   })
 
   it('keeps the chosen camera and background when it is opened again', async () => {
@@ -93,7 +101,7 @@ describe('CameraDetailSetting', () => {
     ).toBe('back')
     expect(reopened.find<HTMLInputElement>('#blur').element.checked).toBe(true)
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenCalledWith('back', 'blur', undefined)
+    expect(lastStarted()).toEqual(['back', 'blur'])
   })
 
   it('does not replace the chosen camera while it is unplugged', async () => {
@@ -107,21 +115,32 @@ describe('CameraDetailSetting', () => {
     expect(select.element.value).toBe('back')
     expect(select.element.selectedOptions[0]?.text).toContain('未接続')
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenLastCalledWith(
-      'back',
-      'original',
-      undefined
-    )
+    expect(lastStarted()).toEqual(['back', 'original'])
 
     await select.setValue('front')
     expect(wrapper.text()).not.toContain('未接続')
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenLastCalledWith(
-      'front',
-      'original',
-      undefined
-    )
+    expect(lastStarted()).toEqual(['front', 'original'])
   })
+
+  it.each([
+    ['tells', 'front'],
+    ['does not tell', '']
+  ])(
+    'does not replace the camera it has opened when it is unplugged (the browser %s its ID)',
+    async (_, openedId) => {
+      const { wrapper, settings } = await setup()
+      openCameraOnce(openedId)
+      navigator.mediaDevices.enumerateDevices = async () => cameras.slice(1)
+      await settings.startCamera()
+      await wrapper.vm.$nextTick()
+
+      const select = wrapper.find<HTMLSelectElement>('#camera-select').element
+      expect(select.selectedOptions[0]?.text).toContain('未接続')
+      await settings.startCamera()
+      expect(lastStarted()).toEqual(['front', 'original'])
+    }
+  )
 
   it('moves to the next camera when the first one could not be used', async () => {
     const { settings } = await setup()
@@ -129,18 +148,10 @@ describe('CameraDetailSetting', () => {
     navigator.mediaDevices.enumerateDevices = async () => cameras.slice(1)
     addCameraTrack.mockResolvedValueOnce(false)
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenLastCalledWith(
-      'front',
-      'original',
-      undefined
-    )
+    expect(lastStarted()).toEqual(['front', 'original'])
 
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenLastCalledWith(
-      'back',
-      'original',
-      undefined
-    )
+    expect(lastStarted()).toEqual(['back', 'original'])
   })
 
   it('lists the cameras by name once the camera is allowed', async () => {
@@ -153,10 +164,8 @@ describe('CameraDetailSetting', () => {
     expect(wrapper.text()).toContain('No Label')
 
     // 許可の画面で、先頭でないカメラを選んだ
-    addCameraTrack.mockImplementationOnce(async () => {
-      isAllowed = true
-      return { deviceId: 'back' }
-    })
+    openCameraOnce('back')
+    isAllowed = true
     await settings.startCamera()
     await wrapper.vm.$nextTick()
 
@@ -165,11 +174,7 @@ describe('CameraDetailSetting', () => {
       wrapper.find<HTMLSelectElement>('#camera-select').element.value
     ).toBe('back')
     await settings.startCamera()
-    expect(addCameraTrack).toHaveBeenLastCalledWith(
-      'back',
-      'original',
-      undefined
-    )
+    expect(lastStarted()).toEqual(['back', 'original'])
   })
 
   it('does not call the chosen camera unplugged while the IDs are hidden', async () => {
@@ -186,18 +191,43 @@ describe('CameraDetailSetting', () => {
     expect(shown?.text).toBe('選択中のカメラ')
   })
 
-  it('keeps a camera chosen while another one is being started', async () => {
-    navigator.mediaDevices.enumerateDevices = async () =>
-      [{ kind: 'videoinput', deviceId: '', label: '' }] as MediaDeviceInfo[]
-    const { settings } = await setup()
-    addCameraTrack.mockImplementationOnce(async () => {
-      settings.selectedCameraId.value = 'back'
-      return { deviceId: 'front' }
-    })
+  it.each([
+    ['listed', cameras],
+    ['hidden', [{ kind: 'videoinput', deviceId: '', label: '' }]]
+  ])(
+    'keeps a camera chosen while another one is being started (the cameras are %s)',
+    async (_, listed) => {
+      navigator.mediaDevices.enumerateDevices = async () =>
+        listed as MediaDeviceInfo[]
+      const { settings } = await setup()
+      addCameraTrack.mockImplementationOnce(
+        async (_id, _type, _file, onOpened: (deviceId: string) => void) => {
+          settings.selectedCameraId.value = 'back'
+          onOpened('front')
+        }
+      )
 
-    await settings.startCamera()
+      await settings.startCamera()
 
-    expect(settings.selectedCameraId.value).toBe('back')
+      expect(settings.selectedCameraId.value).toBe('back')
+    }
+  )
+
+  it('shows the older list when the newer one could not be taken', async () => {
+    const { wrapper, settings } = await setup()
+    vi.spyOn(console, 'warn').mockReturnValueOnce()
+    let answer: (devices: MediaDeviceInfo[]) => void = () => undefined
+    navigator.mediaDevices.enumerateDevices = () =>
+      new Promise(resolve => (answer = resolve))
+    const older = settings.updateVideoInputs()
+    navigator.mediaDevices.enumerateDevices = () => Promise.reject(new Error())
+    await settings.updateVideoInputs()
+
+    answer([{ ...cameras[0], label: 'new' } as MediaDeviceInfo])
+    await older
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('new')
   })
 
   it('shows the latest cameras when an older list arrives later', async () => {

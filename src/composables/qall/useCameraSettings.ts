@@ -11,7 +11,7 @@ const videoInputs = ref<MediaDeviceInfo[]>([])
 const chosenCameraId = ref('')
 const backgroundType = ref<BackgroundType>('original')
 
-/** 使うカメラ。まだ選んでいなければ先頭のカメラ。選んだものが外れていても、ほかのカメラに替えない */
+/** 使うカメラ。まだ選んだことも使ったこともなければ先頭のカメラ。外れていても、ほかのカメラに替えない */
 const selectedCameraId = computed({
   get: () => chosenCameraId.value || (videoInputs.value[0]?.deviceId ?? ''),
   set: id => {
@@ -29,13 +29,15 @@ const unlistedCameraName = computed(() => {
   return areIdsHidden ? '選択中のカメラ' : '選択中のカメラ（未接続）'
 })
 
-let latestList = 0
+let lastList = 0
+let shownList = 0
 const updateVideoInputs = async () => {
-  const list = ++latestList
+  const list = ++lastList
   try {
     const devices = await navigator.mediaDevices.enumerateDevices()
     // 先に始めた取得が後から返ってきても、新しい一覧を戻さない
-    if (list !== latestList) return
+    if (list < shownList) return
+    shownList = list
     videoInputs.value = devices.filter(d => d.kind === 'videoinput')
   } catch (e) {
     // eslint-disable-next-line no-console
@@ -58,15 +60,17 @@ export const useCameraSettings = () => {
       return
     }
     const requestedId = selectedCameraId.value
-    const started = await addCameraTrack(
+    await addCameraTrack(
       requestedId,
       backgroundType.value,
-      backgroundFile.value
+      backgroundFile.value,
+      openedId => {
+        // 使ったカメラが外れても、次にほかのカメラを使わない。待つ間に選び直していたら、そちらを使う
+        if (chosenCameraId.value === '') {
+          chosenCameraId.value = openedId || requestedId
+        }
+      }
     )
-    // ブラウザの許可の画面で選んだカメラを、次も使う。待つ間に選び直していたら、そちらを使う
-    if (started && requestedId === '' && chosenCameraId.value === '') {
-      chosenCameraId.value = started.deviceId ?? ''
-    }
     // 許可するまで名前とIDは分からず、使えなかったカメラは外れているかもしれないので、一覧を取り直す
     await updateVideoInputs()
   }

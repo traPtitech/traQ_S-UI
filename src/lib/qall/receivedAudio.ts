@@ -1,6 +1,7 @@
 import type { Track } from 'livekit-client'
 
 import {
+  canChangeSpeaker,
   createPlaybackContext,
   masterVolumeToGain,
   resumeOnGesture,
@@ -54,6 +55,13 @@ export class ReceivedAudio {
       this.waiting.clear()
       resumePlayer(context)
     })
+  }
+
+  /** 音を鳴らすスピーカーを選べるか */
+  get isSpeakerSelectable() {
+    return canChangeSpeaker(
+      this.webAudio?.context ?? HTMLMediaElement.prototype
+    )
   }
 
   setMasterVolume(masterVolume: number) {

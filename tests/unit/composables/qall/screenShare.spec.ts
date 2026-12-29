@@ -167,7 +167,7 @@ describe('the screen share of a call', () => {
     expect(audio.stopped).toBe(true)
     expect(sdk.isScreenShareStarting.value).toBe(false)
     publishing.resolve()
-    await expect(startingCamera).resolves.toBeTruthy()
+    await expect(startingCamera).resolves.toBe(true)
     await expect(sharing).resolves.toBe(false)
     expect(localParticipant.publishTrack).toHaveBeenCalledTimes(2)
     expect(toast.addErrorToast).not.toHaveBeenCalled()

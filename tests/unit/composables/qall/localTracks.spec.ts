@@ -82,7 +82,7 @@ describe('the media sent to a call', () => {
         getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
       })
       failWaiting()
-      await expect(sdk.addCameraTrack()).resolves.toBeTruthy()
+      await expect(sdk.addCameraTrack()).resolves.toBe(true)
 
       shareTracks()
       failWaiting()
@@ -175,7 +175,7 @@ describe('the media sent to a call', () => {
       await expectWaiting(publishTrack)
       await reconnect()
 
-      await expect(starting).resolves.toBeTruthy()
+      await expect(starting).resolves.toBe(true)
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 

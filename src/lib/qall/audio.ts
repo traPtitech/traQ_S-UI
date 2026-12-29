@@ -47,7 +47,7 @@ export const createMicrophoneContext = (sampleRate?: number) => {
   }
 }
 
-/** 通話の音を鳴らすスピーカーを選べるか。受信した音声を鳴らすもので決まる */
+/** 通話の音を鳴らすスピーカーを選べそうか。通話中はReceivedAudioが実際に鳴らすもので決まる */
 export const isSpeakerSelectable = () =>
   canChangeSpeaker(
     typeof AudioContext === 'undefined'
