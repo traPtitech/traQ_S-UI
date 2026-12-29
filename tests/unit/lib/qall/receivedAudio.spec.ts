@@ -64,6 +64,16 @@ class FakeContext {
   }
 }
 
+class FixedContext extends FakeContext {
+  override setSinkId = undefined as never
+}
+
+class BrokenContext {
+  constructor() {
+    throw new DOMException('', 'NotSupportedError')
+  }
+}
+
 /** 使えるスピーカー */
 const usable = new Set<string>()
 
@@ -128,6 +138,29 @@ describe('ReceivedAudio', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
+
+  it.each([
+    ['the context', FakeContext, false, true],
+    ['the context', FixedContext, true, false],
+    ['the element', BrokenContext, true, true],
+    ['the element', BrokenContext, false, false]
+  ])(
+    'lets the speaker be chosen if %s that plays the voices can change it (%#)',
+    (_, context, canElementChange, expected) => {
+      vi.stubGlobal('AudioContext', context)
+      if (canElementChange) {
+        Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+          configurable: true,
+          value: async () => undefined
+        })
+      }
+      onTestFinished(() => {
+        Reflect.deleteProperty(HTMLMediaElement.prototype, 'setSinkId')
+      })
+
+      expect(setUp().received.isSpeakerSelectable).toBe(expected)
+    }
+  )
 
   it('plays every voice through one context', async () => {
     const { received } = setUp()
@@ -348,14 +381,7 @@ describe('ReceivedAudio', () => {
 
   describe('where Web Audio is not available', () => {
     beforeEach(() => {
-      vi.stubGlobal(
-        'AudioContext',
-        class {
-          constructor() {
-            throw new DOMException('', 'NotSupportedError')
-          }
-        }
-      )
+      vi.stubGlobal('AudioContext', BrokenContext)
     })
 
     it('plays every voice through its element on the chosen speaker', async () => {

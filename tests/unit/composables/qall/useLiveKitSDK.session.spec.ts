@@ -2308,7 +2308,7 @@ describe('useLiveKitSDK sessions', () => {
       const { camera, screen, permission, starting } = await prepare()
       permission.resolve()
       await loadBackground()
-      await expect(starting).resolves.toBeTruthy()
+      await expect(starting).resolves.toBe(true)
       expect(publishedCameras()).toHaveLength(1)
 
       screen.end()
@@ -2328,11 +2328,13 @@ describe('useLiveKitSDK sessions', () => {
         constraints.video ? { getVideoTracks: () => [camera] } : microphone()
     )
     fake.faults.target = { op: 'startProcessing', index: 1, mode: 'hang' }
-    const starting = sdk.addCameraTrack(undefined, 'blur')
+    const onOpened = vi.fn()
+    const starting = sdk.addCameraTrack(undefined, 'blur', undefined, onOpened)
     await vi.waitFor(() => expect(fake.faults.fired).toBe(true))
     camera.end()
 
     await expect(starting).resolves.toBe(false)
+    expect(onOpened).toHaveBeenCalledExactlyOnceWith('camera-id')
     expect(at(fake.FakeProcessor.instances, 0).stopped).toBe(true)
     expect(toast.addErrorToast.mock.calls).toEqual([
       ['カメラが使えなくなったため、カメラを止めました']
@@ -2425,7 +2427,7 @@ describe('useLiveKitSDK sessions', () => {
     expect(audio.stopped).toBe(true)
     expect(sdk.isScreenShareStarting.value).toBe(false)
     publishing.resolve()
-    await expect(startingCamera).resolves.toBeTruthy()
+    await expect(startingCamera).resolves.toBe(true)
     await expect(sharing).resolves.toBe(false)
     expect(localParticipant.publishTrack).toHaveBeenCalledTimes(2)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
@@ -2440,9 +2442,7 @@ describe('useLiveKitSDK sessions', () => {
           ? { getVideoTracks: () => [cameraTrack] }
           : microphone()
     )
-    await expect(
-      sdk.addCameraTrack(undefined, 'original')
-    ).resolves.toBeTruthy()
+    await expect(sdk.addCameraTrack(undefined, 'original')).resolves.toBe(true)
     expect(sdk.isCameraOn.value).toBe(true)
 
     vi.useFakeTimers({ toFake: ['setTimeout'] })
@@ -2750,7 +2750,7 @@ describe('useLiveKitSDK sessions', () => {
         getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
       })
       failWaiting()
-      await expect(sdk.addCameraTrack()).resolves.toBeTruthy()
+      await expect(sdk.addCameraTrack()).resolves.toBe(true)
 
       shareTracks()
       failWaiting()
@@ -2843,7 +2843,7 @@ describe('useLiveKitSDK sessions', () => {
       await expectWaiting(publishTrack)
       await reconnect()
 
-      await expect(starting).resolves.toBeTruthy()
+      await expect(starting).resolves.toBe(true)
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 
@@ -3863,7 +3863,7 @@ describe('useLiveKitSDK sessions', () => {
         backgroundFile
       )
 
-      expect(started).toBeTruthy()
+      expect(started).toBe(true)
       expect(startProcessing.mock.calls[0]?.[1]).toEqual(options)
     })
 
@@ -3872,9 +3872,9 @@ describe('useLiveKitSDK sessions', () => {
       const camera = new fake.FakeTrack('video', 'camera')
       getUserMedia.mockResolvedValue({ getVideoTracks: () => [camera] })
 
-      await expect(
-        sdk.addCameraTrack(undefined, 'original')
-      ).resolves.toBeTruthy()
+      await expect(sdk.addCameraTrack(undefined, 'original')).resolves.toBe(
+        true
+      )
       expect(fake.FakeProcessor.instances).toEqual([])
       const { calls } = room(0).localParticipant.publishTrack.mock
       expect(calls.at(-1)?.[0]).toMatchObject({ inner: camera })
@@ -5206,8 +5206,12 @@ describe('useLiveKitSDK sessions', () => {
         }
       )
 
-      await expect(sdk.addCameraTrack('desk', 'screen')).resolves.toBe(false)
+      const onOpened = vi.fn()
+      await expect(
+        sdk.addCameraTrack('desk', 'screen', undefined, onOpened)
+      ).resolves.toBe(false)
 
+      expect(onOpened).not.toHaveBeenCalled()
       expect(getUserMedia).toHaveBeenLastCalledWith({
         video: { deviceId: { exact: 'desk' } }
       })
@@ -5226,11 +5230,30 @@ describe('useLiveKitSDK sessions', () => {
       getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
     })
 
-    await expect(sdk.addCameraTrack('', 'original')).resolves.toEqual({
-      deviceId: 'camera-id'
-    })
+    const onOpened = vi.fn()
+    await expect(
+      sdk.addCameraTrack('', 'original', undefined, onOpened)
+    ).resolves.toBe(true)
 
     expect(getUserMedia).toHaveBeenLastCalledWith({ video: true })
+    expect(onOpened).toHaveBeenCalledExactlyOnceWith('camera-id')
+  })
+
+  it('tells which camera was opened even if it is lost while being published', async () => {
+    await join('a')
+    const camera = new fake.FakeTrack('video', 'camera')
+    getUserMedia.mockResolvedValueOnce({ getVideoTracks: () => [camera] })
+    const { publishTrack } = room(0).localParticipant
+    publishTrack.mockClear()
+    publishTrack.mockReturnValueOnce(new Promise(() => undefined))
+    const onOpened = vi.fn()
+    const starting = sdk.addCameraTrack('', 'original', undefined, onOpened)
+    await vi.waitFor(() => expect(publishTrack).toHaveBeenCalled())
+
+    camera.end()
+
+    await expect(starting).resolves.toBe(false)
+    expect(onOpened).toHaveBeenCalledExactlyOnceWith('camera-id')
   })
 
   it('stays silent when the screen picker for the background is closed', async () => {
