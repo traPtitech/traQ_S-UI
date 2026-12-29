@@ -28,12 +28,13 @@ test('タブの表示位置が変わってもチャンネル一覧のスクロ�
   page
 }) => {
   const scroller = await load({ topics: false })
-  const tabs = scroller.getByRole('tablist')
+  const tabs = page.getByRole('tablist')
   const tabsContent = tabs.locator('..')
   const input = page.getByRole('textbox')
   const bounds = () =>
     scroller.evaluate(el => ({
       top: el.getBoundingClientRect().top,
+      right: el.getBoundingClientRect().right,
       height: el.clientHeight,
       scrollHeight: el.scrollHeight
     }))
@@ -49,6 +50,18 @@ test('タブの表示位置が変わってもチャンネル一覧のスクロ�
   const initialInputBox = await input.boundingBox()
 
   await expect.poll(tabsTop).toBeCloseTo(initialBounds.top)
+
+  const tabBounds = await tabsContent.evaluate(el => {
+    const { right, bottom } = el.getBoundingClientRect()
+    return { right, bottom }
+  })
+
+  const firstRow = scroller.locator('[data-key]').first()
+
+  expect(tabBounds.right).toBeLessThan(initialBounds.right)
+  await expect
+    .poll(() => firstRow.evaluate(el => el.getBoundingClientRect().top))
+    .toBeCloseTo(tabBounds.bottom, 0)
 
   await expect(tabsContent).toHaveCSS('transition', 'clip-path 0.18s ease-out')
 
