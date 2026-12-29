@@ -244,6 +244,18 @@ describe('AudioTab', () => {
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 
+    it('tells once when both failed', async () => {
+      const { first, second } = await loadTwice()
+
+      await first.fail()
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+      await second.fail()
+
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        'サウンド一覧の取得に失敗しました'
+      )
+    })
+
     it('shows the older one when the newer one failed', async () => {
       const { first, second, names } = await loadTwice()
 
