@@ -125,7 +125,7 @@ describe('useQall', () => {
         ['TR_share', info('alice', 'video', 'screen_share')],
         ['TR_shareAudio', info('alice', 'audio', 'screen_share_audio')],
         ['TR_oldShareAudio', info('alice', 'audio', 'unknown')],
-        // どこから来たトラックかは、公開する人が決められる
+        // sourceは、公開する人が自由に決められる
         ['TR_odd', info('alice', 'video', 'screen_share_audio')]
       ])
     )
