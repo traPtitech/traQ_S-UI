@@ -4,7 +4,7 @@ import { computed, nextTick, ref, shallowRef } from 'vue'
 import MessageInput from '/@/components/Main/MainView/MessageInput/MessageInput.vue'
 import MessagesScroller, {
   type MessageScrollerInstance
-} from '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue'
+} from '/@/components/Main/MainView/MessagesScroller/MessagesScrollerWithFeatureFlag.vue'
 import ScrollLoadingBar from '/@/components/Main/MainView/ScrollLoadingBar.vue'
 import IconButton from '/@/components/UI/IconButton.vue'
 import { unrefElement } from '/@/lib/dom/unrefElement'

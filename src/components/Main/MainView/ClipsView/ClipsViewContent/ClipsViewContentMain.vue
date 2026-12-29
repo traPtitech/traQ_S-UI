@@ -27,7 +27,7 @@ import { shallowRef } from 'vue'
 
 import MessagesScroller, {
   type MessageScrollerInstance
-} from '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue'
+} from '/@/components/Main/MainView/MessagesScroller/MessagesScrollerWithFeatureFlag.vue'
 import ScrollLoadingBar from '/@/components/Main/MainView/ScrollLoadingBar.vue'
 import type { ClipFolderId } from '/@/types/entity-ids'
 

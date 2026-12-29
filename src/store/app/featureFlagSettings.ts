@@ -46,6 +46,13 @@ export const featureFlagDescriptions = {
       'スタンプピッカーにおすすめタブを追加し、タブの並び順を変更できるようにします。ホバーメニューの表示元は「スタンプパレット」設定で選べます。',
     defaultValue: true,
     endAt: new Date('2027-01-31T23:59')
+  },
+  message_scroll_anchor: {
+    title: 'メッセージのスクロール位置の保持',
+    description:
+      '画像や埋め込みコンテンツの読み込みなどでメッセージの高さが変化したときに、閲覧中のメッセージの表示位置を保つようにします。',
+    defaultValue: false,
+    endAt: new Date('2027-01-28T23:59')
   }
 } as const satisfies Record<string, FeatureFlagDescription>
 
