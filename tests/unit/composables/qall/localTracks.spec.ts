@@ -179,6 +179,33 @@ describe('the media sent to a call', () => {
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 
+    it.each([
+      ['comes back', RoomEvent.Reconnected, ConnectionState.Connected],
+      ['is lost', RoomEvent.Disconnected, ConnectionState.Disconnected]
+    ])(
+      'leaves no listener behind when the connection %s',
+      async (_, event, state) => {
+        await join('a')
+        const events = [RoomEvent.Reconnected, RoomEvent.Disconnected]
+        const target = room(0)
+        const countListeners = () => events.map(e => target.listenerCount(e))
+        const before = countListeners()
+        getUserMedia.mockResolvedValueOnce({
+          getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+        })
+        const publishTrack = cutOff()
+        const starting = sdk.addCameraTrack()
+        await expectWaiting(publishTrack)
+        expect(countListeners()).toEqual(before.map(n => n + 1))
+
+        target.state = state
+        target.emit(event)
+        await starting
+
+        expect(countListeners()).toEqual(before)
+      }
+    )
+
     it('does not publish the camera stopped while waiting', async () => {
       await join('a')
       getUserMedia.mockResolvedValueOnce({

@@ -1,3 +1,5 @@
+import type { SoundboardItem } from '@traptitech/traq'
+
 import { flushPromises, mount } from '@vue/test-utils'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { createPinia, setActivePinia } from 'pinia'
@@ -13,7 +15,9 @@ const toast = vi.hoisted(() => ({
 }))
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
 const apis = vi.hoisted(() => ({
-  getSoundboardList: vi.fn(async () => ({ data: [] })),
+  getSoundboardList: vi.fn(
+    async (): Promise<{ data: Partial<SoundboardItem>[] }> => ({ data: [] })
+  ),
   postSoundboard: vi.fn()
 }))
 vi.mock('/@/lib/apis', () => ({ default: apis }))
@@ -185,6 +189,72 @@ describe('AudioTab', () => {
         .find(b => b.props('label') === '音声ファイルを選択')
         ?.props('disabled')
     ).toBe(false)
+  })
+
+  describe('when the lists come back out of order', () => {
+    /** 一覧の取得を2回始める。1回目は開いたとき、2回目はアップロードの後 */
+    const loadTwice = async () => {
+      const [first, second] = [0, 1].map(() => {
+        const load = Promise.withResolvers<{
+          data: Partial<SoundboardItem>[]
+        }>()
+        apis.getSoundboardList.mockReturnValueOnce(load.promise)
+        return {
+          finish: async (...names: string[]) => {
+            load.resolve({
+              data: names.map(name => ({ soundId: name, soundName: name }))
+            })
+            await flushPromises()
+          },
+          fail: async () => {
+            load.reject(new Error('failed'))
+            await flushPromises()
+          }
+        }
+      })
+      if (!first || !second) throw new Error('unreachable')
+      const wrapper = await selectFile('sound.mp3')
+      apis.postSoundboard.mockResolvedValueOnce(undefined)
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === 'アップロード')
+        ?.vm.$emit('click')
+      await flushPromises()
+      expect(apis.getSoundboardList).toHaveBeenCalledTimes(2)
+      const names = () => wrapper.findAll('li').map(li => li.text())
+      return { first, second, names }
+    }
+
+    it('keeps the newer list', async () => {
+      const { first, second, names } = await loadTwice()
+
+      await second.finish('A', 'B')
+      await first.finish('A')
+
+      expect(names()).toEqual(['A', 'B'])
+    })
+
+    it('does not tell that the older one failed', async () => {
+      const { first, second, names } = await loadTwice()
+
+      await second.finish('A', 'B')
+      await first.fail()
+
+      expect(names()).toEqual(['A', 'B'])
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    })
+
+    it('shows the older one when the newer one failed', async () => {
+      const { first, second, names } = await loadTwice()
+
+      await second.fail()
+      await first.finish('A')
+
+      expect(names()).toEqual(['A'])
+      expect(toast.addErrorToast).toHaveBeenCalledExactlyOnceWith(
+        'サウンド一覧の取得に失敗しました'
+      )
+    })
   })
 
   it('shows which files are accepted before choosing one', () => {

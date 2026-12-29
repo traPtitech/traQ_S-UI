@@ -277,6 +277,52 @@ describe('the screen share of a call', () => {
     }
   )
 
+  it.each([
+    ['its camera as the audio', 'TR_share', 'TR_camera', []],
+    ['its microphone as the video', 'TR_mic', 'TR_shareAudio', []],
+    [
+      'its camera as the audio of a share not received yet',
+      'TR_later',
+      'TR_camera',
+      []
+    ],
+    [
+      'the audio of a share whose video is not received yet',
+      'TR_later',
+      'TR_shareAudio',
+      [['TR_later', 'TR_shareAudio']]
+    ],
+    [
+      'the video of a share whose audio is not received yet',
+      'TR_share',
+      'TR_later',
+      [['TR_share', 'TR_later']]
+    ]
+  ])(
+    'pairs only a video with an audio when a participant wrote %s',
+    async (_, videoSid, audioSid, expected) => {
+      await join('a')
+      const writer = {
+        identity: 'writer_device',
+        attributes: { [videoSid]: audioSid }
+      }
+      room(0).remoteParticipants.set(writer.identity, writer)
+      room(0).emit(RoomEvent.ParticipantConnected, writer)
+      for (const [kind, trackSid] of [
+        ['video', 'TR_share'],
+        ['video', 'TR_camera'],
+        ['audio', 'TR_mic'],
+        ['audio', 'TR_shareAudio']
+      ]) {
+        const track = { kind }
+        const publication = { kind, trackSid, track }
+        room(0).emit(RoomEvent.TrackSubscribed, track, publication, writer)
+      }
+
+      expect([...sdk.screenShareTrackSidMap.value]).toEqual(expected)
+    }
+  )
+
   it('leaves the attributes that are not of a screen share alone', async () => {
     await join('a')
     const { localParticipant } = room(0)

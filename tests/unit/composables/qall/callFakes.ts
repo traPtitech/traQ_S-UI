@@ -219,15 +219,16 @@ export class FakeRoom {
     this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler])
     return this
   }
-  once(event: string, handler: Handler) {
-    const wrapped: Handler = (...args) => {
-      this.handlers.set(
-        event,
-        (this.handlers.get(event) ?? []).filter(h => h !== wrapped)
-      )
-      handler(...args)
-    }
-    return this.on(event, wrapped)
+  off(event: string, handler: Handler) {
+    const handlers = this.handlers.get(event) ?? []
+    this.handlers.set(
+      event,
+      handlers.filter(h => h !== handler)
+    )
+    return this
+  }
+  listenerCount(event: string) {
+    return this.handlers.get(event)?.length ?? 0
   }
   emit(event: string, ...args: unknown[]) {
     this.handlers.get(event)?.forEach(handler => handler(...args))
