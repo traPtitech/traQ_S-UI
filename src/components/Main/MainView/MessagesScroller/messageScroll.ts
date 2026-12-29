@@ -1,4 +1,5 @@
 import { DEFAULT_PAGE_SIZE } from '/@/lib/timeline/timeline'
+import type { MessageId } from '/@/types/entity-ids'
 
 const PREFETCH_LEAD_MS = 400
 const MAX_PREFETCH_SCREENS = 6
@@ -9,6 +10,34 @@ const SAMPLE_WEIGHT = 0.4
 interface ScrollMotion {
   readonly direction: 'up' | 'down' | undefined
   readonly speed: number
+}
+
+export const getPreparationIds = (
+  ids: readonly MessageId[],
+  { startIndex, endIndex }: { startIndex: number; endIndex: number },
+  overscan: number,
+  direction: ScrollMotion['direction']
+) => {
+  // DOM の外側にもう1画面分だけ準備し、方向未確定時は両端の近い順に進める。
+  const count = Math.min(12, endIndex - startIndex + 1)
+  const first = Math.max(0, startIndex - overscan)
+  const last = endIndex + overscan + 1
+  const older = ids.slice(Math.max(0, first - count), first).reverse()
+  const newer = ids.slice(last, last + count)
+
+  if (direction === 'up') return older
+  if (direction === 'down') return newer
+
+  const nearest: MessageId[] = []
+
+  for (let i = 0; i < count; i++) {
+    const before = older[i]
+    const after = newer[i]
+    if (before) nearest.push(before)
+    if (after) nearest.push(after)
+  }
+
+  return nearest.slice(0, count)
 }
 
 export const createScrollMotion = () => {
