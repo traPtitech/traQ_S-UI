@@ -1,0 +1,9 @@
+@mixin channel-list-layout {
+  --channel-list-start: 8px;
+
+  // 100cqi と行の幅の差には左余白とスクロールバーが含まれる
+  --channel-scrollbar-width: calc(100cqi - var(--channel-list-start) - 100%);
+  --channel-row-end: max(4px, 12px - var(--channel-scrollbar-width));
+
+  padding-left: var(--channel-list-start);
+}

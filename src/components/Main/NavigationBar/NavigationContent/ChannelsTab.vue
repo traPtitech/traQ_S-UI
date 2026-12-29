@@ -224,12 +224,16 @@ watch(
 </script>
 
 <style lang="scss" module>
+@use '../channel-list-layout' as *;
+
 .container {
+  @include channel-list-layout;
+
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding-left: 8px;
 }
+
 .header {
   flex-shrink: 0;
   padding-top: 24px;
