@@ -246,15 +246,16 @@ const fake = vi.hoisted(() => {
       this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler])
       return this
     }
-    once(event: string, handler: Handler) {
-      const wrapped: Handler = (...args) => {
-        this.handlers.set(
-          event,
-          (this.handlers.get(event) ?? []).filter(h => h !== wrapped)
-        )
-        handler(...args)
-      }
-      return this.on(event, wrapped)
+    off(event: string, handler: Handler) {
+      const handlers = this.handlers.get(event) ?? []
+      this.handlers.set(
+        event,
+        handlers.filter(h => h !== handler)
+      )
+      return this
+    }
+    listenerCount(event: string) {
+      return this.handlers.get(event)?.length ?? 0
     }
     emit(event: string, ...args: unknown[]) {
       this.handlers.get(event)?.forEach(handler => handler(...args))
@@ -2846,6 +2847,33 @@ describe('useLiveKitSDK sessions', () => {
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     })
 
+    it.each([
+      ['comes back', RoomEvent.Reconnected, ConnectionState.Connected],
+      ['is lost', RoomEvent.Disconnected, ConnectionState.Disconnected]
+    ])(
+      'leaves no listener behind when the connection %s',
+      async (_, event, state) => {
+        await join('a')
+        const events = [RoomEvent.Reconnected, RoomEvent.Disconnected]
+        const target = room(0)
+        const countListeners = () => events.map(e => target.listenerCount(e))
+        const before = countListeners()
+        getUserMedia.mockResolvedValueOnce({
+          getVideoTracks: () => [new fake.FakeTrack('video', 'camera')]
+        })
+        const publishTrack = cutOff()
+        const starting = sdk.addCameraTrack()
+        await expectWaiting(publishTrack)
+        expect(countListeners()).toEqual(before.map(n => n + 1))
+
+        target.state = state
+        target.emit(event)
+        await starting
+
+        expect(countListeners()).toEqual(before)
+      }
+    )
+
     it('does not publish the camera stopped while waiting', async () => {
       await join('a')
       getUserMedia.mockResolvedValueOnce({
@@ -4046,6 +4074,52 @@ describe('useLiveKitSDK sessions', () => {
       publish('audio', 'TR_mic', other)
 
       expect([...sdk.screenShareTrackSidMap.value]).toEqual([])
+    }
+  )
+
+  it.each([
+    ['its camera as the audio', 'TR_share', 'TR_camera', []],
+    ['its microphone as the video', 'TR_mic', 'TR_shareAudio', []],
+    [
+      'its camera as the audio of a share not received yet',
+      'TR_later',
+      'TR_camera',
+      []
+    ],
+    [
+      'the audio of a share whose video is not received yet',
+      'TR_later',
+      'TR_shareAudio',
+      [['TR_later', 'TR_shareAudio']]
+    ],
+    [
+      'the video of a share whose audio is not received yet',
+      'TR_share',
+      'TR_later',
+      [['TR_share', 'TR_later']]
+    ]
+  ])(
+    'pairs only a video with an audio when a participant wrote %s',
+    async (_, videoSid, audioSid, expected) => {
+      await join('a')
+      const writer = {
+        identity: 'writer_device',
+        attributes: { [videoSid]: audioSid }
+      }
+      room(0).remoteParticipants.set(writer.identity, writer)
+      room(0).emit(RoomEvent.ParticipantConnected, writer)
+      for (const [kind, trackSid] of [
+        ['video', 'TR_share'],
+        ['video', 'TR_camera'],
+        ['audio', 'TR_mic'],
+        ['audio', 'TR_shareAudio']
+      ]) {
+        const track = { kind }
+        const publication = { kind, trackSid, track }
+        room(0).emit(RoomEvent.TrackSubscribed, track, publication, writer)
+      }
+
+      expect([...sdk.screenShareTrackSidMap.value]).toEqual(expected)
     }
   )
 

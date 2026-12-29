@@ -51,9 +51,13 @@ const waitForReconnection = async (room: Room) => {
     return
   }
   await new Promise<void>(resolve => {
-    room
-      .once(RoomEvent.Reconnected, () => resolve())
-      .once(RoomEvent.Disconnected, () => resolve())
+    const finish = () => {
+      room
+        .off(RoomEvent.Reconnected, finish)
+        .off(RoomEvent.Disconnected, finish)
+      resolve()
+    }
+    room.on(RoomEvent.Reconnected, finish).on(RoomEvent.Disconnected, finish)
   })
 }
 

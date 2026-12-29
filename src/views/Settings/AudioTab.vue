@@ -209,16 +209,24 @@ const resetUploadForm = () => {
   stampId.value = ''
 }
 
+let lastLoad = 0
+/** 今の一覧を取った回。それより前に始めた取得の結果は古い */
+let shownLoad = 0
+
 /**
  * サウンド一覧を読み込み
  */
 const loadSoundboardList = async () => {
+  const load = ++lastLoad
   try {
     const list = (await apis.getSoundboardList()).data
+    if (load < shownLoad) return
+    shownLoad = load
     soundboardList.value = list
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[Soundboard] failed to load the list', e)
+    if (load < shownLoad) return
     addErrorToast('サウンド一覧の取得に失敗しました')
   }
 }
