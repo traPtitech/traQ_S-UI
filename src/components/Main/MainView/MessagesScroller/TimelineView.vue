@@ -11,6 +11,7 @@
     :entry-message-id="entryMessageId"
     :retained-id="editingMessageId"
     @load="timeline.load"
+    @prepare="prepare"
     @anchor="timeline.setAnchor"
     @latest-visible="id => emit('latestVisible', id)"
   >
@@ -32,6 +33,7 @@
 import { computed, nextTick, useTemplateRef } from 'vue'
 
 import { provideMessageDisplayStates } from '/@/composables/message/useMessageDisplayState'
+import { useMessagePreparation } from '/@/composables/message/useMessagePreparation'
 import type { Timeline } from '/@/lib/timeline/timeline'
 import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStore'
 import type { MessageId } from '/@/types/entity-ids'
@@ -45,6 +47,7 @@ const emit = defineEmits<{ latestVisible: [id: MessageId | undefined] }>()
 provideMessageDisplayStates()
 
 const { state } = props.timeline
+const prepare = useMessagePreparation()
 const { editingMessageId } = useMessageEditingStateStore()
 const scroller = useTemplateRef('scroller')
 
