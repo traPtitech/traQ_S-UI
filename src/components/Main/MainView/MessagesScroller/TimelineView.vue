@@ -31,6 +31,7 @@
 <script lang="ts" setup>
 import { computed, nextTick, useTemplateRef } from 'vue'
 
+import { provideMessageDisplayStates } from '/@/composables/message/useMessageDisplayState'
 import type { Timeline } from '/@/lib/timeline/timeline'
 import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStore'
 import type { MessageId } from '/@/types/entity-ids'
@@ -40,6 +41,8 @@ import VirtualMessageList from './VirtualMessageList.vue'
 
 const props = defineProps<{ timeline: Timeline; entryMessageId?: MessageId }>()
 const emit = defineEmits<{ latestVisible: [id: MessageId | undefined] }>()
+
+provideMessageDisplayStates()
 
 const { state } = props.timeline
 const { editingMessageId } = useMessageEditingStateStore()

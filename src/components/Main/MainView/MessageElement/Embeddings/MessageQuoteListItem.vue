@@ -17,7 +17,10 @@
         :class="[$style.markdownContainer, oversized && $style.oversized]"
         :data-expanded="!isFold"
       >
-        <MarkdownContent :content="content" />
+        <MarkdownContent
+          :content="content"
+          :get-expanded-code-blocks="getExpandedCodeBlocks"
+        />
         <div
           v-if="quoteMessageIds.length > 0"
           :class="[$style.body, $style.quote]"
@@ -80,7 +83,8 @@ const props = defineProps<{
 const { fetchMessage } = useMessagesStore()
 const { dmChannelsMap } = useChannelsStore()
 const message = useRetainedMessage(() => props.messageId)
-const { content, fileIds, quoteMessageIds } = useRenderedMessage(props)
+const { content, fileIds, quoteMessageIds, getExpandedCodeBlocks } =
+  useRenderedMessage(props)
 
 watch(
   () => props.messageId,
