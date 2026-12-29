@@ -22,26 +22,28 @@
       </NavigationContentContainer>
     </div>
 
+    <HideOnScroll
+      ref="scopeTabs"
+      :class="$style.scopeTabs"
+      :scroll-element="scrollEl"
+    >
+      <ChannelListSelector
+        v-model:is-starred="isStarredTabSelected"
+        :all-panel-id="allPanelId"
+        :starred-panel-id="starredPanelId"
+      />
+      <template #collapsed-decoration>
+        <div :class="$style.divider" />
+      </template>
+    </HideOnScroll>
+
     <div
       ref="scrollEl"
       :class="$style.scroller"
+      :style="{ paddingTop: `${scrollMargins.channels}px` }"
       role="region"
       aria-label="チャンネル一覧"
     >
-      <HideOnScroll
-        ref="scopeTabs"
-        :class="$style.scopeTabs"
-        :scroll-element="scrollEl"
-      >
-        <ChannelListSelector
-          v-model:is-starred="isStarredTabSelected"
-          :all-panel-id="allPanelId"
-          :starred-panel-id="starredPanelId"
-        />
-        <template #collapsed-decoration>
-          <div :class="$style.divider" />
-        </template>
-      </HideOnScroll>
       <ChannelTree
         v-if="isSearching"
         :id="searchStarredOnly ? starredPanelId : allPanelId"
@@ -229,30 +231,41 @@ watch(
 .container {
   @include channel-list-layout;
 
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
 }
 
 .header {
-  flex-shrink: 0;
   padding-top: 24px;
 }
+
+// オーバースクロール中もタブを一覧の上端に固定する。
+.scopeTabs,
+.scroller {
+  grid-area: 2 / 1;
+}
+
 .scopeTabs {
   --hide-on-scroll-background: #{$theme-background-secondary-default};
+
+  align-self: start;
+  margin-right: var(--channel-list-end);
 }
+
 .divider {
   height: 1px;
   background-color: $theme-ui-tertiary-default;
   opacity: 0.45;
 }
+
 .scroller {
-  flex: 1;
-  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding-bottom: 24px;
 }
+
 .filterContainer {
   display: flex;
   gap: 1rem;
