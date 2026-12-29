@@ -34,6 +34,7 @@
         :class="$style.effectSelector"
       />
       <StampPickerPreview
+        v-if="preselected"
         :stamp-id="preselected"
         :size-effect="selectedSizeEffect"
         :anime-effects="selectedAnimeEffects"

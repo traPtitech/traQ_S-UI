@@ -21,7 +21,7 @@ import { useStampsStore } from '/@/store/entities/stamps'
 import type { StampId } from '/@/types/entity-ids'
 
 const props = defineProps<{
-  stampId: StampId | undefined
+  stampId: StampId
   sizeEffect: SizeEffect | undefined
   animeEffects: AnimeEffect[]
 }>()
@@ -29,10 +29,6 @@ const props = defineProps<{
 const { stampsMap } = useStampsStore()
 
 const previewText = computed(() => {
-  if (!props.stampId) {
-    return ''
-  }
-
   const stampName = stampsMap.value.get(props.stampId)?.name ?? ''
 
   return constructStampString(stampName, props.sizeEffect, props.animeEffects)
@@ -40,10 +36,6 @@ const previewText = computed(() => {
 
 const rendered = ref('')
 watchEffect(async () => {
-  if (!props.stampId) {
-    rendered.value = ''
-    return
-  }
   rendered.value = (await render(previewText.value)).renderedText
 })
 </script>
