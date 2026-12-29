@@ -73,11 +73,17 @@ const screenShareTrackSidMap = computed(() => {
   return new Map(
     pairs
       .filter(({ identity, videoSid, audioSid }) => {
-        const tracks = [videoSid, audioSid].flatMap(
-          sid => tracksMap.value.get(sid) ?? []
-        )
+        const video = tracksMap.value.get(videoSid)
+        const audio = tracksMap.value.get(audioSid)
+        const isValid = (track: TrackInfo | undefined, kind: Track.Kind) =>
+          !track ||
+          (track.identity === identity && track.trackPublication?.kind === kind)
         // 終わった共有の対応が属性に残っていても、どちらも届いていなければ除く
-        return tracks.length > 0 && tracks.every(t => t.identity === identity)
+        return (
+          (!!video || !!audio) &&
+          isValid(video, Track.Kind.Video) &&
+          isValid(audio, Track.Kind.Audio)
+        )
       })
       .map(({ videoSid, audioSid }) => [videoSid, audioSid])
   )
