@@ -226,7 +226,7 @@ const loadSoundboardList = async () => {
   } catch (e) {
     // eslint-disable-next-line no-console
     console.error('[Soundboard] failed to load the list', e)
-    if (load < shownLoad) return
+    if (load < lastLoad) return
     addErrorToast('サウンド一覧の取得に失敗しました')
   }
 }

@@ -93,8 +93,9 @@ const sharedAudioSids = computed(
 )
 /** 画面共有の音声か。古いクライアントの共有は、対応が届くまでほかの音声と区別できない */
 const isScreenShareAudio = (sid: string, track: TrackInfo) =>
-  track.trackPublication?.source === Track.Source.ScreenShareAudio ||
-  sharedAudioSids.value.has(sid)
+  track.trackPublication?.kind === Track.Kind.Audio &&
+  (track.trackPublication.source === Track.Source.ScreenShareAudio ||
+    sharedAudioSids.value.has(sid))
 
 /** 人のカードとして並べるトラック。効果音と、共有の映像と一緒に出す共有の音声は並べない */
 const cardTracksMap = computed(
