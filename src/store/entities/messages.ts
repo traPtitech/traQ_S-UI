@@ -1,8 +1,7 @@
-import type { FileInfo, Message, MessageStamp, Ogp } from '@traptitech/traq'
+import type { Message, MessageStamp } from '@traptitech/traq'
 
 import { ref } from 'vue'
 
-import type { AxiosError } from 'axios'
 import mitt from 'mitt'
 import { defineStore } from 'pinia'
 
@@ -11,12 +10,7 @@ import { createSingleflight } from '/@/lib/basic/async'
 import { wsListener } from '/@/lib/websocket'
 import { useMeStore } from '/@/store/domain/me'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import type {
-  ExternalUrl,
-  FileId,
-  MessageId,
-  StampId
-} from '/@/types/entity-ids'
+import type { MessageId, StampId } from '/@/types/entity-ids'
 
 type MessageEventMap = {
   reconnect: void
@@ -36,8 +30,6 @@ type OptimisticStamp = {
 export const messageMitt = mitt<MessageEventMap>()
 
 const getMessage = createSingleflight(apis.getMessage.bind(apis))
-const getFileMeta = createSingleflight(apis.getFileMeta.bind(apis))
-const getOgp = createSingleflight(apis.getOgp.bind(apis))
 
 const useMessagesStorePinia = defineStore('entities/messages', () => {
   const { myId } = useMeStore()
@@ -98,64 +90,6 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
     }
 
     messageMitt.emit('unpinMessage', messageId)
-  }
-
-  /*
-    TODO: メッセージ一覧を取得するPromiseをここに置く
-    さらにabortControllerをここにおけば、Promise変わったときにabortすることで
-    同時に取得するのを止められる
-  */
-  const fileMetaDataMap = ref(new Map<FileId, FileInfo>())
-  const fetchFileMetaData = async ({
-    fileId,
-    ignoreCache = false
-  }: {
-    fileId: FileId
-    ignoreCache?: boolean
-  }) => {
-    if (!ignoreCache && fileMetaDataMap.value.has(fileId)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      return fileMetaDataMap.value.get(fileId)!
-    }
-
-    const [{ data: fileMetaData }, shared] = await getFileMeta(fileId)
-    if (!shared) {
-      fileMetaDataMap.value.set(fileMetaData.id, fileMetaData)
-    }
-    return fileMetaData
-  }
-
-  const ogpDataMap = ref(new Map<ExternalUrl, Ogp | undefined>())
-  const fetchOgpData = async ({
-    url,
-    ignoreCache = false
-  }: {
-    url: ExternalUrl
-    ignoreCache?: boolean
-  }) => {
-    if (!ignoreCache && ogpDataMap.value.has(url)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      return ogpDataMap.value.get(url)!
-    }
-
-    try {
-      const [{ data: ogpData }, shared] = await getOgp(url)
-      // ページにOGPが存在しない場合、undefinedを返す
-      if (ogpData.type === 'empty') {
-        if (!shared) ogpDataMap.value.set(url, undefined)
-        return undefined
-      }
-      if (!shared) {
-        ogpDataMap.value.set(url, ogpData)
-      }
-      return ogpData
-    } catch (e: unknown) {
-      const err = e as AxiosError
-      // eslint-disable-next-line no-console
-      console.error(err)
-
-      return undefined
-    }
   }
 
   const optimisticStamps: OptimisticStamp[] = []
@@ -359,12 +293,8 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
 
   return {
     messagesMap,
-    fileMetaDataMap,
-    ogpDataMap,
     extendMessagesMap,
     fetchMessage,
-    fetchFileMetaData,
-    fetchOgpData,
     addStampLocally,
     removeStampLocally
   }

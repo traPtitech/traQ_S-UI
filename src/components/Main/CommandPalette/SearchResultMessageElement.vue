@@ -54,6 +54,8 @@ import type { MarkdownRenderResult } from '@traptitech/traq-markdown-it'
 import type { DeepReadonly } from 'vue'
 import { computed, ref, shallowRef, watchEffect } from 'vue'
 
+import { useQueryClient } from '@tanstack/vue-query'
+
 import MessageQuoteList from '/@/components/Main/MainView/MessageElement/Embeddings/MessageQuoteList.vue'
 import AIcon from '/@/components/UI/AIcon.vue'
 import MarkdownContent from '/@/components/UI/MarkdownContent.vue'
@@ -63,7 +65,7 @@ import useToggle from '/@/composables/utils/useToggle'
 import { isFile, isMessage } from '/@/lib/guard/embeddingOrUrl'
 import { render } from '/@/lib/markdown/markdown'
 import type { SearchMessageSortKey } from '/@/lib/searchMessage/queryParser'
-import { useMessagesStore } from '/@/store/entities/messages'
+import { fileMetaOptions } from '/@/queries/messageResources'
 import { useUsersStore } from '/@/store/entities/users'
 import type { MessageId } from '/@/types/entity-ids'
 
@@ -97,16 +99,14 @@ const date = computed(() => {
 
   return new Date(props.message.updatedAt)
 })
-const { fetchFileMetaData } = useMessagesStore()
+const queryClient = useQueryClient()
 
 const renderedResult = ref<MarkdownRenderResult>()
 watchEffect(async () => {
   renderedResult.value = await render(props.message.content)
-  const filePromises = renderedResult.value.embeddings.filter(isFile).map(e =>
-    fetchFileMetaData({
-      fileId: e.id
-    })
-  )
+  const filePromises = renderedResult.value.embeddings
+    .filter(isFile)
+    .map(e => queryClient.query(fileMetaOptions(e.id)))
   // TODO: エラー処理、無効な埋め込みの扱いを考える必要あり
   await Promise.allSettled(filePromises)
   // renderedを発火したあとにレイアウトシフトなどがおこると
