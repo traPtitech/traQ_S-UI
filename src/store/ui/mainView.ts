@@ -87,7 +87,6 @@ const useMainViewStorePinia = defineStore('ui/mainView', () => {
     () => currentMainViewComponentState.value === MainViewComponentState.Hidden
   )
 
-  const lastScrollPosition = ref(0)
   const primaryView = ref<PrimaryViewInformation>({
     type: 'channel',
     channelId: ''
@@ -187,7 +186,6 @@ const useMainViewStorePinia = defineStore('ui/mainView', () => {
     isNavOpen,
     isNoComponentOpen,
     currentMainViewComponentState,
-    lastScrollPosition,
     primaryView,
     secondaryView,
     headerStyle,

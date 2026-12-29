@@ -289,7 +289,6 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   })
 
   return {
-    unreadChannelsMapFetched,
     unreadChannelsMap,
     subscriptionMap,
     subscribedChannels,

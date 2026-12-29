@@ -18,10 +18,9 @@ declare global {
     virtualScrollHarness: {
       ready: Promise<void>
       load: (fixture?: ChannelFixture) => Promise<void>
-      setVirtualTimeline: (enabled: boolean) => Promise<void>
       isMonitoring: () => boolean
       setChannelUnread: (id: number) => void
-      loadChannel: (entryId?: string, enabled?: boolean) => Promise<void>
+      loadChannel: (entryId?: string) => Promise<void>
       loadMessages: (
         start: number,
         count: number,

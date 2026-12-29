@@ -90,10 +90,6 @@ import { resolveTheme } from '/@/lib/theme/resolve'
 import { getThemeVariables } from '/@/lib/theme/variables'
 import { groupsPath } from '/@/router/groups'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
-import {
-  featureFlagDescriptions,
-  useFeatureFlagSettings
-} from '/@/store/app/featureFlagSettings'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
@@ -126,9 +122,6 @@ const settings = useBrowserSettings()
 const subscription = useSubscriptionStore()
 const { visibleLatest } = useViewStateSenderStore()
 const { starredChannelSet } = useStarredChannels()
-// フラグの提供期間に依存せず両方の表示を検証する。
-featureFlagDescriptions.message_scroll_anchor.endAt.setFullYear(9999)
-const { updateFeatureFlagStatus } = useFeatureFlagSettings()
 const me = useMeStore()
 const { shouldShowModal, currentState: currentModal } = useModalStore()
 const route = useRoute()
@@ -195,8 +188,6 @@ const setUnread = async (count: number) => {
 
 window.virtualScrollHarness = {
   ready,
-  setVirtualTimeline: enabled =>
-    updateFeatureFlagStatus('message_scroll_anchor', enabled),
   isMonitoring: () => [...visibleLatest.value.values()].includes('test'),
 
   async load(fixture = {}) {
@@ -239,9 +230,7 @@ window.virtualScrollHarness = {
     })
   },
 
-  async loadChannel(id, enabled = true) {
-    await updateFeatureFlagStatus('message_scroll_anchor', enabled)
-    subscription.unreadChannelsMapFetched.value = true
+  async loadChannel(id) {
     if (!me.detail.value) throw new Error('Missing user')
     useUsersStore().usersMap.value.set('me', me.detail.value)
     window.virtualScrollHarness.setChannelUnread(30)

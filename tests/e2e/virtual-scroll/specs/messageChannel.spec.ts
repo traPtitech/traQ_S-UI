@@ -18,99 +18,39 @@ const message = (id: number) => {
   }
 }
 
-for (const enabled of [false, true]) {
-  test(
-    'フォーカス復帰まで既読と Monitoring を保留する (FF=' + enabled + ')',
-    async ({ page }) => {
-      const reads: string[] = []
-      const response = Promise.withResolvers<void>()
-
-      await page.route(
-        '**/api/v3/users/me/unread/test?until=*',
-        async route => {
-          reads.push(
-            new URL(route.request().url()).searchParams.get('until') ?? ''
-          )
-          await route.fulfill({ status: 204 })
-        }
-      )
-      await page.route('**/api/v3/channels/test/messages?*', async route => {
-        await response.promise
-        await route.fulfill({
-          json: [message(60)],
-          headers: { 'x-traq-more': 'false' }
-        })
-      })
-
-      await page.evaluate(async enabled => {
-        await window.virtualScrollHarness.loadChannel(undefined, enabled)
-        window.dispatchEvent(new Event('blur'))
-      }, enabled)
-      response.resolve()
-
-      await expect(page.getByText('Message 60', { exact: true })).toBeVisible()
-      expect(
-        await page.evaluate(() => window.virtualScrollHarness.isMonitoring())
-      ).toBe(false)
-      expect(reads).toEqual([])
-
-      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      await expect.poll(() => reads).toEqual(['60'])
-      await expect
-        .poll(() =>
-          page.evaluate(() => window.virtualScrollHarness.isMonitoring())
-        )
-        .toBe(true)
-    }
-  )
-}
-
-test('フラグ切り替え時は表示中の実装だけが履歴を取得し、既読を重複送信しない', async ({
-  page
-}) => {
-  const readResponse = Promise.withResolvers<void>()
-  let requests = 0
-  let reads = 0
+test('フォーカス復帰まで既読と Monitoring を保留する', async ({ page }) => {
+  const reads: string[] = []
+  const response = Promise.withResolvers<void>()
 
   await page.route('**/api/v3/users/me/unread/test?until=*', async route => {
-    reads++
-    await readResponse.promise
+    reads.push(new URL(route.request().url()).searchParams.get('until') ?? '')
     await route.fulfill({ status: 204 })
   })
   await page.route('**/api/v3/channels/test/messages?*', async route => {
-    requests++
+    await response.promise
     await route.fulfill({
       json: [message(60)],
       headers: { 'x-traq-more': 'false' }
     })
   })
 
-  const legacy = page.getByTestId('legacy-messages-scroll')
-  const virtual = page.getByTestId('messages-scroll')
+  await page.evaluate(async () => {
+    await window.virtualScrollHarness.loadChannel()
+    window.dispatchEvent(new Event('blur'))
+  })
+  response.resolve()
 
-  await page.evaluate(() =>
-    window.virtualScrollHarness.loadChannel(undefined, false)
-  )
-  await expect(legacy.getByText('Message 60')).toBeVisible()
-  await expect(virtual).toHaveCount(0)
-  await expect.poll(() => reads).toBe(1)
-  expect(requests).toBe(1)
+  await expect(page.getByText('Message 60', { exact: true })).toBeVisible()
+  expect(
+    await page.evaluate(() => window.virtualScrollHarness.isMonitoring())
+  ).toBe(false)
+  expect(reads).toEqual([])
 
-  await page.evaluate(() =>
-    window.virtualScrollHarness.setVirtualTimeline(true)
-  )
-  await expect(virtual.getByText('Message 60')).toBeVisible()
-  await expect(legacy).toHaveCount(0)
-  expect(requests).toBe(2)
-
-  await page.evaluate(() =>
-    window.virtualScrollHarness.setVirtualTimeline(false)
-  )
-  await expect(legacy.getByText('Message 60')).toBeVisible()
-  await expect(virtual).toHaveCount(0)
-  readResponse.resolve()
-  expect(requests).toBe(3)
-  expect(reads).toBe(1)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect.poll(() => reads).toEqual(['60'])
+  await expect
+    .poll(() => page.evaluate(() => window.virtualScrollHarness.isMonitoring()))
+    .toBe(true)
 })
 
 test('再訪時は最新ページを先に表示し、照合後の末尾が見えるまで既読と Monitoring を保留する', async ({

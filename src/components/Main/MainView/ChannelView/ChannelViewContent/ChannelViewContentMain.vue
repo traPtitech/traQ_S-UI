@@ -24,7 +24,6 @@ import { useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 
 import useChannelPath from '/@/composables/useChannelPath'
-import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
 import type { ChannelId, MessageId, UserId } from '/@/types/entity-ids'
 
 import MessageInput from '../../MessageInput/MessageInput.vue'
@@ -51,14 +50,8 @@ const toNewMessage = () => {
   messages.value?.scrollToLatest()
 }
 
-const { featureFlags } = useFeatureFlagSettings()
 const onPosted = (target: ChannelId) => {
-  if (
-    featureFlags.value.message_scroll_anchor.enabled &&
-    target === props.channelId
-  ) {
-    toNewMessage()
-  }
+  if (target === props.channelId) toNewMessage()
 }
 </script>
 
