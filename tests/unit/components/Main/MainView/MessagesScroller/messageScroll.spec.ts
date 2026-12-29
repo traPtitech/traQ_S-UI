@@ -1,26 +1,46 @@
 import {
   createScrollMotion,
   getPrefetchPlan,
-  getPreparationIds
+  getPreparationIds,
+  getRenderRange
 } from '/@/components/Main/MainView/MessagesScroller/messageScroll'
+
+describe('メッセージの描画範囲', () => {
+  it('同じまとまりの中で移動しても描画範囲を保つ', () => {
+    const before = getRenderRange({ startIndex: 9, endIndex: 12 }, 6, 30)
+    const after = getRenderRange({ startIndex: 11, endIndex: 14 }, 6, 30)
+
+    expect(before).toEqual({ startIndex: 3, endIndex: 20 })
+    expect(after).toEqual(before)
+  })
+
+  it('端の余白を履歴の範囲内に収める', () => {
+    expect(getRenderRange({ startIndex: 0, endIndex: 3 }, 6, 5)).toEqual({
+      startIndex: 0,
+      endIndex: 4
+    })
+  })
+})
 
 describe('描画準備範囲', () => {
   const ids = Array.from({ length: 30 }, (_, i) => String(i))
   const range = { startIndex: 10, endIndex: 13 }
 
   it('描画済みの範囲を除き、進行方向の近い順に準備する', () => {
-    expect(getPreparationIds(ids, range, 2, 'up')).toEqual(['7', '6', '5', '4'])
+    expect(getPreparationIds(ids, range, 2, 'up')).toEqual(['5', '4', '3', '2'])
+
     expect(getPreparationIds(ids, range, 2, 'down')).toEqual([
-      '16',
-      '17',
       '18',
-      '19'
+      '19',
+      '20',
+      '21'
     ])
+
     expect(getPreparationIds(ids, range, 2, undefined)).toEqual([
-      '7',
-      '16',
-      '6',
-      '17'
+      '5',
+      '18',
+      '4',
+      '19'
     ])
   })
 

@@ -10,13 +10,14 @@ import {
   watch
 } from 'vue'
 
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useResizeObserver } from '@vueuse/core'
 
 import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 import { measureElementHeight, measureRow } from '/@/lib/dom/measureRow'
 import type { MessageId } from '/@/types/entity-ids'
 
+import { getRenderRange } from '../messageScroll'
 import {
   FOLLOW_THRESHOLD,
   useMessageScrollAnchor
@@ -28,7 +29,6 @@ const ESTIMATED_ROW_HEIGHT = 96
 export const useMessageVirtualizer = (
   root: Ref<HTMLElement | null>,
   ids: () => readonly MessageId[],
-  retainedId: Ref<MessageId | undefined>,
   hasNewer: () => boolean,
   entryId?: MessageId
 ) => {
@@ -55,9 +55,6 @@ export const useMessageVirtualizer = (
   const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     computed(() => {
       const messages = ids()
-      const retained = retainedId.value
-        ? messages.indexOf(retainedId.value)
-        : -1
 
       return {
         count: messages.length,
@@ -92,10 +89,16 @@ export const useMessageVirtualizer = (
         observeElementOffset: observeOffset,
         scrollToFn,
         rangeExtractor: range => {
-          const indexes = defaultRangeExtractor(range)
-          if (retained < 0 || indexes.includes(retained)) return indexes
+          const { startIndex, endIndex } = getRenderRange(
+            range,
+            range.overscan,
+            range.count
+          )
 
-          return [...indexes, retained].sort((a, b) => a - b)
+          return Array.from(
+            { length: endIndex - startIndex + 1 },
+            (_, i) => startIndex + i
+          )
         }
       }
     })

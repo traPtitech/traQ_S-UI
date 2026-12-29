@@ -22,35 +22,33 @@
         :class="$style.noMoreSeparator"
       />
       <div
-        v-for="row in rows"
-        v-show="row.index >= 0"
-        :key="row.id"
-        :ref="element => measureElement(element as HTMLElement | null)"
-        :data-index="row.index"
-        :data-message-id="row.id"
-        :class="$style.row"
-        :style="{ transform: `translateY(${row.start}px)` }"
+        :class="$style.block"
+        :style="{ transform: `translateY(${blockStart}px)` }"
       >
-        <MessagesScrollerSeparator
-          v-if="row.index === 0 && !hasOlder"
-          title="これ以上メッセージはありません"
-          :class="$style.noMoreSeparator"
-        />
-        <slot :message-id="row.id" :previous-id="messageIds[row.index - 1]" />
+        <div
+          v-for="row in rows"
+          v-show="row.index >= 0"
+          :key="row.id"
+          :ref="element => measureElement(element as HTMLElement | null)"
+          :data-index="row.index"
+          :data-message-id="row.id"
+          :class="$style.row"
+          :style="row.style"
+        >
+          <MessagesScrollerSeparator
+            v-if="row.index === 0 && !hasOlder"
+            title="これ以上メッセージはありません"
+            :class="$style.noMoreSeparator"
+          />
+          <slot :message-id="row.id" :previous-id="messageIds[row.index - 1]" />
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  onScopeDispose,
-  provide,
-  shallowRef,
-  toRef,
-  watch
-} from 'vue'
+import { computed, onScopeDispose, provide, shallowRef, watch } from 'vue'
 
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 
@@ -94,7 +92,6 @@ const {
 } = useMessageVirtualizer(
   root,
   () => props.messageIds,
-  toRef(props, 'retainedId'),
   () => props.hasNewer,
   props.entryMessageId
 )
@@ -125,19 +122,56 @@ const reachedEntry = computed<boolean>(previous => {
 
 provide(showMessageEmbeddings, reachedEntry)
 
-const rows = computed(() => {
-  const items = virtualizer.value
-    .getVirtualItems()
-    .flatMap(({ index, start }) => {
-      const id = props.messageIds[index]
-      return id ? [{ index, start: start - deferred.value, id }] : []
-    })
+const blockStart = computed(
+  () => (virtualizer.value.getVirtualItems()[0]?.start ?? 0) - deferred.value
+)
 
-  if (retained.value && !props.messageIds.includes(retained.value)) {
-    items.push({ index: -1, start: 0, id: retained.value })
+interface MessageRow {
+  id: MessageId
+  index: number
+  style?: { position: 'absolute'; insetInline: number; top: string }
+}
+
+// 同じ親の下で通常フローに並べ、履歴が増減しても各投稿の DOM を維持する。
+const rows = computed<MessageRow[]>(previous => {
+  const instance = virtualizer.value
+  const items = instance.getVirtualItems()
+  const editing = retained.value
+  const messages = props.messageIds
+  const rows: MessageRow[] = []
+
+  for (const { index } of items) {
+    const id = messages[index]
+    if (id) rows.push({ id, index })
   }
 
-  return items
+  // ブロックの外に出たエディターだけを通常フローから外し、下書きと高さを保つ。
+  if (editing && !rows.some(row => row.id === editing)) {
+    const index = messages.indexOf(editing)
+    const start = instance.measurementsCache[index]?.start ?? 0
+    const top = start - (items[0]?.start ?? 0)
+
+    rows.push({
+      id: editing,
+      index,
+      style: { position: 'absolute', insetInline: 0, top: `${top}px` }
+    })
+  }
+
+  if (
+    previous?.length === rows.length &&
+    previous.every(({ id, index, style }, i) => {
+      const row = rows[i]
+
+      return (
+        row?.id === id && row.index === index && row.style?.top === style?.top
+      )
+    })
+  ) {
+    return previous
+  }
+
+  return rows
 })
 
 const totalSize = computed(
@@ -250,9 +284,12 @@ defineExpose({ scrollToLatest, farFromBottom })
   min-height: 100%;
 }
 
-.row {
+.block {
   position: absolute;
   inset: 0 0 auto;
+}
+
+.row {
   display: flex;
   flex-direction: column;
 }

@@ -6,22 +6,45 @@ const MAX_PREFETCH_SCREENS = 6
 const PAGE_DURATION_MS = 500
 const PAGE_SIZE_STEP = 10
 const SAMPLE_WEIGHT = 0.4
+const ROW_BATCH_SIZE = 3
 
 interface ScrollMotion {
   readonly direction: 'up' | 'down' | undefined
   readonly speed: number
 }
 
+interface MessageRange {
+  startIndex: number
+  endIndex: number
+}
+
+// スクロール中の DOM の入れ替え頻度を抑えるため、前後の余白をまとめて補充する。
+export const getRenderRange = (
+  { startIndex, endIndex }: MessageRange,
+  overscan: number,
+  count: number
+) => {
+  const first = Math.floor((startIndex - overscan) / ROW_BATCH_SIZE)
+  const last = Math.ceil((endIndex + overscan + 1) / ROW_BATCH_SIZE)
+
+  return {
+    startIndex: Math.max(0, first * ROW_BATCH_SIZE),
+    endIndex: Math.min(count, last * ROW_BATCH_SIZE) - 1
+  }
+}
+
 export const getPreparationIds = (
   ids: readonly MessageId[],
-  { startIndex, endIndex }: { startIndex: number; endIndex: number },
+  range: MessageRange,
   overscan: number,
   direction: ScrollMotion['direction']
 ) => {
   // DOM の外側にもう1画面分だけ準備し、方向未確定時は両端の近い順に進める。
-  const count = Math.min(12, endIndex - startIndex + 1)
-  const first = Math.max(0, startIndex - overscan)
-  const last = endIndex + overscan + 1
+  const count = Math.min(12, range.endIndex - range.startIndex + 1)
+  const rendered = getRenderRange(range, overscan, ids.length)
+  const first = rendered.startIndex
+  const last = rendered.endIndex + 1
+
   const older = ids.slice(Math.max(0, first - count), first).reverse()
   const newer = ids.slice(last, last + count)
 
