@@ -33,6 +33,8 @@ type CameraOptions = {
   deviceId?: string
   backgroundType: BackgroundType
   backgroundFile?: File
+  /** カメラを開けたら、そのIDで呼ぶ。この後に始められなくなることもある */
+  onOpened?: (deviceId: string | undefined) => void
 }
 
 /** 使えなくなったもの。カメラが外れたか、背景に映す画面の共有が終わったか、加工が止まったか */
@@ -112,6 +114,7 @@ export class Camera {
         )
       )
       if (!source) return undefined
+      options.onOpened?.(source.getSettings().deviceId)
       return await this.waitUnlessLost(this.process(source, options))
     } catch (e) {
       this.stop()
@@ -198,11 +201,6 @@ export class Camera {
     return this.isStopped
   }
 
-  /** 使っているカメラ */
-  get deviceId() {
-    return this.source?.getSettings().deviceId
-  }
-
   private get screenTrack() {
     return this.screen?.getVideoTracks()[0]
   }
@@ -280,20 +278,18 @@ const publishCamera = async (
   return camera.onLost(loss => void stopLostCamera(target, track, loss))
 }
 
-/** @returns 始めたカメラのID。始められなければfalse */
 export const startCamera = async (
   target: CallSession,
   options: CameraOptions
-): Promise<{ deviceId: string | undefined } | false> => {
+) => {
   const camera = new Camera()
   const { isCancelled, finish } = target.start('camera', () => camera.stop())
   try {
     const track = await camera.open(options)
     if (!track) return false
-    const isStarted = await camera.waitUnlessLost(
+    return await camera.waitUnlessLost(
       target.runVideoOperation(() => publishCamera(target, camera, track))
     )
-    return isStarted && { deviceId: camera.deviceId }
   } catch (e) {
     // 取り消しで止めたトラックの公開が失敗しても知らせない
     if (isCancelled()) return false

@@ -505,12 +505,18 @@ const sessionForVideo = () => {
 const addCameraTrack = async (
   deviceId?: string,
   backgroundType: BackgroundType = 'original',
-  backgroundFile?: File
-) => {
+  backgroundFile?: File,
+  onOpened?: (deviceId: string | undefined) => void
+): Promise<boolean> => {
   if (isCameraStarting.value) return false
   const target = sessionForVideo()
   if (!target) return false
-  return await startCamera(target, { deviceId, backgroundType, backgroundFile })
+  return await startCamera(target, {
+    deviceId,
+    backgroundType,
+    backgroundFile,
+    onOpened
+  })
 }
 
 const addScreenShareTrack = async (): Promise<boolean> => {

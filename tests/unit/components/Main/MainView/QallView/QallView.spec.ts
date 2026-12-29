@@ -84,7 +84,8 @@ describe('QallView', () => {
     expect(qall.value['addCameraTrack']).toHaveBeenCalledWith(
       'back',
       'file',
-      image
+      image,
+      expect.any(Function)
     )
   })
 

@@ -134,9 +134,10 @@ import { computed, onUnmounted, reactive, ref } from 'vue'
 
 import { useEventListener, useTimeout } from '@vueuse/core'
 
+import { useLiveKitSDK } from '/@/composables/qall/useLiveKitSDK'
 import { checkAudioWorkletSupport } from '/@/lib/dom/browser'
 import { isSpeakerSelectable, masterVolumeToGain } from '/@/lib/qall/audio'
-import { listDevicesWithMicrophone } from '/@/lib/qall/deviceList'
+import { withOpenMicrophone } from '/@/lib/qall/openMicrophone'
 import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
@@ -170,22 +171,32 @@ const useDevicesInfo = () => {
   const devices = ref<MediaDeviceInfo[]>([])
   const fetchFailed = ref(false)
 
-  let latestList = 0
-  const showDevices = (listed: MediaDeviceInfo[] | undefined) => {
-    latestList++
-    if (listed) devices.value = listed
-    fetchFailed.value = !listed?.length
-  }
-  const fetchDeviceList = async () => {
-    const list = ++latestList
-    let listed: MediaDeviceInfo[] | undefined
+  let lastList = 0
+  let shownList = 0
+  const showDeviceList = async () => {
+    const list = ++lastList
     try {
-      listed = await navigator.mediaDevices.enumerateDevices()
+      const listed = await navigator.mediaDevices.enumerateDevices()
+      // 先に始めた取得が後から返ってきても、新しい一覧を戻さない
+      if (list < shownList) return
+      shownList = list
+      devices.value = listed
     } catch {
-      listed = undefined
+      // 前の一覧があれば、見せ続ける
     }
-    // 先に始めた取得が後から返ってきても、新しい一覧を戻さない
-    if (list === latestList) showDevices(listed)
+    fetchFailed.value = devices.value.length === 0
+  }
+  let latestFetch: Promise<void> | undefined
+  /**
+   * 一覧を取り直す。待つ間に次の取得が始まったら、それも待つ。
+   * 待たずにマイクを止めると、名前が分からないブラウザがある
+   */
+  const fetchDeviceList = () => {
+    const fetching: Promise<void> = showDeviceList().then(() =>
+      latestFetch === fetching ? undefined : latestFetch
+    )
+    latestFetch = fetching
+    return fetching
   }
 
   const needsPermission = computed(() => {
@@ -195,20 +206,30 @@ const useDevicesInfo = () => {
 
   const { addErrorToast } = useToastStore()
   let asking: AbortController | undefined
+  /** 今の要求で、マイクを開けたか */
+  let isMicrophoneOpened = false
   const stopAsking = () => asking?.abort()
-  // 前面にないあいだ一覧を返さないブラウザがあるので、待たずにマイクを止める
-  useEventListener(document, 'visibilitychange', () => {
-    if (document.visibilityState === 'hidden') stopAsking()
-  })
+  // 前面にないあいだ一覧を返さないブラウザがあるので、開いたマイクは待たずに止める。許可は戻ってからでも答えられる
+  const stopIfHidden = () => {
+    if (isMicrophoneOpened && document.visibilityState === 'hidden') {
+      stopAsking()
+    }
+  }
+  useEventListener(document, 'visibilitychange', stopIfHidden)
   onUnmounted(stopAsking)
 
   const requestPermission = async () => {
     stopAsking()
+    isMicrophoneOpened = false
     const { signal } = (asking = new AbortController())
-    // 使っている間しか名前を返さないブラウザがあるので、マイクを開いている間の一覧を使う
-    const listed = await listDevicesWithMicrophone(signal)
-    if (listed) showDevices(listed)
-    else await fetchDeviceList()
+    const isOpened = await withOpenMicrophone(signal, async () => {
+      isMicrophoneOpened = true
+      stopIfHidden()
+      await fetchDeviceList()
+      if (!signal.aborted && needsPermission.value) await fetchDeviceList()
+    })
+    if (signal.aborted) return
+    if (!isOpened) await fetchDeviceList()
     if (!signal.aborted && needsPermission.value) {
       addErrorToast(
         'マイクを使えませんでした。ブラウザの許可や、ほかのアプリが使っていないかを確認してください'
@@ -320,7 +341,10 @@ const audioOutputDeviceOptions = computed(() =>
 )
 const { isTtsSupported, voiceOptions } = useVoices()
 
-const isOutputDeviceSelectable = isSpeakerSelectable()
+const { receivedAudio } = useLiveKitSDK()
+const isOutputDeviceSelectable = computed(
+  () => receivedAudio.value?.isSpeakerSelectable ?? isSpeakerSelectable()
+)
 </script>
 
 <style lang="scss" module>

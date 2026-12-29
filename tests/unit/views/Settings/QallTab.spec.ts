@@ -1,4 +1,7 @@
+import type { ShallowRef } from 'vue'
+
 import { type VueWrapper, flushPromises, mount } from '@vue/test-utils'
+import type { Mock } from 'vitest'
 
 import boolAttr from '/@/bool-attr'
 import AToggle from '/@/components/UI/AToggle.vue'
@@ -8,15 +11,12 @@ import { useRtcSettings } from '/@/store/app/rtcSettings'
 import QallTab from '/@/views/Settings/QallTab.vue'
 
 const toast = vi.hoisted(() => ({ addErrorToast: vi.fn() }))
-// 許可を求めて断られる
-const listDevicesWithMicrophone = vi.hoisted(() =>
-  vi.fn(
-    async (_signal: AbortSignal): Promise<MediaDeviceInfo[] | undefined> =>
-      undefined
-  )
-)
 vi.mock('/@/store/ui/toast', () => ({ useToastStore: () => toast }))
-vi.mock('/@/lib/qall/deviceList', () => ({ listDevicesWithMicrophone }))
+vi.mock('/@/composables/qall/useLiveKitSDK', async () => {
+  const { shallowRef } = await import('vue')
+  const receivedAudio = shallowRef<{ isSpeakerSelectable: boolean }>()
+  return { useLiveKitSDK: () => ({ receivedAudio }) }
+})
 vi.mock('/@/store/app/rtcSettings', async () => {
   const { ref } = await import('vue')
   const settings = {
@@ -41,6 +41,39 @@ const hiddenMicrophone = {
   label: ''
 } as MediaDeviceInfo
 
+const microphones = (...labels: string[]) =>
+  labels.map(
+    label => ({ kind: 'audioinput', deviceId: label, label }) as MediaDeviceInfo
+  )
+
+const getUserMedia = vi.fn<() => Promise<unknown>>()
+const enumerateDevices = vi.fn<() => Promise<MediaDeviceInfo[]>>()
+
+/** 呼ばれるたびに待たせ、呼ばれた順に後から答えられるようにする */
+const holdAnswers = <T>(asked: Mock<() => Promise<T>>) => {
+  const answers: ((value: T) => void)[] = []
+  asked.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+  return answers
+}
+
+const openMicrophone = () => {
+  const stop = vi.fn()
+  return { stop, getTracks: () => [{ stop }] }
+}
+
+const mountTab = async () => {
+  const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+  await flushPromises()
+  const ask = async () => {
+    wrapper
+      .findAllComponents(FormButton)
+      .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
+      ?.vm.$emit('click')
+    await flushPromises()
+  }
+  return { wrapper, ask }
+}
+
 describe('QallTab', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -53,10 +86,14 @@ describe('QallTab', () => {
       addEventListener: () => undefined,
       removeEventListener: () => undefined
     })
+    // 許可を求めても断られる
+    getUserMedia.mockRejectedValue(new DOMException('', 'NotAllowedError'))
+    enumerateDevices.mockResolvedValue([hiddenMicrophone])
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: Object.assign(new EventTarget(), {
-        enumerateDevices: vi.fn(async () => [hiddenMicrophone])
+        getUserMedia,
+        enumerateDevices
       })
     })
   })
@@ -126,71 +163,243 @@ describe('QallTab', () => {
   })
 
   it('tells the user when the microphone is still not allowed', async () => {
-    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
-    await flushPromises()
+    const { ask } = await mountTab()
 
-    const button = wrapper
-      .findAllComponents(FormButton)
-      .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
-    button?.vm.$emit('click')
-    await flushPromises()
+    await ask()
 
-    expect(button).toBeDefined()
     expect(toast.addErrorToast).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the microphones listed while the microphone was open', async () => {
-    // 使っている間しか名前を返さないブラウザと同じく、止めたあとの一覧には名前がない
-    listDevicesWithMicrophone.mockResolvedValueOnce([
-      { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' }
-    ] as MediaDeviceInfo[])
-    const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
-    await flushPromises()
+  it('stays silent when it is closed while listing the devices after a refusal', async () => {
+    const { wrapper, ask } = await mountTab()
+    const answers = holdAnswers(enumerateDevices)
+    await ask()
 
-    const button = wrapper
-      .findAllComponents(FormButton)
-      .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
-    button?.vm.$emit('click')
+    wrapper.unmount()
+    answers[0]?.([hiddenMicrophone])
     await flushPromises()
 
     expect(toast.addErrorToast).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Microphone')
+  })
+
+  it('shows the microphones even if another application is using them', async () => {
+    const { wrapper, ask } = await mountTab()
+    getUserMedia.mockRejectedValue(new DOMException('', 'NotReadableError'))
+    enumerateDevices.mockResolvedValue(microphones('Built-in'))
+
+    await ask()
+
+    expect(wrapper.text()).toContain('Built-in')
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it('shows the microphones listed while the microphone was open', async () => {
+    const microphone = openMicrophone()
+    getUserMedia.mockResolvedValue(microphone)
+    // 使っている間しか名前を返さないブラウザと同じにする
+    enumerateDevices.mockImplementation(async () =>
+      getUserMedia.mock.calls.length > 0 && !microphone.stop.mock.calls.length
+        ? microphones('Built-in')
+        : [hiddenMicrophone]
+    )
+    const { wrapper, ask } = await mountTab()
+
+    await ask()
+
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Built-in')
+    expect(microphone.stop).toHaveBeenCalled()
+  })
+
+  it('shows them even if the devices changed while it was asking', async () => {
+    const allow = holdAnswers(getUserMedia)
+    const { wrapper, ask } = await mountTab()
+    await ask()
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+    await flushPromises()
+
+    enumerateDevices.mockResolvedValue(microphones('Built-in'))
+    allow[0]?.(openMicrophone())
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Built-in')
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['closed', (wrapper: VueWrapper) => wrapper.unmount()],
-    [
-      'hidden',
-      () => {
-        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-        document.dispatchEvent(new Event('visibilitychange'))
-      }
-    ]
+    ['first', [0, 1]],
+    ['last', [1, 0]]
   ])(
-    'stops asking for the microphone when it is %s',
+    'shows the devices changed while the microphone was open (its list arrives %s)',
+    async (_, order) => {
+      const microphone = openMicrophone()
+      getUserMedia.mockResolvedValue(microphone)
+      const { wrapper, ask } = await mountTab()
+      const answers = holdAnswers(enumerateDevices)
+      await ask()
+      navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+      const lists = [microphones('Built-in'), microphones('Built-in', 'USB')]
+
+      for (const i of order) {
+        // 止めてから届いた一覧では、名前が分からないブラウザがある
+        expect(microphone.stop).not.toHaveBeenCalled()
+        answers[i]?.(lists[i] ?? [])
+        await flushPromises()
+      }
+
+      expect(answers).toHaveLength(2)
+      expect(microphone.stop).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('USB')
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    }
+  )
+
+  it('lists the devices again before closing the microphone when they could not be listed', async () => {
+    const microphone = openMicrophone()
+    getUserMedia.mockResolvedValue(microphone)
+    const { wrapper, ask } = await mountTab()
+    enumerateDevices.mockRejectedValueOnce(new Error())
+    enumerateDevices.mockImplementation(async () =>
+      microphone.stop.mock.calls.length > 0
+        ? [hiddenMicrophone]
+        : microphones('Built-in')
+    )
+
+    await ask()
+
+    expect(wrapper.text()).toContain('Built-in')
+    expect(toast.addErrorToast).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['before', [1, 0]],
+    ['after', [0, 1]]
+  ])(
+    'shows the older list when the newer one fails %s it arrives',
+    async (_, order) => {
+      const [older, newer] = [
+        Promise.withResolvers<MediaDeviceInfo[]>(),
+        Promise.withResolvers<MediaDeviceInfo[]>()
+      ]
+      enumerateDevices
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise)
+      const { wrapper } = await mountTab()
+      navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+      const finish = [
+        () => older.resolve(microphones('Built-in')),
+        () => newer.reject(new Error())
+      ]
+
+      for (const i of order) {
+        finish[i]?.()
+        await flushPromises()
+      }
+
+      expect(wrapper.text()).toContain('Built-in')
+    }
+  )
+
+  const setVisibility = (state: DocumentVisibilityState) => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  it.each([
+    ['closed', (wrapper: VueWrapper) => wrapper.unmount()],
+    ['hidden', () => setVisibility('hidden')]
+  ])(
+    'does not keep the microphone open when it is %s',
     async (_, leave: (wrapper: VueWrapper) => void) => {
       onTestFinished(() => {
         vi.restoreAllMocks()
       })
-      let answer = (): void => undefined
-      listDevicesWithMicrophone.mockImplementationOnce(async () => {
-        await new Promise<void>(resolve => (answer = resolve))
-        return undefined
-      })
-      const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
+      const [allow, answers] = [
+        holdAnswers(getUserMedia),
+        holdAnswers(enumerateDevices)
+      ]
+      const { wrapper, ask } = await mountTab()
+      answers[0]?.([hiddenMicrophone])
       await flushPromises()
-      wrapper
-        .findAllComponents(FormButton)
-        .find(b => b.props('label') === 'マイクの使用を許可してデバイスを表示')
-        ?.vm.$emit('click')
-      const signal = listDevicesWithMicrophone.mock.lastCall?.[0]
-      expect(signal?.aborted).toBe(false)
+      await ask()
+      const microphone = openMicrophone()
+      allow[0]?.(microphone)
+      await flushPromises()
+      expect(microphone.stop).not.toHaveBeenCalled()
 
       leave(wrapper)
-      expect(signal?.aborted).toBe(true)
+      expect(microphone.stop).toHaveBeenCalled()
 
-      answer()
+      answers[1]?.([hiddenMicrophone])
       await flushPromises()
+      expect(answers).toHaveLength(2)
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['closed', (wrapper: VueWrapper) => wrapper.unmount()],
+    ['hidden', () => setVisibility('hidden')]
+  ])(
+    'stops a microphone allowed after it is %s',
+    async (_, leave: (wrapper: VueWrapper) => void) => {
+      onTestFinished(() => {
+        vi.restoreAllMocks()
+      })
+      const allow = holdAnswers(getUserMedia)
+      const { wrapper, ask } = await mountTab()
+      await ask()
+
+      leave(wrapper)
+      const microphone = openMicrophone()
+      allow[0]?.(microphone)
+      await flushPromises()
+
+      expect(microphone.stop).toHaveBeenCalled()
+      expect(toast.addErrorToast).not.toHaveBeenCalled()
+    }
+  )
+
+  it('lets the user answer after coming back to the page', async () => {
+    onTestFinished(() => {
+      vi.restoreAllMocks()
+    })
+    const allow = holdAnswers(getUserMedia)
+    const { wrapper, ask } = await mountTab()
+    // 前に許可したときは、名前が分からなかった
+    getUserMedia.mockResolvedValueOnce(openMicrophone())
+    await ask()
+    await ask()
+    setVisibility('hidden')
+    setVisibility('visible')
+
+    enumerateDevices.mockResolvedValue(microphones('Built-in'))
+    allow[0]?.(openMicrophone())
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Built-in')
+  })
+
+  it.each([
+    ['refused', () => Promise.reject(new DOMException('', 'NotAllowedError'))],
+    ['allowed', openMicrophone]
+  ])(
+    'keeps the devices of the last request when the one before is %s later',
+    async (_, answer) => {
+      const allow = holdAnswers(getUserMedia)
+      const { wrapper, ask } = await mountTab()
+      await ask()
+      await ask()
+      enumerateDevices.mockResolvedValue(microphones('Built-in'))
+      allow[1]?.(openMicrophone())
+      await flushPromises()
+
+      // マイクを止めた後なので、名前が分からない
+      enumerateDevices.mockResolvedValue([hiddenMicrophone])
+      allow[0]?.(answer())
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('Built-in')
       expect(toast.addErrorToast).not.toHaveBeenCalled()
     }
   )
@@ -198,7 +407,7 @@ describe('QallTab', () => {
   it('shows the chosen microphone as unplugged instead of nothing', async () => {
     const { audioInputDeviceId } = useRtcSettings()
     audioInputDeviceId.value = 'headset'
-    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+    enumerateDevices.mockResolvedValue([
       { kind: 'audioinput', deviceId: 'built-in', label: 'Built-in' }
     ] as MediaDeviceInfo[])
     try {
@@ -219,7 +428,7 @@ describe('QallTab', () => {
 
   it('leaves the default microphone chosen, and lets it be chosen again', async () => {
     const { audioInputDeviceId } = useRtcSettings()
-    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+    enumerateDevices.mockResolvedValue([
       { kind: 'audioinput', deviceId: 'default', label: '既定 - Built-in' },
       { kind: 'audioinput', deviceId: 'built-in', label: 'Built-in' }
     ] as MediaDeviceInfo[])
@@ -239,7 +448,7 @@ describe('QallTab', () => {
 
   it('shows the latest devices when an older list arrives later', async () => {
     const answers: ((devices: unknown) => void)[] = []
-    vi.mocked(navigator.mediaDevices.enumerateDevices).mockImplementation(
+    enumerateDevices.mockImplementation(
       () => new Promise(resolve => answers.push(resolve as never))
     )
     const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
@@ -279,7 +488,7 @@ describe('QallTab', () => {
       audioOutputDeviceId.value = ''
     })
     audioOutputDeviceId.value = 'headset'
-    vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
+    enumerateDevices.mockResolvedValue([
       { kind: 'audioinput', deviceId: 'mic', label: 'Microphone' },
       { kind: 'audiooutput', deviceId: 'headset', label: 'Headset' }
     ] as MediaDeviceInfo[])
@@ -294,6 +503,49 @@ describe('QallTab', () => {
     await select?.setValue('')
     expect(audioOutputDeviceId.value).toBe('')
   })
+
+  it.each([
+    ['only', true, false],
+    ['no longer', false, true]
+  ])(
+    'offers the speakers %s during a call if what plays the voices says so',
+    async (_, isSpeakerSelectable, canContextChange) => {
+      vi.stubGlobal(
+        'AudioContext',
+        canContextChange
+          ? class {
+              setSinkId() {
+                return undefined
+              }
+            }
+          : class {}
+      )
+      enumerateDevices.mockResolvedValue([
+        ...microphones('Built-in'),
+        { kind: 'audiooutput', deviceId: 'headset', label: 'Headset' }
+      ] as MediaDeviceInfo[])
+      const { useLiveKitSDK } =
+        await import('/@/composables/qall/useLiveKitSDK')
+      const receivedAudio = useLiveKitSDK()
+        .receivedAudio as unknown as ShallowRef<
+        { isSpeakerSelectable: boolean } | undefined
+      >
+      onTestFinished(() => {
+        receivedAudio.value = undefined
+      })
+      const { wrapper } = await mountTab()
+      const isOffered = () => wrapper.text().includes('Headset')
+      expect(isOffered()).toBe(canContextChange)
+
+      receivedAudio.value = { isSpeakerSelectable }
+      await flushPromises()
+      expect(isOffered()).toBe(isSpeakerSelectable)
+
+      receivedAudio.value = undefined
+      await flushPromises()
+      expect(isOffered()).toBe(canContextChange)
+    }
+  )
 
   it('shows the default speaker, and the chosen one even while it is unplugged', async () => {
     const speaker = (deviceId: string, label: string) =>
@@ -314,10 +566,7 @@ describe('QallTab', () => {
     const { audioOutputDeviceId } = useRtcSettings()
     const wrapper = mount(QallTab, { global: { plugins: [boolAttr] } })
     const connect = async (...devices: MediaDeviceInfo[]) => {
-      vi.mocked(navigator.mediaDevices.enumerateDevices).mockResolvedValue([
-        microphone,
-        ...devices
-      ])
+      enumerateDevices.mockResolvedValue([microphone, ...devices])
       navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
       await flushPromises()
     }
