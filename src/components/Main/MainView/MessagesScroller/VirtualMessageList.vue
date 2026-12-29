@@ -125,7 +125,13 @@ const reachedEntry = computed<boolean>(previous => {
 
 provide(showMessageEmbeddings, reachedEntry)
 
-const rows = computed(() => {
+interface MessageRow {
+  id: MessageId
+  index: number
+  start: number
+}
+
+const rows = computed<MessageRow[]>(previous => {
   const items = virtualizer.value
     .getVirtualItems()
     .flatMap(({ index, start }) => {
@@ -135,6 +141,16 @@ const rows = computed(() => {
 
   if (retained.value && !props.messageIds.includes(retained.value)) {
     items.push({ index: -1, start: 0, id: retained.value })
+  }
+
+  if (
+    previous?.length === items.length &&
+    previous.every(({ id, index, start }, i) => {
+      const row = items[i]
+      return row?.id === id && row.index === index && row.start === start
+    })
+  ) {
+    return previous
   }
 
   return items

@@ -10,13 +10,14 @@ import {
   watch
 } from 'vue'
 
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useResizeObserver } from '@vueuse/core'
 
 import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 import { measureElementHeight, measureRow } from '/@/lib/dom/measureRow'
 import type { MessageId } from '/@/types/entity-ids'
 
+import { getRenderRange } from '../messageScroll'
 import {
   FOLLOW_THRESHOLD,
   useMessageScrollAnchor
@@ -92,7 +93,17 @@ export const useMessageVirtualizer = (
         observeElementOffset: observeOffset,
         scrollToFn,
         rangeExtractor: range => {
-          const indexes = defaultRangeExtractor(range)
+          const { startIndex, endIndex } = getRenderRange(
+            range,
+            range.overscan,
+            range.count
+          )
+
+          const indexes = Array.from(
+            { length: endIndex - startIndex + 1 },
+            (_, i) => startIndex + i
+          )
+
           if (retained < 0 || indexes.includes(retained)) return indexes
 
           return [...indexes, retained].sort((a, b) => a - b)
