@@ -25,7 +25,7 @@
         :stamps="stamps"
         :animation-keys="animationKeys"
         @input-stamp="onInputStamp"
-        @hover-stamp="onHoverStamp"
+        @hover-stamp="hoveredStampId = $event"
       />
       <StampPickerEffectSelector
         v-if="shouldShowEffectSelector"
@@ -34,8 +34,8 @@
         :class="$style.effectSelector"
       />
       <StampPickerPreview
-        v-if="preselected"
-        :stamp-id="preselected"
+        v-if="previewStampId"
+        :stamp-id="previewStampId"
         :size-effect="selectedSizeEffect"
         :anime-effects="selectedAnimeEffects"
       />
@@ -51,7 +51,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
 import FilterInput from '/@/components/UI/FilterInput.vue'
@@ -69,7 +69,6 @@ import StampPickerStampList from './StampPickerStampList.vue'
 import StampPickerStampSetSelector from './StampPickerStampSetSelector.vue'
 import useEffectSelector from './composables/useEffectSelector'
 import useStampList from './composables/useStampList'
-import useStampPreselector from './composables/useStampPreselector'
 import useStampSetSelector from './composables/useStampSetSelector'
 import { stampSizeRem } from './stampSize'
 
@@ -94,7 +93,16 @@ const {
   hasEffect,
   toggleShowEffect
 } = useEffectSelector()
-const { preselected, onHoverStamp } = useStampPreselector()
+
+const firstStampId = computed(() => stamps.value[0]?.id)
+const hoveredStampId = ref<StampId>()
+const previewStampId = computed(
+  () => hoveredStampId.value ?? firstStampId.value
+)
+
+watch([selectedStampSet, () => filterState.query], () => {
+  hoveredStampId.value = undefined
+})
 
 const { recordStampUsage } = useStampRecommendations()
 
@@ -114,10 +122,9 @@ const onInputStamp = (id: StampId) => {
     filterInputRef.value?.focus()
   }
 }
+
 const onFilterEnter = () => {
-  const firstStamp = stamps.value[0]
-  if (!firstStamp) return
-  onInputStamp(firstStamp.id)
+  if (firstStampId.value) onInputStamp(firstStampId.value)
 }
 </script>
 
