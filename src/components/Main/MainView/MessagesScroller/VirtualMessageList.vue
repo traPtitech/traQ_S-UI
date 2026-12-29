@@ -17,7 +17,7 @@
       }"
     >
       <MessagesScrollerSeparator
-        v-if="!busy && !messageIds.length"
+        v-if="synchronized && !messageIds.length"
         title="これ以上メッセージはありません"
         :class="$style.noMoreSeparator"
       />
@@ -36,39 +36,61 @@
           title="これ以上メッセージはありません"
           :class="$style.noMoreSeparator"
         />
-        <slot :message-id="row.id" />
+        <slot :message-id="row.id" :previous-id="messageIds[row.index - 1]" />
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, toRef, watch } from 'vue'
+import {
+  computed,
+  onScopeDispose,
+  provide,
+  shallowRef,
+  toRef,
+  watch
+} from 'vue'
 
-import { useResizeObserver } from '@vueuse/core'
+import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 
+import { showMessageEmbeddings } from '/@/composables/message/useRenderedMessage'
 import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 import type { MessageId } from '/@/types/entity-ids'
 
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
 import { useInitialLayout } from './composables/useInitialLayout'
 import { useMessageVirtualizer } from './composables/useMessageVirtualizer'
+import { getPrefetchPlan } from './messageScroll'
+import { createPrefetchLogger } from './prefetchLogger'
 
 const props = defineProps<{
   messageIds: readonly MessageId[]
+  maxPageSize: number
   entryMessageId?: MessageId
   retainedId?: MessageId
+  synchronized: boolean
   hasOlder: boolean
   hasNewer: boolean
   busy: boolean
 }>()
 
 const emit = defineEmits<{
-  load: [direction: 'older' | 'newer']
+  load: [direction: 'older' | 'newer', limit: number]
+  anchor: [id: MessageId]
+  latestVisible: [messageId: MessageId | undefined]
 }>()
 
 const root = shallowRef<HTMLElement | null>(null)
-const { virtualizer, active, deferred, measureElement } = useMessageVirtualizer(
+const {
+  virtualizer,
+  averageRowHeight,
+  active,
+  motion,
+  deferred,
+  measureElement,
+  scrollToLatest
+} = useMessageVirtualizer(
   root,
   () => props.messageIds,
   toRef(props, 'retainedId'),
@@ -89,6 +111,19 @@ const { revealed, reveal } = useInitialLayout(
   () => active.value && props.messageIds.length > 0
 )
 
+// 初期位置への移動前も本文は計測し、仮の表示範囲での埋め込みの取得だけを保留する。
+const reachedEntry = computed<boolean>(previous => {
+  if (previous || revealed.value) return true
+
+  const entry = props.entryMessageId
+  const target =
+    entry && props.messageIds.includes(entry) ? entry : props.messageIds.at(-1)
+
+  return virtualizer.value.getVirtualItems().some(item => item.key === target)
+})
+
+provide(showMessageEmbeddings, reachedEntry)
+
 const rows = computed(() => {
   const items = virtualizer.value
     .getVirtualItems()
@@ -107,31 +142,60 @@ const rows = computed(() => {
 const totalSize = computed(
   () => virtualizer.value.getTotalSize() - deferred.value
 )
-
+const farFromBottom = shallowRef(false)
 const frame = createAnimationFrameController()
-const schedule = () =>
-  frame.request(() => {
-    const el = root.value
-    if (
-      !el?.clientHeight ||
-      !active.value ||
-      !revealed.value ||
-      props.busy ||
-      !props.messageIds.length
-    ) {
-      return
-    }
+const logPrefetch = createPrefetchLogger()
 
-    const threshold = 10
-    if (props.hasOlder && el.scrollTop + deferred.value < threshold) {
-      emit('load', 'older')
-    } else if (
-      props.hasNewer &&
-      el.scrollHeight - el.scrollTop - el.clientHeight < threshold
-    ) {
-      emit('load', 'newer')
-    }
+const update = () => {
+  const el = root.value
+  if (
+    !active.value ||
+    !props.synchronized ||
+    !el?.clientHeight ||
+    !reachedEntry.value
+  ) {
+    emit('latestVisible', undefined)
+    return
+  }
+
+  const range = virtualizer.value.range
+  const anchor = range && props.messageIds[range.startIndex]
+  if (anchor) emit('anchor', anchor)
+
+  const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+  const last = props.messageIds.at(-1)
+  const lastRow = last ? virtualizer.value.elementsCache.get(last) : undefined
+  const bounds = el.getBoundingClientRect()
+  const bottom = lastRow?.getBoundingClientRect().bottom
+  const visible =
+    revealed.value &&
+    !props.hasNewer &&
+    bottom !== undefined &&
+    bottom <= bounds.bottom + 1 &&
+    bottom > bounds.top &&
+    !lastRow?.querySelector('[aria-busy="true"]')
+
+  emit('latestVisible', visible ? last : undefined)
+  farFromBottom.value = props.hasNewer || distance > el.clientHeight
+
+  const debug = window.debugMessageScroll === true
+  if (props.busy && !debug) return
+
+  const height = el.clientHeight
+  const olderDistance = el.scrollTop + deferred.value
+  const plan = getPrefetchPlan(motion, {
+    height,
+    averageRowHeight: averageRowHeight.value,
+    maxPageSize: props.maxPageSize,
+    older: props.hasOlder ? olderDistance : Infinity,
+    newer: props.hasNewer ? distance : Infinity
   })
+
+  if (debug) logPrefetch(plan, motion, el, deferred.value, props.busy)
+  if (!props.busy && plan.load) emit('load', plan.load, plan.fetchLimit)
+}
+
+const schedule = () => frame.request(update)
 
 watch(
   [
@@ -140,16 +204,21 @@ watch(
     active,
     revealed,
     () => props.busy,
+    () => props.synchronized,
     () => props.hasOlder,
     () => props.hasNewer
   ],
   schedule,
-  { flush: 'post' }
+  { flush: 'post', immediate: true }
 )
 useResizeObserver(root, schedule)
+useMutationObserver(root, schedule, {
+  subtree: true,
+  attributeFilter: ['aria-busy']
+})
 onScopeDispose(frame.cancel)
 
-defineExpose({ schedule })
+defineExpose({ scrollToLatest, farFromBottom })
 </script>
 
 <style lang="scss" module>

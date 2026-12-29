@@ -1,10 +1,13 @@
 import type { Message } from '@traptitech/traq'
 
 import type { Ref } from 'vue'
-import { ref, watchEffect } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 
-import { useMessagesView } from '/@/store/domain/messagesView'
-import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
+import { useQueryClient } from '@tanstack/vue-query'
+
+import { renderMessage } from '/@/lib/markdown/renderMessage'
+import { insertMessageInOrder } from '/@/lib/messagePosition'
+import { fileMetaOptions, ogpOptions } from '/@/queries/messageResources'
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { MessageId } from '/@/types/entity-ids'
 import type { MaybePromise } from '/@/types/utility'
@@ -31,12 +34,28 @@ const useMessageFetcher = (
       ) => Promise<MessageId[]>)
     | undefined,
   fetchNewMessages:
-    ((isReachedLatest: Ref<boolean>) => Promise<MessageId[]>) | undefined,
-  onReachedLatest?: () => MaybePromise<void>
+    ((isReachedLatest: Ref<boolean>) => Promise<MessageId[]>) | undefined
 ) => {
-  const { renderMessageContent, resetRenderedContent } = useMessagesView()
-  const { shouldReceiveLatestMessages } = useViewStateSenderStore()
-  const { fetchMessage } = useMessagesStore()
+  const { fetchMessage, createMessageOwner, messagesMap } = useMessagesStore()
+  const client = useQueryClient()
+  const owner = createMessageOwner()
+  onScopeDispose(owner.dispose)
+
+  // 旧スクローラーは初回の高さ計測までに埋め込みを準備する。
+  const renderMessageContent = async (messageId: MessageId) => {
+    owner.add(messageId)
+    const message = await fetchMessage({ messageId })
+    const rendered = await renderMessage(message)
+
+    await Promise.allSettled([
+      ...rendered.fileIds.map(id => client.query(fileMetaOptions(id))),
+      ...rendered.externalUrls.map(url => client.query(ogpOptions(url))),
+      ...rendered.quoteMessageIds.map(async id => {
+        const quote = await fetchMessage({ messageId: id })
+        await renderMessage(quote)
+      })
+    ])
+  }
 
   const messageIds = ref<MessageId[]>([])
   const isReachedEnd = ref(false)
@@ -195,7 +214,10 @@ const useMessageFetcher = (
     )
   }
 
-  const addNewMessage = async (messageId: MessageId) => {
+  const addNewMessage = async (
+    messageId: MessageId,
+    order: 'message' | 'clip'
+  ) => {
     const beforeId = id.value
     await renderMessageContent(messageId)
 
@@ -206,11 +228,17 @@ const useMessageFetcher = (
     // https://github.com/traPtitech/traQ_S-UI/issues/4218
     if (beforeId !== id.value) return
 
-    messageIds.value.push(messageId)
+    const message = messagesMap.value.get(messageId)
+    if (!message) return
+
+    if (order === 'message') {
+      insertMessageInOrder(messageIds.value, messagesMap.value, message)
+    } else {
+      messageIds.value.push(messageId)
+    }
   }
 
   const init = () => {
-    resetRenderedContent()
     if (props.entryMessageId) {
       onLoadAroundMessagesRequest(props.entryMessageId)
     } else {
@@ -218,13 +246,6 @@ const useMessageFetcher = (
       onLoadLatestMessagesRequest()
     }
   }
-
-  watchEffect(async () => {
-    if (isReachedLatest.value) {
-      await onReachedLatest?.()
-    }
-    shouldReceiveLatestMessages.value = isReachedLatest.value
-  })
 
   return {
     messageIds,

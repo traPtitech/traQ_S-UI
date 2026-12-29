@@ -1,6 +1,7 @@
 <template>
   <div
     ref="rootRef"
+    data-testid="legacy-messages-scroll"
     :class="$style.root"
     @scroll.passive="
       () => {
@@ -19,8 +20,9 @@
         title="これ以上メッセージはありません"
         :class="$style.noMoreSeparator"
       />
-      <template v-for="messageId in messageIds" :key="messageId">
+      <template v-for="(messageId, index) in messageIds" :key="messageId">
         <slot
+          :index="index"
           :message-id="messageId"
           :on-change-height="onChangeHeight"
           :on-entry-message-loaded="onEntryMessageLoaded"
@@ -81,7 +83,7 @@ const useScrollRestoration = (
 
 <script lang="ts" setup>
 import MessagesScrollerSeparator from '../MessagesScrollerSeparator.vue'
-import { legacyMessageObserverKey } from '../messageScrollerProps'
+import { legacyMessageObserverKey } from './observer'
 
 provide(legacyMessageObserverKey, true)
 
@@ -102,7 +104,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'requestLoadFormer'): void
   (e: 'requestLoadLatter'): void
-  (e: 'resetIsReachedLatest'): void
   (e: 'scrollPassive'): void
 }>()
 
@@ -229,7 +230,6 @@ const visibilitychangeListener = () => {
   if (document.visibilityState === 'visible') {
     requestLoadMessages()
   }
-  emit('resetIsReachedLatest')
 }
 
 useEventListener(document, 'visibilitychange', visibilitychangeListener)

@@ -10,12 +10,19 @@
       :data-route-path="route.path"
       :class="$style.panel"
     >
-      <KeepAlive v-if="view === 'messages'">
+      <ChannelMessages
+        v-if="view === 'channel'"
+        channel-id="test"
+        :entry-message-id="entry"
+      />
+      <KeepAlive v-else-if="view === 'messages'">
         <VirtualMessageList
           v-if="messagesActive"
           :message-ids="messageIds"
           :retained-id="retainedId"
           :entry-message-id="entry"
+          :max-page-size="90"
+          synchronized
           has-older
           :has-newer="false"
           :busy="false"
@@ -70,6 +77,7 @@ import { UserPermission } from '@traptitech/traq'
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ChannelMessages from '/@/components/Main/MainView/MessagesScroller/ChannelMessages.vue'
 import VirtualMessageList from '/@/components/Main/MainView/MessagesScroller/VirtualMessageList.vue'
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
 import NavigationContent from '/@/components/Main/NavigationBar/NavigationContent.vue'
@@ -82,9 +90,14 @@ import { resolveTheme } from '/@/lib/theme/resolve'
 import { getThemeVariables } from '/@/lib/theme/variables'
 import { groupsPath } from '/@/router/groups'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
+import {
+  featureFlagDescriptions,
+  useFeatureFlagSettings
+} from '/@/store/app/featureFlagSettings'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
 import { entityMitt } from '/@/store/entities/mitt'
@@ -111,14 +124,20 @@ channels.bothChannelsMapFetched.value = true
 
 const settings = useBrowserSettings()
 const subscription = useSubscriptionStore()
+const { visibleLatest } = useViewStateSenderStore()
 const { starredChannelSet } = useStarredChannels()
+// フラグの提供期間に依存せず両方の表示を検証する。
+featureFlagDescriptions.message_scroll_anchor.endAt.setFullYear(9999)
+const { updateFeatureFlagStatus } = useFeatureFlagSettings()
 const me = useMeStore()
 const { shouldShowModal, currentState: currentModal } = useModalStore()
 const route = useRoute()
 const router = useRouter()
 
 const generation = ref(0)
-const view = ref<ChannelFixture['view'] | 'groups' | 'messages'>('channels')
+const view = ref<ChannelFixture['view'] | 'groups' | 'messages' | 'channel'>(
+  'channels'
+)
 const messagesActive = ref(true)
 const messageIds = ref<string[]>([])
 const retainedId = ref<string>()
@@ -176,6 +195,9 @@ const setUnread = async (count: number) => {
 
 window.virtualScrollHarness = {
   ready,
+  setVirtualTimeline: enabled =>
+    updateFeatureFlagStatus('message_scroll_anchor', enabled),
+  isMonitoring: () => [...visibleLatest.value.values()].includes('test'),
 
   async load(fixture = {}) {
     await ready
@@ -202,6 +224,30 @@ window.virtualScrollHarness = {
     width.value = 320
     generation.value++
 
+    await nextTick()
+  },
+
+  setChannelUnread(id) {
+    const since = new Date(id * 1000).toISOString()
+    subscription.unreadChannelsMap.value.set('test', {
+      channelId: 'test',
+      count: 1,
+      oldestMessageId: String(id),
+      since,
+      updatedAt: since,
+      noticeable: false
+    })
+  },
+
+  async loadChannel(id, enabled = true) {
+    await updateFeatureFlagStatus('message_scroll_anchor', enabled)
+    subscription.unreadChannelsMapFetched.value = true
+    if (!me.detail.value) throw new Error('Missing user')
+    useUsersStore().usersMap.value.set('me', me.detail.value)
+    window.virtualScrollHarness.setChannelUnread(30)
+    entry.value = id
+    view.value = 'channel'
+    generation.value++
     await nextTick()
   },
 
