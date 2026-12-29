@@ -1,13 +1,26 @@
 <template>
   <div :class="$style.container">
-    <ClipsViewContentMain :clip-folder-id="clipFolderId" />
+    <component
+      :is="
+        featureFlags.message_scroll_anchor.enabled
+          ? ClipsViewContentMain
+          : LegacyClipsViewContentMain
+      "
+      v-if="!restoring"
+      :key="clipFolderId"
+      :clip-folder-id="clipFolderId"
+    />
   </div>
 </template>
 
 <script lang="ts" setup>
+import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
 import type { ClipFolderId } from '/@/types/entity-ids'
 
 import ClipsViewContentMain from './ClipsViewContentMain.vue'
+import LegacyClipsViewContentMain from './LegacyClipsViewContentMain.vue'
+
+const { featureFlags, restoring } = useFeatureFlagSettings()
 
 defineProps<{
   clipFolderId: ClipFolderId

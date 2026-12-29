@@ -32,14 +32,18 @@ const { attachments, removeAttachmentAt } = useMessageInputStateAttachment(
 </script>
 
 <style lang="scss" module>
+$attachment-height: 88px;
+$padding-top: 4px;
+
 .container {
   width: 100%;
   display: flex;
-  padding-top: 4px;
-  padding-bottom: 6px;
+  padding-top: $padding-top;
+  min-block-size: calc($padding-top + $attachment-height + 6px);
   overflow-x: auto;
 }
 .element {
+  block-size: $attachment-height;
   margin: 0 8px;
   &:first-child {
     margin-left: 0;

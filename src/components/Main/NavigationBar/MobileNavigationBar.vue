@@ -57,6 +57,8 @@ const {
 
 <style lang="scss" module>
 .container {
+  --navigation-padding: 16px;
+
   display: grid;
   grid-template:
     'toolbox' min-content
@@ -65,8 +67,9 @@ const {
   row-gap: 16px;
   width: 100%;
   height: 100%;
-  padding: 16px;
+  padding: var(--navigation-padding);
   background: var(--specific-navigation-bar-mobile-background);
+
   &[data-has-ephemeral-content] {
     grid-template:
       'toolbox' min-content
@@ -87,8 +90,15 @@ const {
 }
 .content {
   @include background-secondary;
+
+  --content-padding-left: 8px;
+  --navigation-content-width: calc(
+    var(--mobile-navigation-width) - 2 *
+      var(--navigation-padding) - var(--content-padding-left)
+  );
+
   grid-area: content;
-  padding-left: 8px;
+  padding-left: var(--content-padding-left);
 }
 .ephemeralContent {
   @include background-secondary;

@@ -16,6 +16,7 @@
 import { computed } from 'vue'
 
 import { buildFilePath } from '/@/lib/apis'
+import { pxToRem } from '/@/lib/dom/css'
 import { useStampsStore } from '/@/store/entities/stamps'
 import type { StampId } from '/@/types/entity-ids'
 
@@ -42,10 +43,11 @@ const imageUrl = computed(() => {
   return fileId ? buildFilePath(fileId) : ''
 })
 
-const containerStyle = computed(() => ({
-  width: `${props.size / 16}rem`,
-  height: `${props.size / 16}rem`
-}))
+const containerStyle = computed(() => {
+  const size = pxToRem(props.size)
+
+  return { width: size, height: size }
+})
 </script>
 
 <style lang="scss" module>
