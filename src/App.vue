@@ -1,13 +1,18 @@
 <template>
-  <div :class="$style.app" :data-is-mobile="$boolAttr(isMobile)">
-    <ConnectionStatusBanner :status="connectionStatus" />
-    <div :class="$style.page">
-      <router-view v-slot="{ Component }">
-        <keep-alive>
-          <component :is="Component" />
-        </keep-alive>
-      </router-view>
-    </div>
+  <div
+    :class="$style.app"
+    :data-is-mobile="$boolAttr(isMobile)"
+    :data-connection-status="connectionStatus"
+  >
+    <ConnectionStatusBanner
+      :class="$style.connectionBanner"
+      :status="connectionStatus"
+    />
+    <router-view v-slot="{ Component }">
+      <keep-alive>
+        <component :is="Component" />
+      </keep-alive>
+    </router-view>
     <ModalContainer />
     <ToastContainer />
     <StampPickerContainer />
@@ -125,20 +130,38 @@ useThemeStyleTag(themeVariables)
 </script>
 
 <style lang="scss" module>
+@property --connection-banner-offset {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 .app {
   @include background-secondary;
-  display: flex;
-  flex-direction: column;
+  --connection-banner-height: 26px;
   position: fixed;
   top: 0;
   right: 0;
   width: 100%;
   height: 100%;
+  padding-top: var(--connection-banner-offset, 0px);
   padding-bottom: env(safe-area-inset-bottom);
+
+  &[data-connection-status] {
+    --connection-banner-offset: var(--connection-banner-height);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-eco-mode='false'] & {
+      transition: --connection-banner-offset 250ms ease;
+    }
+  }
 }
 
-.page {
-  flex: 1;
-  min-height: 0;
+.connectionBanner {
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--connection-banner-height);
+  transform: translateY(var(--connection-banner-offset, 0px));
 }
 </style>

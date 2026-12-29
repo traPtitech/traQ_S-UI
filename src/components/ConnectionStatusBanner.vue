@@ -1,20 +1,18 @@
 <template>
   <div role="status">
     <Transition
-      :enter-from-class="$style.collapsed"
-      :leave-to-class="$style.collapsed"
+      :enter-from-class="$style.hidden"
+      :leave-to-class="$style.hidden"
     >
-      <div v-if="status" :class="$style.container">
-        <div :class="$style.banner" :data-status="status">
-          <div
-            v-for="(message, key) in messages"
-            :key="key"
-            :class="$style.message"
-            :aria-hidden="status !== key"
-          >
-            <AIcon :name="message.icon" mdi :size="18" aria-hidden="true" />
-            <span>{{ message.text }}</span>
-          </div>
+      <div v-if="status" :class="$style.banner" :data-status="status">
+        <div
+          v-for="(message, key) in messages"
+          :key="key"
+          :class="$style.message"
+          :aria-hidden="status !== key"
+        >
+          <AIcon :name="message.icon" mdi :size="16" aria-hidden="true" />
+          <span>{{ message.text }}</span>
         </div>
       </div>
     </Transition>
@@ -30,42 +28,36 @@ defineProps<{ status: ConnectionStatus | undefined }>()
 const messages = {
   offline: {
     icon: 'alert',
-    text: 'オフラインです。インターネット接続を確認してください。'
+    text: 'インターネットに接続されていません'
   },
   restarting: {
     icon: 'refresh',
-    text: 'サーバーを再起動しています。'
+    text: 'サーバーを再起動しています'
   },
-  reconnecting: { icon: 'refresh', text: 'サーバーに再接続しています。' },
+  reconnecting: { icon: 'refresh', text: '再接続しています…' },
   unavailable: {
     icon: 'alert',
-    text: 'サーバーに接続できません。再接続を試みています。'
+    text: 'サーバーに接続できません'
   },
-  recovered: { icon: 'check', text: '再接続しました。' }
+  recovered: { icon: 'check', text: '再接続しました' }
 } satisfies Record<ConnectionStatus, { icon: string; text: string }>
 </script>
 
 <style lang="scss" module>
-.container {
-  display: grid;
-  grid-template-rows: 1fr;
-}
-
-.collapsed {
-  grid-template-rows: 0fr;
+.hidden {
   opacity: 0;
-  transform: translateY(-6px);
 }
 
 .banner {
-  @include size-body2;
+  @include size-caption;
   @include background-accent-primary;
   @include color-common-text-white-primary;
   display: grid;
-  overflow: hidden;
+  height: 100%;
 
   &[data-status='offline'],
-  &[data-status='reconnecting'] {
+  &[data-status='reconnecting'],
+  &[data-status='recovered'] {
     @include background-tertiary;
     @include color-text-primary;
   }
@@ -74,24 +66,18 @@ const messages = {
     @include background-accent-error;
   }
 
-  &[data-status='recovered'] {
-    @include background-primary;
-    @include color-text-primary;
-
-    svg {
-      color: $theme-accent-online-default;
-    }
+  &[data-status='recovered'] svg {
+    color: $theme-accent-online-default;
   }
 }
 
 .message {
-  // 折り返しの行数が変わっても、接続状態の切り替えで本文を動かさない
   grid-area: 1 / 1;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 4px 12px;
   text-wrap: pretty;
 
   svg {
@@ -106,15 +92,9 @@ const messages = {
 
 @media (prefers-reduced-motion: no-preference) {
   html[data-eco-mode='false'] {
-    .container {
-      transition:
-        grid-template-rows 250ms ease,
-        opacity 250ms ease,
-        transform 250ms ease;
-    }
-
     .banner {
       transition:
+        opacity 250ms ease,
         background-color 200ms ease,
         color 200ms ease;
 
