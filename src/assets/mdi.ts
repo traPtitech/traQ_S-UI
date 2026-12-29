@@ -104,7 +104,6 @@ interface MdiIconsMapping {
 
 const mdi: MdiIconsMapping = {
   home: mdiHome,
-  refresh: mdiRefresh,
   send: mdiSend,
   file: mdiFile,
   close: mdiClose,
@@ -121,6 +120,7 @@ const mdi: MdiIconsMapping = {
   'microphone-off': mdiMicrophoneOff,
   pin: mdiPin,
   search: mdiMagnify,
+  refresh: mdiRefresh,
   history: mdiHistory,
   creation: mdiCreation,
   'file-upload': mdiFileUpload,

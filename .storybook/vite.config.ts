@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url'
 
 import VuePlugin from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
-import svgLoader from 'vite-svg-loader'
 
+import { createSvgLoader } from '../build/svg-loader.ts'
 import packageJson from '../package.json' with { type: 'json' }
 
 export default defineConfig({
@@ -25,29 +25,10 @@ export default defineConfig({
   },
   define: {
     __VERSION__: JSON.stringify(packageJson.version),
+    __COMMIT_HASH__: JSON.stringify(null),
+    __BUILD_TIME__: JSON.stringify(null),
     __LICENSES_URL__: JSON.stringify(null),
     __DEV_SERVER__: JSON.stringify('')
   },
-  plugins: [
-    VuePlugin(),
-    svgLoader({
-      defaultImport: 'component',
-      svgoConfig: {
-        plugins: [
-          {
-            name: 'preset-default',
-            params: {
-              overrides: {
-                removeViewBox: false,
-                convertColors: {
-                  currentColor: true
-                }
-              }
-            }
-          },
-          'removeDimensions'
-        ]
-      }
-    })
-  ]
+  plugins: [VuePlugin(), createSvgLoader()]
 })

@@ -1,7 +1,8 @@
-import type { Channel, Stamp } from '@traptitech/traq'
+import type { Stamp } from '@traptitech/traq'
 
 import mitt from 'mitt'
 
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import type { StampId } from '/@/types/entity-ids'
 
 export type EntityEventMap = {
@@ -14,10 +15,10 @@ export type EntityEventMap = {
   deleteUserGroup: void
 
   setChannels: void
-  addChannel: Channel
+  addChannel: NormalizedChannel
   updateChannel: {
-    newChannel: Channel
-    oldChannel: Channel
+    newChannel: NormalizedChannel
+    oldChannel: NormalizedChannel
     oldPath: string
   }
   deleteChannel: void
