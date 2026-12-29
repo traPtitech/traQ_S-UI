@@ -97,3 +97,8 @@ export const compareDateString = (
   str2: string,
   inverse = false
 ) => compareDate(new Date(str1), new Date(str2), inverse)
+
+// API の小数秒は可変長。Date が保持できないミリ秒未満も比較する。
+export const timestampMicros = (value: string) =>
+  Date.parse(value) * 1000 +
+  Number((value.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0').slice(3, 6))

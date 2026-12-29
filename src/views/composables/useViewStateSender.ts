@@ -3,8 +3,7 @@ import { ChannelViewState } from '@traptitech/traq'
 import { computed, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { useEventListener } from '@vueuse/core'
-
+import { useWindowForeground } from '/@/composables/useWindowForeground'
 import { changeViewState } from '/@/lib/websocket'
 import { RouteName } from '/@/router'
 import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
@@ -13,7 +12,7 @@ import { useMainViewStore } from '/@/store/ui/mainView'
 const useViewStateSender = () => {
   const route = useRoute()
   const { primaryView } = useMainViewStore()
-  const { shouldReceiveLatestMessages, isTyping } = useViewStateSenderStore()
+  const { visibleLatest, isTyping } = useViewStateSenderStore()
 
   const currentChannelId = computed(() => {
     // ルートがチャンネルでないときは閲覧チャンネルをnullにするため
@@ -29,8 +28,19 @@ const useViewStateSender = () => {
     return undefined
   })
 
+  const foreground = useWindowForeground()
   const state = computed(() => {
-    if (!shouldReceiveLatestMessages.value) return ChannelViewState.StaleViewing
+    if (!foreground.value) {
+      return ChannelViewState.None
+    }
+
+    if (
+      !currentChannelId.value ||
+      ![...visibleLatest.value.values()].includes(currentChannelId.value)
+    ) {
+      return ChannelViewState.StaleViewing
+    }
+
     // 最新メッセージ閲覧中でない場合はタイピング中でもEditingにしてはいけない
     // (Editingにすると未読に追加されなくなるため)
     return isTyping.value
@@ -45,37 +55,6 @@ const useViewStateSender = () => {
     }
     changeViewState(currentChannelId.value, state.value)
   })
-
-  const visibilitychangeListener = () => {
-    if (!currentChannelId.value) {
-      changeViewState(null)
-      return
-    }
-    if (document.visibilityState === 'visible') {
-      changeViewState(currentChannelId.value, state.value)
-      return
-    }
-    changeViewState(currentChannelId.value, ChannelViewState.None)
-  }
-  const focusListener = () => {
-    if (!currentChannelId.value) {
-      changeViewState(null)
-      return
-    }
-    changeViewState(currentChannelId.value, state.value)
-  }
-
-  const blurListener = () => {
-    if (!currentChannelId.value) {
-      changeViewState(null)
-      return
-    }
-    changeViewState(currentChannelId.value, ChannelViewState.None)
-  }
-
-  useEventListener(document, 'visibilitychange', visibilitychangeListener)
-  useEventListener('focus', focusListener)
-  useEventListener('blur', blurListener)
 }
 
 export default useViewStateSender

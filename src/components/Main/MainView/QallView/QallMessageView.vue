@@ -1,50 +1,18 @@
 <script lang="ts" setup>
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { ref } from 'vue'
 
-import MessageInput from '/@/components/Main/MainView/MessageInput/MessageInput.vue'
-import MessagesScroller, {
-  type MessageScrollerInstance
-} from '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue'
-import ScrollLoadingBar from '/@/components/Main/MainView/ScrollLoadingBar.vue'
 import IconButton from '/@/components/UI/IconButton.vue'
-import { unrefElement } from '/@/lib/dom/unrefElement'
-import { useChannelsStore } from '/@/store/entities/channels'
 import type { ChannelId, UserId } from '/@/types/entity-ids'
 
-import useChannelMessageFetcher from '../ChannelView/ChannelViewContent/composables/useChannelMessageFetcher'
-import MessageElement from '../MessageElement/MessageElement.vue'
+import MessageInput from '../MessageInput/MessageInput.vue'
+import ChannelMessages from '../MessagesScroller/ChannelMessages.vue'
 
-const props = defineProps<{
+defineProps<{
   channelId: ChannelId
   typingUsers: UserId[]
 }>()
 
 const isMessageShow = ref(false)
-
-const scrollerRef = shallowRef<MessageScrollerInstance>()
-const {
-  messageIds,
-  isReachedEnd,
-  isReachedLatest,
-  isLoading,
-  lastLoadingDirection,
-  onLoadFormerMessagesRequest,
-  onLoadLatterMessagesRequest
-} = useChannelMessageFetcher(scrollerRef, props)
-
-const { channelsMap } = useChannelsStore()
-const isArchived = computed(
-  () => channelsMap.value.get(props.channelId)?.archived ?? false
-)
-
-const toNewMessage = (behavior?: ScrollBehavior) => {
-  const element = unrefElement(scrollerRef)
-  if (!element) return
-  element.scrollTo({
-    top: element.scrollHeight,
-    behavior: behavior
-  })
-}
 </script>
 
 <template>
@@ -57,10 +25,6 @@ const toNewMessage = (behavior?: ScrollBehavior) => {
         :class="$style.messageContainer"
         :data-is-not-messages-show="$boolAttr(!isMessageShow)"
       >
-        <ScrollLoadingBar
-          :class="$style.loadingBar"
-          :show="isLoading && isMessageShow"
-        />
         <transition name="fade-bottom" mode="out-in">
           <div
             v-if="isMessageShow"
@@ -68,29 +32,7 @@ const toNewMessage = (behavior?: ScrollBehavior) => {
           >
             <div :class="$style.messageContainerBackground" />
 
-            <MessagesScroller
-              v-if="isMessageShow"
-              ref="scrollerRef"
-              :message-ids="messageIds"
-              :is-reached-end="isReachedEnd"
-              :is-reached-latest="isReachedLatest"
-              :is-loading="isLoading"
-              :last-loading-direction="lastLoadingDirection"
-              @request-load-former="onLoadFormerMessagesRequest"
-              @request-load-latter="onLoadLatterMessagesRequest"
-            >
-              <template
-                #default="{ messageId, onChangeHeight, onEntryMessageLoaded }"
-              >
-                <MessageElement
-                  :class="$style.element"
-                  :message-id="messageId"
-                  :is-archived="isArchived"
-                  @change-height="onChangeHeight"
-                  @entry-message-loaded="onEntryMessageLoaded"
-                />
-              </template>
-            </MessagesScroller>
+            <ChannelMessages :key="channelId" :channel-id="channelId" compact />
           </div>
         </transition>
         <IconButton
@@ -98,17 +40,7 @@ const toNewMessage = (behavior?: ScrollBehavior) => {
           :title="isMessageShow ? 'メッセージを隠す' : 'メッセージを表示'"
           icon-mdi
           :class="$style.toggleButton"
-          @click="
-            () => {
-              if (isMessageShow) {
-                isMessageShow = false
-                toNewMessage('smooth')
-              } else {
-                isMessageShow = true
-                nextTick(() => toNewMessage())
-              }
-            }
-          "
+          @click="isMessageShow = !isMessageShow"
         />
       </div>
       <slot name="default" />
@@ -172,19 +104,6 @@ const toNewMessage = (behavior?: ScrollBehavior) => {
   backdrop-filter: blur(100px);
 
   @include background-primary;
-}
-
-.loadingBar {
-  position: absolute;
-  top: 0;
-  width: 100%;
-  height: 12px;
-  z-index: $z-index-message-loading;
-}
-
-.element {
-  margin: 4px 0;
-  contain: content;
 }
 
 .toggleButton {
