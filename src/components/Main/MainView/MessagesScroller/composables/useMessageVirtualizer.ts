@@ -101,6 +101,25 @@ export const useMessageVirtualizer = (
     })
   )
 
+  const averageRowHeight = computed(() => {
+    if (!height.value) return ESTIMATED_ROW_HEIGHT
+
+    const instance = virtualizer.value
+    let total = 0
+    let count = 0
+
+    for (const { key } of instance.getVirtualItems()) {
+      const size = instance.itemSizeCache.get(key)
+      if (!size) continue
+
+      // 極端に長い投稿が1件あるだけで先読み件数が過小になるのを防ぐ。
+      total += Math.min(size, height.value)
+      count++
+    }
+
+    return count ? total / count : ESTIMATED_ROW_HEIGHT
+  })
+
   virtualizer.value.shouldAdjustScrollPositionOnItemSizeChange = (
     item,
     _,
@@ -245,5 +264,13 @@ export const useMessageVirtualizer = (
     nextTick(position)
   })
 
-  return { virtualizer, active, deferred, measureElement }
+  return {
+    virtualizer,
+    active,
+    deferred,
+    measureElement,
+    averageRowHeight,
+    motion,
+    scrollToLatest
+  }
 }

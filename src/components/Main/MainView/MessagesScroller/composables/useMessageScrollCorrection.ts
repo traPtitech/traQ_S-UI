@@ -7,6 +7,8 @@ import {
   observeElementOffset
 } from '@tanstack/vue-virtual'
 
+import { createScrollMotion } from '../messageScroll'
+
 type Options = VirtualizerOptions<HTMLElement, HTMLElement>
 
 export const useMessageScrollCorrection = (
@@ -17,15 +19,7 @@ export const useMessageScrollCorrection = (
   ) => void,
   onScrollEnd: () => void
 ) => {
-  let direction: 'up' | 'down' | undefined
-  const motion = {
-    get direction() {
-      return direction
-    },
-    reset() {
-      direction = undefined
-    }
-  }
+  const motion = createScrollMotion()
   const deferred = shallowRef(0)
   const pendingWrite = shallowRef<() => void>()
   let baseline = 0
@@ -47,7 +41,7 @@ export const useMessageScrollCorrection = (
 
       // 前の操作の終了判定が次の scroll より先に走った場合は、移動量を次のイベントに残す。
       if (moved && !scrolling) return
-      if (moved) direction = offset < baseline ? 'up' : 'down'
+      if (moved) motion.move(offset - baseline, performance.now())
 
       baseline = offset
       const position = offset + deferred.value

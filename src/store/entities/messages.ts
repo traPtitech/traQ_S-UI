@@ -6,7 +6,8 @@ import mitt from 'mitt'
 import { defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
-import { createSingleflight } from '/@/lib/basic/async'
+import { timestampMicros } from '/@/lib/basic/date'
+import { createEntityCache } from '/@/lib/cache/entityCache'
 import { wsListener } from '/@/lib/websocket'
 import { useMeStore } from '/@/store/domain/me'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
@@ -29,23 +30,36 @@ type OptimisticStamp = {
 
 export const messageMitt = mitt<MessageEventMap>()
 
-const getMessage = createSingleflight(apis.getMessage.bind(apis))
+const MAX_INACTIVE_MESSAGES = 2000
 
 const useMessagesStorePinia = defineStore('entities/messages', () => {
   const { myId } = useMeStore()
 
-  /**
-   * ここでは内容が更新されることのみを保障する
-   * それぞれの方でメッセージIDの追加、削除の更新はする必要がある
-   */
   const messagesMap = ref(new Map<MessageId, Message>())
+  const cache = createEntityCache(messagesMap.value, MAX_INACTIVE_MESSAGES)
+  const pending = new Map<MessageId, Promise<Message>>()
+
   const extendMessagesMap = (messages: Message[]) => {
     for (const message of messages) {
-      messagesMap.value.set(message.id, message)
+      const current = messagesMap.value.get(message.id)
+      if (
+        current &&
+        timestampMicros(current.updatedAt) > timestampMicros(message.updatedAt)
+      ) {
+        continue
+      }
+
+      // 本文が同じなら描画結果のキャッシュキーになっているオブジェクトを維持
+      if (current && current.content === message.content) {
+        Object.assign(current, message)
+      } else {
+        cache.set(message.id, message)
+      }
     }
   }
   const deleteMessage = (messageId: MessageId) => {
-    messagesMap.value.delete(messageId)
+    pending.delete(messageId)
+    cache.invalidate(messageId)
 
     messageMitt.emit('deleteMessage', messageId)
   }
@@ -56,17 +70,34 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
     messageId: MessageId
     ignoreCache?: boolean
   }) => {
-    if (!ignoreCache && messagesMap.value.has(messageId)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      return messagesMap.value.get(messageId)!
+    if (!ignoreCache) {
+      const cached = messagesMap.value.get(messageId) ?? pending.get(messageId)
+      if (cached) return cached
     }
 
-    const [{ data: message }, shared] = await getMessage(messageId)
-    if (!shared) {
-      messagesMap.value.set(message.id, message)
+    // 削除・再取得で無効になったリクエストの応答はストアに反映しない。
+    const request: Promise<Message> = apis
+      .getMessage(messageId)
+      .then(({ data }) => {
+        const latest = pending.get(messageId)
+        if (latest !== request) {
+          return latest ?? messagesMap.value.get(messageId) ?? data
+        }
+
+        extendMessagesMap([data])
+
+        return messagesMap.value.get(messageId) ?? data
+      })
+
+    pending.set(messageId, request)
+
+    try {
+      return await request
+    } finally {
+      if (pending.get(messageId) === request) pending.delete(messageId)
     }
-    return message
   }
+
   const updateMessageStamps = (
     messageId: MessageId,
     stamps: MessageStamp[]
@@ -207,14 +238,13 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
 
   wsListener.on('MESSAGE_CREATED', async ({ id, is_citing }) => {
     const message = await fetchMessage({ messageId: id })
-    messageMitt.emit('addMessage', { message, isCiting: is_citing })
+    if (messagesMap.value.has(id)) {
+      messageMitt.emit('addMessage', { message, isCiting: is_citing })
+    }
   })
   wsListener.on('MESSAGE_UPDATED', async ({ id }) => {
-    const message = await fetchMessage({
-      messageId: id,
-      ignoreCache: true
-    })
-    messageMitt.emit('updateMessage', message)
+    const message = await fetchMessage({ messageId: id, ignoreCache: true })
+    if (messagesMap.value.has(id)) messageMitt.emit('updateMessage', message)
   })
   wsListener.on('MESSAGE_DELETED', ({ id }) => {
     deleteMessage(id)
@@ -288,11 +318,13 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
   })
   // reconnect時のメッセージの再取得処理はそれぞれの方で行う
   wsListener.on('reconnect', () => {
+    optimisticStamps.length = 0
     messageMitt.emit('reconnect')
   })
 
   return {
     messagesMap,
+    createMessageOwner: cache.createOwner,
     extendMessagesMap,
     fetchMessage,
     addStampLocally,

@@ -1,5 +1,7 @@
 import type { Store, traQMarkdownIt } from '@traptitech/traq-markdown-it'
 
+import { ref } from 'vue'
+
 import useChannelPath from '/@/composables/useChannelPath'
 import { embeddingOrigin } from '/@/lib/apis'
 import { useMeStore } from '/@/store/domain/me'
@@ -51,7 +53,7 @@ const storeProvider: Store = {
 
 let md: traQMarkdownIt
 let initialization: Promise<void> | undefined
-let isReady = false
+const isReady = ref(false)
 
 const autoDirectionTokenTypes = new Set([
   'paragraph_open',
@@ -74,7 +76,7 @@ const loadMd = async () => {
   })
 }
 
-const prepareMarkdown = () => {
+export const prepareMarkdown = () => {
   if (initialization) return initialization
 
   const { usersMapInitialFetchPromise } = useUsersStore()
@@ -90,7 +92,7 @@ const prepareMarkdown = () => {
     loadMd()
   ]).then(
     () => {
-      isReady = true
+      isReady.value = true
     },
     (error: unknown) => {
       initialization = undefined
@@ -101,13 +103,16 @@ const prepareMarkdown = () => {
   return initialization
 }
 
+export const renderIfReady = (text: string) =>
+  isReady.value ? md.render(text) : undefined
+
 export const render = async (text: string) => {
   await prepareMarkdown()
   return md.render(text)
 }
 
 export const renderInlineIfReady = (text: string) =>
-  isReady ? md.renderInline(text) : undefined
+  isReady.value ? md.renderInline(text) : undefined
 
 export const renderInline = async (text: string) => {
   await prepareMarkdown()
