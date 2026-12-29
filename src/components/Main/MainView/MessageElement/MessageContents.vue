@@ -8,7 +8,11 @@
       :updated-at="message.updatedAt"
     />
     <div :class="$style.messageContents">
-      <MarkdownContent v-show="!isEditing" :content="renderedContent" />
+      <MarkdownContent
+        v-show="!isEditing"
+        :content="renderedContent"
+        :get-expanded-code-blocks="getExpandedCodeBlocks"
+      />
       <MessageEditor
         v-if="isEditing"
         :raw-content="message.content"
@@ -74,6 +78,7 @@ const finishEditing = () => {
 
 const {
   content: renderedContent,
+  getExpandedCodeBlocks,
   pending,
   quoteMessageIds,
   fileIds,
