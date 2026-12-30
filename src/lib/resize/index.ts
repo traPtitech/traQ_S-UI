@@ -14,20 +14,16 @@ const resize = async (
 
   const $input = document.createElement('canvas')
 
-  const finish = <T>(result: T) => {
-    deleteCanvas($input)
-    URL.revokeObjectURL(inputUrl)
-    return result
-  }
-
   try {
     const $img = await loadImage(inputUrl)
+
     const inputSize = {
       width: $img.width,
       height: $img.height
     }
+
     if (!needResize(inputSize)) {
-      return finish(null)
+      return null
     }
 
     resetCanvas($input, getThumbnailDimensions(inputSize), $img)
@@ -37,7 +33,7 @@ const resize = async (
     })
 
     if (output === null) {
-      return finish('cannot resize')
+      return 'cannot resize'
     }
 
     const outputFile = new File([output], inputFile.name, {
@@ -45,11 +41,14 @@ const resize = async (
       lastModified: inputFile.lastModified
     })
 
-    return finish(outputFile)
+    return outputFile
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn(`Failed to generate thumbnail image: ${e}`, e)
-    return finish('error')
+    return 'error'
+  } finally {
+    deleteCanvas($input)
+    URL.revokeObjectURL(inputUrl)
   }
 }
 
