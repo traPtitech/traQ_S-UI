@@ -137,7 +137,7 @@
     "eslint-plugin-vue": "10.14.0",
     "fake-indexeddb": "6.2.9",
     "fonteditor-core": "2.6.3",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "husky": "9.1.7",
     "jsdom": "31.3.0",
     "lightningcss": "1.33.0",

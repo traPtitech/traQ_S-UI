@@ -1,9 +1,8 @@
 <template>
   <ScrollLoadingBar :class="$style.loading" :show="!!state.loading" />
-  <VirtualMessageList
+  <NativeMessageList
     ref="scroller"
     :message-ids="state.ids"
-    :max-page-size="timeline.maxPageSize"
     :synchronized="state.synchronized"
     :has-older="state.hasOlder"
     :has-newer="state.hasNewer"
@@ -17,7 +16,7 @@
     <template #default="row">
       <slot v-bind="row" />
     </template>
-  </VirtualMessageList>
+  </NativeMessageList>
   <button
     v-if="state.failed"
     type="button"
@@ -37,7 +36,7 @@ import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStor
 import type { MessageId } from '/@/types/entity-ids'
 
 import ScrollLoadingBar from '../ScrollLoadingBar.vue'
-import VirtualMessageList from './VirtualMessageList.vue'
+import NativeMessageList from './NativeMessageList.vue'
 
 const props = defineProps<{ timeline: Timeline; entryMessageId?: MessageId }>()
 const emit = defineEmits<{ latestVisible: [id: MessageId | undefined] }>()
