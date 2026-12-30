@@ -76,6 +76,17 @@ describe('useEditMessage', () => {
     expect(emit).toHaveBeenCalledWith('finishEditing')
   })
 
+  it('asks for confirmation before the length limit when the text is whitespace-only and too long', async () => {
+    const { emit, editMessage } = setup(' '.repeat(10001))
+
+    await editMessage()
+
+    expect(confirm).toHaveBeenCalledWith('メッセージを削除しますか？')
+    expect(mockDeleteMessage).toHaveBeenCalledWith(messageId)
+    expect(mockEditMessage).not.toHaveBeenCalled()
+    expect(emit).toHaveBeenCalledWith('finishEditing')
+  })
+
   it('does nothing when the deletion confirmation is cancelled', async () => {
     const { emit, editMessage } = setup('')
     vi.mocked(confirm).mockReturnValue(false)

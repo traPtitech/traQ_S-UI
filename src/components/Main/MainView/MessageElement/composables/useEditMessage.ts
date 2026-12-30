@@ -13,11 +13,6 @@ const useEditMessage = (
   const { addErrorToast } = useToastStore()
 
   const editMessage = async () => {
-    if (countLength(text.value) > MESSAGE_MAX_LENGTH) {
-      addErrorToast('メッセージが長すぎます')
-      return
-    }
-
     // 空文字列での編集は削除として扱うため、先に確認する
     if (text.value.trim() === '') {
       if (!confirm('メッセージを削除しますか？')) return
@@ -28,6 +23,11 @@ const useEditMessage = (
       } catch {
         addErrorToast('メッセージの削除に失敗しました')
       }
+      return
+    }
+
+    if (countLength(text.value) > MESSAGE_MAX_LENGTH) {
+      addErrorToast('メッセージが長すぎます')
       return
     }
 
