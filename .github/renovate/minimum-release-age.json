@@ -1,0 +1,16 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "packageRules": [
+    {
+      "matchDatasources": ["npm"],
+      "matchPackageNames": ["!@traptitech/**"],
+      "matchUpdateTypes": ["major"],
+      "minimumReleaseAge": "30 days"
+    },
+    {
+      "matchDatasources": ["docker", "github-tags", "github-releases"],
+      "matchPackageNames": ["!ghcr.io/traptitech/**", "!traPtitech/**"],
+      "minimumReleaseAge": "14 days"
+    }
+  ]
+}

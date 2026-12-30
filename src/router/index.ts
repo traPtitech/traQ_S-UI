@@ -4,32 +4,39 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { getServerRequestUrl } from '/@/lib/apis'
 import { sessionStorageRedirectKey } from '/@/lib/dom/storage'
 
+import { installFileModalHistoryGuard } from './fileModal'
+import { groupManagerRoute } from './groups'
+import { redirectRoutes } from './redirects'
+import {
+  RouteName,
+  constructChannelPath,
+  constructClipFoldersPath,
+  constructFilesPath,
+  constructMessagesPath,
+  constructUserPath
+} from './routes'
 import { settingsRoutes } from './settings'
 
-export enum RouteName {
-  Index = 'index',
-  Channel = 'channel',
-  User = 'user',
-  Message = 'message',
-  File = 'File',
-  ClipFolders = 'clip-folders',
-  ShareTarget = 'share-target',
-  Login = 'login',
-  Registration = 'registration',
-  ResetPassword = 'reset-password',
-  Consent = 'consent',
-  GroupManager = 'group-manager',
-  Settings = 'settings',
-  NotFound = 'not-found'
-}
-
-export const constructChannelPath = (path: string) =>
-  `/channels/${path}` as const
-export const constructUserPath = (name: string) => `/users/${name}` as const
-export const constructMessagesPath = (id: string) => `/messages/${id}` as const
-export const constructFilesPath = (id: string) => `/files/${id}` as const
-export const constructClipFoldersPath = (id: string) =>
-  `/clip-folders/${id}` as const
+export {
+  constructCloseFileModalLocation,
+  fileQueryKey,
+  isBackInterceptedFileModalPopState,
+  getFileQueryId,
+  isFileModalPushed,
+  isFileModalRoute,
+  openFileModal
+} from './fileModal'
+export {
+  RouteName,
+  constructChannelPath,
+  constructClipFoldersPath,
+  constructFilesPath,
+  constructMessageQuery,
+  constructMessagesPath,
+  constructThreadLocationFromDraft,
+  constructUserPath,
+  rewriteChannelLocation
+} from './routes'
 
 export const isMessageScrollerRoute = (
   routeName: string | symbol | null | undefined
@@ -44,7 +51,6 @@ export const isMessageScrollerRoute = (
 }
 
 const MainPage = () => import('/@/views/MainPage.vue')
-const GroupManagerPage = () => import('/@/views/GroupManagerPage.vue')
 const SettingsPage = () => import('/@/views/SettingsPage.vue')
 const ShareTargetPage = () => import('/@/views/ShareTargetPage.vue')
 const AuthPage = () => import('/@/views/AuthPage.vue')
@@ -81,11 +87,7 @@ const routes: RouteRecordRaw[] = [
     name: RouteName.ClipFolders,
     component: MainPage
   },
-  {
-    path: '/group-manager',
-    name: RouteName.GroupManager,
-    component: GroupManagerPage
-  },
+  groupManagerRoute,
   {
     path: '/settings/:setting?',
     name: RouteName.Settings,
@@ -115,6 +117,7 @@ const routes: RouteRecordRaw[] = [
     component: AuthPage,
     props: { type: 'consent' }
   },
+  ...redirectRoutes,
   {
     path: '/:catchAll(.*)',
     name: RouteName.NotFound,
@@ -131,10 +134,11 @@ const router = createRouter({
 router.beforeEach((to, _from) => {
   // trailing slashを消す
   if (to.path !== '/' && to.path.endsWith('/')) {
-    return to.path.slice(0, -1)
+    return { path: to.path.slice(0, -1), query: to.query, hash: to.hash }
   }
   return true
 })
+installFileModalHistoryGuard(router)
 
 // 外部認証を利用してログインして戻ってきたときに、
 // 見ようとしていたページにリダイレクトする
@@ -156,22 +160,3 @@ const removeSessionStorageRedirect = router.beforeResolve(() => {
 })
 
 export default router
-
-/**
- * チャンネルパスが変化したときに/channels/～を書き換える
- * @param nowPath 書き換えたいパス
- * @param paths 元のパスとその新しいパス
- * @returns nullのときは書き換え不要、文字列のときはnowPathを書き換えた結果
- */
-export const rewriteChannelPath = (
-  nowPath: string,
-  { oldPath, newPath }: { oldPath: string; newPath: string }
-) => {
-  const oldFullPath = constructChannelPath(oldPath)
-
-  if (!nowPath.startsWith(oldFullPath)) {
-    return null
-  }
-  const newFullPath = constructChannelPath(newPath)
-  return `${newFullPath}${nowPath.slice(oldFullPath.length)}`
-}

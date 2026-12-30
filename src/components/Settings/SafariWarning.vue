@@ -5,7 +5,7 @@
     <a
       href="https://webkit.org/blog/10218/full-third-party-cookie-blocking-and-more/"
     >
-      Webkitの公式ブログの記事
+      WebKitの公式ブログの記事
     </a>
     をご覧ください。
   </section>
