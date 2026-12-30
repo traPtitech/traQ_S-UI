@@ -1,9 +1,8 @@
 <template>
   <ScrollLoadingBar :class="$style.loading" :show="!!state.loading" />
-  <VirtualMessageList
+  <NativeMessageList
     ref="scroller"
     :message-ids="state.ids"
-    :max-page-size="timeline.maxPageSize"
     :synchronized="state.synchronized"
     :has-older="state.hasOlder"
     :has-newer="state.hasNewer"
@@ -11,14 +10,13 @@
     :entry-message-id="entryMessageId"
     :retained-id="editingMessageId"
     @load="timeline.load"
-    @prepare="prepare"
     @anchor="timeline.setAnchor"
     @latest-visible="id => emit('latestVisible', id)"
   >
     <template #default="row">
       <slot v-bind="row" />
     </template>
-  </VirtualMessageList>
+  </NativeMessageList>
   <button
     v-if="state.failed"
     type="button"
@@ -33,13 +31,12 @@
 import { computed, nextTick, useTemplateRef } from 'vue'
 
 import { provideMessageDisplayStates } from '/@/composables/message/useMessageDisplayState'
-import { useMessagePreparation } from '/@/composables/message/useMessagePreparation'
 import type { Timeline } from '/@/lib/timeline/timeline'
 import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStore'
 import type { MessageId } from '/@/types/entity-ids'
 
 import ScrollLoadingBar from '../ScrollLoadingBar.vue'
-import VirtualMessageList from './VirtualMessageList.vue'
+import NativeMessageList from './NativeMessageList.vue'
 
 const props = defineProps<{ timeline: Timeline; entryMessageId?: MessageId }>()
 const emit = defineEmits<{ latestVisible: [id: MessageId | undefined] }>()
@@ -47,7 +44,6 @@ const emit = defineEmits<{ latestVisible: [id: MessageId | undefined] }>()
 provideMessageDisplayStates()
 
 const { state } = props.timeline
-const prepare = useMessagePreparation()
 const { editingMessageId } = useMessageEditingStateStore()
 const scroller = useTemplateRef('scroller')
 

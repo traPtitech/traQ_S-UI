@@ -161,7 +161,7 @@ test('再訪時は最新ページを先に表示し、照合後の末尾が見�
   await expect.poll(() => reads).toBe(2)
 })
 
-test('コードブロックの開閉を再マウント前の状態で復元し、チャンネルを開き直すと初期化する', async ({
+test('スクロール後もコードブロックの開閉を保ち、チャンネルを開き直すと初期化する', async ({
   page
 }) => {
   const source = 'let x = 123;\n'.repeat(100)
@@ -231,7 +231,9 @@ test('コードブロックの開閉を再マウント前の状態で復元し�
   await scroll.evaluate(el => {
     el.scrollTop = 0
   })
-  await expect(row).toHaveCount(0)
+
+  await expect(row).not.toBeInViewport()
+  await expect(row).toBeAttached()
 
   const positions = await scroll.evaluate(async el => {
     el.scrollTop = el.scrollHeight - el.clientHeight - 580
@@ -257,11 +259,9 @@ test('コードブロックの開閉を再マウント前の状態で復元し�
   await expect(last).toHaveAttribute('aria-expanded', 'false')
 })
 
-test('描画範囲の外で準備したリンクプレビューをスクロール後に再利用する', async ({
-  page
-}) => {
-  // OS のフォント差にかかわらず、45 番の投稿を描画範囲の外かつ先読み範囲内に置く。
+test('画面外のリンクプレビューをスクロール後に再利用する', async ({ page }) => {
   const rowHeight = 96
+
   await page.addStyleTag({
     content: `
       [data-testid="messages-scroll"] { height: 600px !important; }
@@ -307,8 +307,9 @@ test('描画範囲の外で準備したリンクプレビューをスクロー�
   await page.evaluate(() => window.virtualScrollHarness.loadChannel())
   const scroll = page.getByTestId('messages-scroll')
   await preview
-  await expect(scroll.locator('[data-message-id="45"]')).toHaveCount(0)
-  expect(previews).not.toContain('https://example.com/31')
+
+  await expect(scroll.locator('[data-message-id="45"]')).not.toBeInViewport()
+  await expect(scroll.getByText('Preview 45')).toBeAttached()
 
   await scroll.evaluate((el, height) => {
     el.scrollTop = (45 - 31 - 2) * height
@@ -407,6 +408,48 @@ test('複数画像の応答が前後しても単体用の大きな画像を挟�
   second.resolve()
   await expect(images).toHaveCount(2)
   await expect(images.first()).not.toHaveAttribute('height')
+})
+
+test('履歴の上限を越えると読んでいる投稿を残して反対側を破棄する', async ({
+  page
+}) => {
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+
+  await page.route('**/api/v3/channels/test/messages?*', route => {
+    const older = new URL(route.request().url()).searchParams.has('until')
+    const end = older ? 30 : 330
+
+    return route.fulfill({
+      json: Array.from({ length: older ? 30 : 300 }, (_, i) =>
+        message(end - i)
+      ),
+      headers: { 'x-traq-more': String(!older) }
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+
+  const scroll = page.getByTestId('messages-scroll')
+  const rows = scroll.locator('[data-message-id]')
+  const first = scroll.locator('[data-message-id="31"]')
+
+  await expect(scroll.locator('[data-message-id="330"]')).toBeInViewport()
+  const original = await first.elementHandle()
+
+  await scroll.evaluate(el => {
+    el.scrollTop = 0
+  })
+
+  await expect(scroll.locator('[data-message-id="1"]')).toBeAttached()
+  await expect(rows).toHaveCount(300)
+  await expect(scroll.locator('[data-message-id="330"]')).not.toBeAttached()
+  await expect(first).toBeInViewport()
+
+  expect(await first.evaluate((el, before) => el === before, original)).toBe(
+    true
+  )
 })
 
 test('上端で過去ログを待っている間も、追加後も先頭の本文の位置を保つ', async ({
@@ -509,4 +552,48 @@ test('同じチャンネルで次の未読区間の先頭に区切りを移す',
   await expect(separator(31)).toHaveCount(1)
   await expect(separator(30)).toHaveCount(0)
   expect(reads).toEqual(['31'])
+})
+
+test('過去ログの先読みでブラウザのスムーズスクロールを中断しない', async ({
+  page
+}) => {
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+
+  await page.route('**/api/v3/channels/test/messages?*', route => {
+    const older = new URL(route.request().url()).searchParams.has('until')
+
+    return route.fulfill({
+      json: Array.from({ length: older ? 10 : 120 }, (_, i) =>
+        message((older ? 180 : 300) - i)
+      ),
+      headers: { 'x-traq-more': String(!older) }
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(
+    scroll.getByText('Message 300', { exact: true })
+  ).toBeInViewport()
+
+  const anchor = scroll.locator('[data-message-id="186"]')
+
+  const expected = await scroll.evaluate(el => {
+    const target = el.clientHeight / 2
+    const row = el.querySelector('[data-message-id="186"]')
+    if (!row) throw new Error('missing anchor')
+
+    const top = row.getBoundingClientRect().top + el.scrollTop - target
+    el.scrollTo({ top: target, behavior: 'smooth' })
+
+    return top
+  })
+
+  // 履歴追加後の scrollTop には追加分の高さも含まれるため、元の行の位置で確認する。
+  await expect(scroll.locator('[data-message-id="180"]')).toBeAttached()
+
+  const actual = await anchor.evaluate(row => row.getBoundingClientRect().top)
+  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1)
 })

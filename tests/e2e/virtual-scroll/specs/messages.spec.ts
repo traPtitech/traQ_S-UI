@@ -23,7 +23,8 @@ test('最新を追従し、長い投稿の末尾まで表示する', async ({ pa
   const scroll = page.getByTestId('messages-scroll')
   await expect(row(page, 1000)).toBeInViewport()
   await expect.poll(() => gap(scroll)).toBeLessThanOrEqual(1)
-  expect(await page.locator('[data-message-id]').count()).toBeLessThan(40)
+  await expect(page.locator('[data-message-id]')).toHaveCount(1000)
+
   await page.evaluate(() => window.virtualScrollHarness.setMessages(1, 1001))
   await expect(row(page, 1001)).toBeInViewport()
   await row(page, 1001)
@@ -243,7 +244,11 @@ test('画面の高さが変わっても追従し、編集中の行を画面外�
   expect(
     await row(page, 100).evaluate((el, original) => el === original, editing)
   ).toBe(true)
+
   await page.evaluate(() => window.virtualScrollHarness.setRetainedId())
+  await expect(row(page, 100)).toBeAttached()
+
+  await page.evaluate(() => window.virtualScrollHarness.setMessages(1, 70))
   await expect(row(page, 100)).not.toBeAttached()
 })
 
@@ -294,7 +299,7 @@ test('上スクロール中に履歴が届いても直前の移動量を保つ',
   expect(error).toBeLessThanOrEqual(1)
 })
 
-test('末尾から遡り始めたときは行高の補正と新着追従を操作終了まで保留する', async ({
+test('末尾から遡り始めたときは表示位置を保ち、新着追従を操作終了まで保留する', async ({
   page
 }) => {
   await page.evaluate(() => window.virtualScrollHarness.loadMessages(1, 100))
@@ -305,17 +310,33 @@ test('末尾から遡り始めたときは行高の補正と新着追従を操�
   const movement = await scroll.evaluate(async el => {
     el.scrollTop -= 24
     await new Promise(requestAnimationFrame)
-    const start = el.scrollTop
+
+    const anchor = el.querySelector('[data-message-id="99"]')
+    if (!anchor) throw new Error('missing anchor')
+
+    const start = anchor.getBoundingClientRect().top
     const above = el.querySelector<HTMLElement>('[data-message-id] > div')
     if (!above) throw new Error('missing overscan row')
 
-    above.style.minHeight = '120px'
-    await new Promise(requestAnimationFrame)
-    const afterResize = el.scrollTop - start
-    await window.virtualScrollHarness.setMessages(1, 101)
-    await new Promise(requestAnimationFrame)
+    await new Promise<void>(resolve => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect()
+        // 次の投稿追加が同じ ResizeObserver の通知中に走るのを避ける。
+        setTimeout(resolve, 0)
+      })
 
-    return { afterResize, afterAppend: el.scrollTop - start }
+      observer.observe(above)
+      above.style.minHeight = '120px'
+    })
+
+    const afterResize = anchor.getBoundingClientRect().top - start
+
+    await window.virtualScrollHarness.setMessages(1, 101)
+
+    return {
+      afterResize,
+      afterAppend: anchor.getBoundingClientRect().top - start
+    }
   })
 
   expect(movement).toEqual({ afterResize: 0, afterAppend: 0 })
@@ -414,4 +435,50 @@ test('非表示中に先頭の投稿が消えても再表示時に同じ投稿�
   })
   await settle(page)
   expect(Math.abs((await top(message)) - before)).toBeLessThanOrEqual(1)
+})
+
+test('履歴の追加直後に元の先頭を越えてスクロールできる', async ({ page }) => {
+  await page.evaluate(() => window.virtualScrollHarness.loadMessages(101, 30))
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(row(page, 130)).toBeInViewport()
+  await settle(page)
+
+  const movement = await scroll.evaluate(async el => {
+    el.scrollTop = 300
+    await new Promise(requestAnimationFrame)
+
+    const anchor = el.querySelector('[data-message-id="106"]')
+    if (!anchor) throw new Error('missing anchor')
+
+    const before = anchor.getBoundingClientRect().top
+
+    await window.virtualScrollHarness.setMessages(71, 60)
+    await new Promise(requestAnimationFrame)
+
+    el.scrollTop -= 480
+    await new Promise(requestAnimationFrame)
+
+    return anchor.getBoundingClientRect().top - before
+  })
+
+  expect(movement).toBeCloseTo(480, 0)
+})
+
+test('スクロールイベントより先に新着が届いても遡れる', async ({ page }) => {
+  await page.evaluate(() => window.virtualScrollHarness.loadMessages(1, 100))
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(row(page, 100)).toBeInViewport()
+  await settle(page)
+
+  const movement = await scroll.evaluate(async el => {
+    const before = el.scrollTop
+
+    el.scrollTop -= 180
+    await window.virtualScrollHarness.setMessages(1, 101)
+    await new Promise(requestAnimationFrame)
+
+    return before - el.scrollTop
+  })
+
+  expect(movement).toBeCloseTo(180, 0)
 })
