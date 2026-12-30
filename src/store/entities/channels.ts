@@ -17,7 +17,9 @@ import { entityMitt } from './mitt'
 import { isThreadChannel, useThreadsStore } from './threads'
 
 const getChannel = createSingleflight(apis.getChannel.bind(apis))
-const getChannels = createSingleflight(apis.getChannels.bind(apis))
+const getChannelsIncludingDM = createSingleflight(() =>
+  apis.getChannels(undefined, true)
+)
 const getUserDMChannel = createSingleflight(apis.getUserDMChannel.bind(apis))
 
 const useChannelsStorePinia = defineStore('entities/channels', () => {
@@ -56,7 +58,7 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
       return [channelsMap.value, dmChannelsMap.value]
     }
 
-    const [{ data: channels }, shared] = await getChannels(true)
+    const [{ data: channels }, shared] = await getChannelsIncludingDM()
     const newChannelsMap = arrayToMap(channels.public, 'id')
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- includeDM=trueなので
     const newDmChannelsMap = arrayToMap(channels.dm!, 'id')
