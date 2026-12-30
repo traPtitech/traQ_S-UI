@@ -107,7 +107,8 @@ const useRouteWatcher = () => {
     if (channelsMap.value.has(id) && route.path.match(pattern)) {
       router.replace({
         path: channelIdToLink(id) as string,
-        query: { channels: id }
+        query: route.query,
+        hash: route.hash
       })
     }
 
