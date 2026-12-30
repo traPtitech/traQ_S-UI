@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue'
 
-import party from 'party-js'
-
 import { useQall } from '/@/composables/qall/useQall'
 import useMittListener from '/@/composables/utils/useMittListener'
 import { messageMitt } from '/@/store/entities/messages'
@@ -17,16 +15,7 @@ const comments = ref<{ id: string; markdown: string }[]>([])
 const stamps = ref<{ id: string; stampId: string }[]>([])
 const danmakuContainer = useTemplateRef<HTMLDivElement>('danmakuContainer')
 
-const showSparkle = (stampElement: HTMLElement) => {
-  if (!danmakuContainer.value) return
-  const source = party.sources.elementSource(danmakuContainer.value)()
-  const rect = new party.Rect(source.x, source.y, source.x, source.y)
-  party.confetti(rect, {
-    count: party.variation.range(100, 100),
-    size: 2,
-    shapes: stampElement
-  })
-}
+const { sparkle } = useDanmakuSparkle(danmakuContainer)
 
 useMittListener(messageMitt, 'addMessage', ({ message }) => {
   if (message.channelId !== callingChannel.value) return
@@ -66,13 +55,8 @@ useMittListener(qallMitt, 'pushStamp', stamp => {
     stamps.value.shift()
   }, 1400)
 
-  //TODO: 出現ロジックを考える
-  if (Math.random() < 0.005) {
-    sparkle(stamp)
-  }
+  if (Math.random() < 0.005) sparkle(stamp)
 })
-
-const { sparkle } = useDanmakuSparkle(showSparkle)
 </script>
 
 <template>
