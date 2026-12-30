@@ -1,6 +1,6 @@
 import type { MyUserDetail, PostLoginRequest } from '@traptitech/traq'
 
-import { computed, ref, toRefs } from 'vue'
+import { computed, ref, shallowRef, toRefs } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { isAxiosError } from 'axios'
@@ -40,9 +40,11 @@ const useMeStorePinia = defineStore('domain/me', () => {
   let hasTrackedAppStart = false
 
   const retrying = ref(false)
+  const pendingLogout = shallowRef<Promise<void>>()
+  const isLoggingOut = computed(() => pendingLogout.value !== undefined)
+
   let session = 0
   let refreshRequested = false
-  let pendingLogout: Promise<void> | undefined
 
   const invalidateSession = () => {
     session++
@@ -117,8 +119,8 @@ const useMeStorePinia = defineStore('domain/me', () => {
   const fetchMe = async (
     riseAuthError = true
   ): Promise<MyUserDetail | undefined | typeof sessionInvalidated> => {
-    // ログアウト中の WS 再接続でユーザー情報が復元されるのを防ぐ
-    if (pendingLogout) return sessionInvalidated
+    // ユーザー情報を破棄した後は、遷移先のログイン画面から認証を確認できるようにする
+    if (isLoggingOut.value && state.detail) return sessionInvalidated
 
     const currentSession = session
     const [data] = await requestMe(currentSession)
@@ -140,14 +142,16 @@ const useMeStorePinia = defineStore('domain/me', () => {
     await restored
     state.detail = undefined
     deleteToken()
+
+    await router.push('/login')
   }
 
   const logout = ({ allSession = false }: { allSession?: boolean } = {}) => {
-    pendingLogout ??= performLogout(allSession).finally(() => {
-      pendingLogout = undefined
+    pendingLogout.value ??= performLogout(allSession).finally(() => {
+      pendingLogout.value = undefined
     })
 
-    return pendingLogout
+    return pendingLogout.value
   }
 
   const onUserUpdated = (userId: UserId) => {
@@ -173,6 +177,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
     ...toRefs(state),
     myId,
     retrying,
+    isLoggingOut,
     fetchMe,
     login,
     logout
