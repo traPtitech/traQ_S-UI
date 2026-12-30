@@ -20,6 +20,9 @@ const {
   addScreenShareTrack,
   removeVideoTrack,
   addCameraTrack,
+  stopCameraTracks,
+  isCameraOn,
+  isAddingCamera,
   setLocalTrackMute,
   publishData,
   toggleMicTrack,
@@ -63,7 +66,6 @@ const getQallingState = (channelId: string) => {
   return 'subView'
 }
 
-const isCameraOn = ref(false)
 const isScreenSharing = ref(false)
 
 const selectedTrack = ref<TrackInfo>()
@@ -86,8 +88,10 @@ export const useQall = () => {
           addErrorToast('接続に失敗しました')
           return
         }
-        await joinRoom(channelName, isWebinar)
-        callingChannel.value = channelName
+
+        if (await joinRoom(channelName, isWebinar)) {
+          callingChannel.value = channelName
+        }
       } catch {
         addErrorToast('Qallへの参加に失敗しました')
       } finally {
@@ -103,7 +107,6 @@ export const useQall = () => {
     isSubView.value = false
     selectedTrack.value = undefined
     isMicOn.value = true
-    isCameraOn.value = false
     isScreenSharing.value = false
   }
 
@@ -115,6 +118,8 @@ export const useQall = () => {
     leaveQall,
     addScreenShareTrack,
     addCameraTrack,
+    stopCameraTracks,
+    isCameraOn,
     removeVideoTrack,
     publishData,
     setSpeakerMute,
@@ -125,7 +130,7 @@ export const useQall = () => {
     qallMitt,
     getQallingState,
     isMicOn,
-    isCameraOn,
+    isAddingCamera,
     isScreenSharing,
     speakerIdentities,
     selectedTrack

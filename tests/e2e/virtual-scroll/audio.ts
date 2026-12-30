@@ -13,6 +13,8 @@ export const useLiveKitSDK = () => ({
   leaveRoom: unexpectedAudio,
   addScreenShareTrack: unexpectedAudio,
   addCameraTrack: unexpectedAudio,
+  stopCameraTracks: unexpectedAudio,
+  isCameraOn: ref(false),
   removeVideoTrack: unexpectedAudio,
   setLocalTrackMute: unexpectedAudio,
   publishData: unexpectedAudio,
@@ -22,6 +24,7 @@ export const useLiveKitSDK = () => ({
   screenShareTracks: ref<unknown[]>([]),
   speakerIdentities: ref(new Set<string>()),
   isMicOn: ref(true),
+  isAddingCamera: ref(false),
   qallMitt: mitt()
 })
 

@@ -14,6 +14,7 @@ import {
 } from './build/dependency-licenses.ts'
 import { createSvgLoader } from './build/svg-loader.ts'
 import { resolveBuildVersion } from './build/version.ts'
+import { virtualBackgroundAssets } from './build/virtual-background.ts'
 import { DEV_SERVER_PROXY_HOST } from './dev.config'
 import packageJson from './package.json'
 import { getBackendOrigin } from './tests/e2e/config'
@@ -163,6 +164,7 @@ export const createViteConfig = (proxyTarget: string) =>
             ]
           }
         }),
+        virtualBackgroundAssets(),
         VuePlugin(),
         createSvgLoader(),
         brotli()

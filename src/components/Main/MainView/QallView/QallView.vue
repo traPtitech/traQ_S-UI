@@ -26,13 +26,15 @@ const {
   leaveQall,
   addScreenShareTrack,
   addCameraTrack,
+  stopCameraTracks,
+  isCameraOn,
   removeVideoTrack,
   publishData,
   toggleMicMute,
   qallMitt,
   rooms,
   isMicOn,
-  isCameraOn,
+  isAddingCamera,
   isScreenSharing,
   isSubView
 } = useQall()
@@ -42,6 +44,7 @@ const { usersMap } = useUsersStore()
 const micIcon = computed(() =>
   isMicOn.value ? 'microphone' : 'microphone-off'
 )
+
 const cameraIcon = computed(() => (isCameraOn.value ? 'video' : 'video-off'))
 const screenShareIcon = computed(() =>
   isScreenSharing.value ? 'stop-screen-share' : 'screen-share'
@@ -57,20 +60,11 @@ const toggleAudio = async () => {
 const toggleVideo = async () => {
   try {
     if (!isCameraOn.value) {
-      await addCameraTrack(selectedVideoInput.value)
-      isCameraOn.value = true
-    } else {
-      for (const trackInfo of tracksMap.value.values()) {
-        if (
-          !trackInfo.isRemote &&
-          trackInfo.trackPublication?.kind === 'video' &&
-          !trackInfo.trackPublication.source?.includes('screen')
-        ) {
-          await removeVideoTrack(trackInfo.trackPublication)
-        }
-      }
-      isCameraOn.value = false
+      await addCameraTrack()
+      return
     }
+
+    await stopCameraTracks()
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('Failed to toggle video:', err)
@@ -141,9 +135,6 @@ onMounted(async () => {
   const devices = await navigator.mediaDevices.enumerateDevices()
   videoInputs.value = devices.filter(d => d.kind === 'videoinput')
 })
-const selectedVideoInput = ref<MediaDeviceInfo>()
-const backgroundImage = ref<File>()
-const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
 
 const showSoundBoard = ref(false)
 const getParticipantTrackInfo = (participant: {
@@ -168,16 +159,6 @@ const filteredParticipants = computed(() =>
     participant => getParticipantTrackInfo(participant) !== undefined
   )
 )
-
-const handleBackgroundSave = (data: {
-  backgroundType: 'original' | 'blur' | 'file' | 'screen'
-  backgroundImage?: File
-  selectedVideoInput?: MediaDeviceInfo
-}) => {
-  backgroundType.value = data.backgroundType
-  backgroundImage.value = data.backgroundImage
-  showCameraDetailSetting.value = false
-}
 
 const showCameraDetailSetting = ref(false)
 const showShareScreenSettingDetail = ref(false)
@@ -247,6 +228,7 @@ const toggleDanmaku = () => {
               <CallControlButton
                 :icon="cameraIcon"
                 :is-on="isCameraOn"
+                :disabled="isAddingCamera && !isCameraOn"
                 :on-click="toggleVideo"
                 :inverted="isCameraOn"
               />
@@ -254,8 +236,6 @@ const toggleDanmaku = () => {
               <CameraDetailSetting
                 :open="showCameraDetailSetting"
                 :video-inputs="videoInputs"
-                @save="handleBackgroundSave"
-                @add="isCameraOn = true"
                 @close="showCameraDetailSetting = false"
               />
             </div>
