@@ -3,9 +3,8 @@ import type { AnimeEffect, SizeEffect } from '@traptitech/traq-markdown-it'
 import type { Ref } from 'vue'
 import { computed, ref, watch } from 'vue'
 
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useThrottleFn } from '@vueuse/core'
 import { acceptHMRUpdate, defineStore } from 'pinia'
-import { throttle } from 'throttle-debounce'
 
 import useIndexedDbValue from '/@/composables/storage/useIndexedDbValue'
 import type { Point } from '/@/lib/basic/point'
@@ -144,12 +143,12 @@ export const useStampPickerInvoker = (
     }
   })
 
-  const setPosition = throttle(100, () => {
+  const setPosition = useThrottleFn(() => {
     if (!element.value) return
 
     const rect = element.value.getBoundingClientRect()
     position.value = getPositionFromAlignment(newAlignment, rect)
-  })
+  }, 100)
 
   useEventListener(
     computed(() => (isThisOpen.value ? window : null)),

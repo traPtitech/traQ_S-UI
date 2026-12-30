@@ -38,8 +38,7 @@ import type { ComponentPublicInstance, Ref } from 'vue'
 import { nextTick, onMounted, provide, reactive, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { useEventListener } from '@vueuse/core'
-import { throttle } from 'throttle-debounce'
+import { useEventListener, useThrottleFn } from '@vueuse/core'
 
 import { rAF } from '/@/lib/basic/timer'
 import { isMessageScrollerRoute } from '/@/router'
@@ -224,7 +223,7 @@ const requestLoadMessages = () => {
   }
 }
 
-const handleScroll = throttle(17, requestLoadMessages)
+const handleScroll = useThrottleFn(requestLoadMessages, 17)
 
 const visibilitychangeListener = () => {
   if (document.visibilityState === 'visible') {
