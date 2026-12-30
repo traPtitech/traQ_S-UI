@@ -28,7 +28,8 @@
       </div>
       <MessageInputFileList
         :class="$style.fileList"
-        channel-id="share-target"
+        :attachments="state.attachments"
+        @remove="removeAttachmentAt"
       />
     </div>
   </div>
@@ -40,7 +41,6 @@ import { onMounted, ref, shallowRef, toRef, useId } from 'vue'
 import MessageInputFileList from '/@/components/Main/MainView/MessageInput/MessageInputFileList.vue'
 import MessageInputInsertStampButton from '/@/components/Main/MainView/MessageInput/MessageInputInsertStampButton.vue'
 import MessageInputUploadButton from '/@/components/Main/MainView/MessageInput/MessageInputUploadButton.vue'
-import useMessageInputState from '/@/composables/messageInputState/useMessageInputState'
 import useMessageInputStateAttachment from '/@/composables/messageInputState/useMessageInputStateAttachment'
 import { useStampHistory } from '/@/store/domain/stampHistory'
 import { useStampRecommendations } from '/@/store/domain/stampRecommendations'
@@ -55,12 +55,14 @@ const { fetchStampHistory } = useStampHistory()
 const { fetchStampRecommendations } = useStampRecommendations()
 const { fetchStamps } = useStampsStore()
 const { fetchStampPalettes } = useStampPalettesStore()
-const { state } = useMessageInputState('share-target')
 const { addErrorToast } = useToastStore()
-const { addAttachment: addStateAttachment } = useMessageInputStateAttachment(
-  'share-target',
-  addErrorToast
-)
+
+const {
+  state,
+  addAttachment: addStateAttachment,
+  removeAttachmentAt
+} = useMessageInputStateAttachment('share-target', addErrorToast)
+
 const { addAttachment } = useAttachments(addStateAttachment)
 
 const textareaRef = shallowRef<HTMLTextAreaElement>()
