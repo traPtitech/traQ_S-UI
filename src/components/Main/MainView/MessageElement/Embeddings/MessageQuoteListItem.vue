@@ -17,16 +17,19 @@
         :class="[$style.markdownContainer, oversized && $style.oversized]"
         :data-expanded="!isFold"
       >
-        <MarkdownContent :content="content" />
+        <MarkdownContent
+          :content="content"
+          :get-expanded-code-blocks="getExpandedCodeBlocks"
+        />
         <div
-          v-if="embeddingsState.quoteMessageIds.length > 0"
+          v-if="quoteMessageIds.length > 0"
           :class="[$style.body, $style.quote]"
         >
           引用メッセージ
         </div>
         <MessageFileSummary
-          v-if="embeddingsState.fileIds.length > 0"
-          :file-ids="embeddingsState.fileIds"
+          v-if="fileIds.length > 0"
+          :file-ids="fileIds"
           :class="$style.fileList"
         />
       </div>
@@ -54,15 +57,15 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeMount, ref, useId, watchEffect } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 
 import FoldButton from '/@/components/UI/FoldButton.vue'
 import MarkdownContent from '/@/components/UI/MarkdownContent.vue'
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import useBoxSize from '/@/composables/dom/useBoxSize'
-import useEmbeddings from '/@/composables/message/useEmbeddings'
+import { useRenderedMessage } from '/@/composables/message/useRenderedMessage'
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import useToggle from '/@/composables/utils/useToggle'
-import { useMessagesView } from '/@/store/domain/messagesView'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, DMChannelId, MessageId } from '/@/types/entity-ids'
@@ -77,33 +80,26 @@ const props = defineProps<{
   disableFooterLinks: boolean
 }>()
 
-const { renderedContentMap, renderMessageContent } = useMessagesView()
-const { messagesMap, fetchFileMetaData } = useMessagesStore()
+const { fetchMessage } = useMessagesStore()
 const { dmChannelsMap } = useChannelsStore()
-const { embeddingsState } = useEmbeddings(props)
+const message = useRetainedMessage(() => props.messageId)
+const { content, fileIds, quoteMessageIds, getExpandedCodeBlocks } =
+  useRenderedMessage(props)
 
-onBeforeMount(() => {
-  if (!renderedContentMap.value.has(props.messageId)) {
-    renderMessageContent(props.messageId)
-  }
-})
+watch(
+  () => props.messageId,
+  messageId => {
+    fetchMessage({ messageId }).catch(() => undefined)
+  },
+  { immediate: true }
+)
 
-watchEffect(async () => {
-  await Promise.allSettled(
-    embeddingsState.fileIds.map(fileId => fetchFileMetaData({ fileId }))
-  )
-})
-
-const message = computed(() => messagesMap.value.get(props.messageId))
 const shouldShow = computed(
   () =>
     !!message.value &&
     // DMのメッセージは同じDMチャンネルから引用されてる場合だけ表示する
     (!dmChannelsMap.value.has(message.value.channelId) ||
       message.value.channelId === props.parentMessageChannelId)
-)
-const content = computed(
-  () => renderedContentMap.value.get(props.messageId) ?? ''
 )
 
 const MAX_HEIGHT = 200

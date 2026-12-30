@@ -1,5 +1,5 @@
 <template>
-  <div :class="$style.wrap" :data-show-expand-button="showExpandButton">
+  <div :class="$style.wrap">
     <div v-if="isEmpty" :class="$style.empty">
       {{ props.emptyMessage }}
     </div>
@@ -76,16 +76,8 @@ const showExpandButton = computed(
   margin-bottom: -16px;
   padding-bottom: 16px;
 
-  &[data-show-expand-button='false'] {
-    scrollbar-gutter: stable;
-    margin-right: -4px;
-  }
-
   &::-webkit-scrollbar-track {
     margin-bottom: 16px;
-  }
-  &::-webkit-scrollbar {
-    width: 4px;
   }
 }
 

@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ./.node-version
           cache: npm
@@ -34,12 +34,14 @@ jobs:
       - run: npm run build:with-font
         env:
           NODE_ENV: production
+          COMMIT_HASH: ${{ github.sha }}
+          IS_RELEASE: 'true'
 
       - name: Archive dist/
         run: tar -zcvf ./dist.tar.gz ./dist
 
       - name: Create Release and upload dist.tar.gz
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -89,6 +91,9 @@ jobs:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
+          build-args: |
+            COMMIT_HASH=${{ github.sha }}
+            IS_RELEASE=true
           tags: |
             ghcr.io/traptitech/${{ env.IMAGE_NAME }}:latest
             ghcr.io/traptitech/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}

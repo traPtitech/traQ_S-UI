@@ -321,6 +321,40 @@ describe('ChannelTree scroll correction', () => {
       }
     )
 
+    it('再表示直後のスクロール中に上方の行の高さが変わっても位置を補正しない', async () => {
+      const { instance, scrollElement, setVisible } = await setup()
+      await setVisible(false)
+      await setVisible(true)
+
+      scrollElement.scrollTop = 220
+      scrollElement.dispatchEvent(new Event('scroll'))
+
+      await vi.advanceTimersByTimeAsync(50)
+      measureRow(instance, 72)
+      await nextTick()
+
+      expect(instance.itemSizeCache.get('/0')).toBe(72)
+      expect(scrollElement.scrollTop).toBe(220)
+      expect(scrollElement.scrollTo).not.toHaveBeenCalled()
+    })
+
+    it('再表示後にスクロール操作がなければ停止中の高さ補正を再開する', async () => {
+      const { instance, scrollElement, setVisible } = await setup()
+      scrollElement.scrollTop = 220
+      scrollElement.dispatchEvent(new Event('scroll'))
+
+      await setVisible(false)
+      await vi.advanceTimersByTimeAsync(150)
+      expect(instance.isScrolling).toBe(true)
+
+      await setVisible(true)
+      await vi.advanceTimersByTimeAsync(50)
+      measureRow(instance, 72)
+      await nextTick()
+
+      expect(scrollElement.scrollTop).toBe(256)
+    })
+
     it('再表示直後に隠した場合は実測の再開を取り消す', async () => {
       const { instance, scrollElement, setVisible } = await setup()
 

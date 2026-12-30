@@ -105,6 +105,35 @@ test('小数の高さのトピックがあっても開閉する行より上は�
   }
 })
 
+test('一覧の途中でツリーを開閉しても親行の表示位置を保つ', async ({ load }) => {
+  const leadingCount = 70
+  const scroller = await load({
+    scenario: 'tree',
+    leadingCount,
+    count: 17,
+    topics: false
+  })
+
+  const parent = row(scroller, '/branch')
+
+  await scroller.evaluate((el, index) => {
+    el.scrollTop = index * 36 - el.clientHeight / 2
+  }, leadingCount)
+
+  await expect(parent.getByRole('button')).toBeInViewport()
+  const initialTop = await parent.evaluate(el => el.getBoundingClientRect().top)
+  const initialOffset = await scroller.evaluate(el => el.scrollTop)
+
+  for (const direction of ['expand', 'collapse'] as const) {
+    await checkTreeAnimation(scroller, direction)
+
+    expect(await scroller.evaluate(el => el.scrollTop)).toBe(initialOffset)
+    expect(await parent.evaluate(el => el.getBoundingClientRect().top)).toBe(
+      initialTop
+    )
+  }
+})
+
 test('一覧末尾付近で展開してもスクロール位置と後続のトピック行の高さを保つ', async ({
   load
 }) => {

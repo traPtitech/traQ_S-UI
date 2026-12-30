@@ -25,42 +25,14 @@ export const test = base.extend<{
         })
       })
 
-      await page.route('**/api/v3/**', async route => {
-        const path = new URL(route.request().url()).pathname
-
-        if (path === '/api/v3/meta') {
-          await route.fulfill({
-            json: { canonicalOrigin: 'http://127.0.0.1:4175' }
-          })
-        } else if (path === '/api/v3/users/me') {
-          await route.fulfill({
-            json: {
-              id: 'me',
-              name: 'e2e',
-              displayName: 'E2E',
-              state: 1,
-              bot: false,
-              iconFileId: 'icon',
-              updatedAt: '2026-01-01T00:00:00Z',
-              groups: [],
-              homeChannel: null
-            }
-          })
-        } else if (
-          [
-            '/api/v3/users',
-            '/api/v3/groups',
-            '/api/v3/stamps',
-            '/api/v3/activity/onlines'
-          ].includes(path)
+      page.on('response', response => {
+        if (
+          response.status() === 501 &&
+          new URL(response.url()).pathname.startsWith('/api/v3/')
         ) {
-          await route.fulfill({ json: [] })
-        } else {
           errors.push(
-            `Unexpected API request: ${route.request().method()} ${path}`
+            `Unexpected API request: ${response.request().method()} ${response.url()}`
           )
-
-          await route.abort()
         }
       })
 
@@ -84,15 +56,16 @@ export const test = base.extend<{
       )
 
       const view = fixture.view ?? 'channels'
-      const scroller =
-        view === 'channels'
-          ? page.getByTestId('channels-tab').getByRole('region', {
-              name: 'チャンネル一覧'
-            })
-          : page.getByTestId(`${view}-scroll`)
+      const navigation = page.getByTestId('navigation-content')
+      const scroller = {
+        channels: navigation.getByRole('region', { name: 'チャンネル一覧' }),
+        home: navigation.locator(':scope > *'),
+        tree: page.getByTestId('tree-scroll')
+      }[view]
+
       await expect(scroller.locator('[data-key]').first()).toBeVisible()
 
-      if (fixture.view !== 'home') {
+      if (view !== 'home') {
         await expect
           .poll(async () => {
             const sample = await scroller.evaluate(sampleRows)

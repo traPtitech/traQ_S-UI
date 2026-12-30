@@ -1,13 +1,16 @@
-FROM --platform=$BUILDPLATFORM docker.io/library/node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 
 COPY package*.json ./
+COPY tools/typecheck/package.json ./tools/typecheck/
 COPY scripts/patch-dependencies.js ./scripts/
 COPY build/deepmerge ./build/deepmerge/
 RUN npm ci
 COPY . .
 RUN mkdir -p /app/.retained-release/assets
-RUN NODE_ENV=production npm run build:with-font
+ARG COMMIT_HASH=""
+ARG IS_RELEASE="false"
+RUN NODE_ENV=production COMMIT_HASH=${COMMIT_HASH} IS_RELEASE=${IS_RELEASE} npm run build:with-font
 
 
 FROM docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0

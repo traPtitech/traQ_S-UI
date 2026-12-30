@@ -8,7 +8,8 @@ import type { ChannelId, FileId } from '/@/types/entity-ids'
 import useFileMeta from './useFileMeta'
 
 const useFileThumbnail = (props: { fileId: FileId; channelId?: ChannelId }) => {
-  const { fileMeta, fileLink, fileRawPath, canShow } = useFileMeta(props)
+  const { fileMeta, fileLink, onFileLinkClick, fileRawPath, canShow } =
+    useFileMeta(props)
   const fileThumbnail = computed(() =>
     fileMeta.value?.thumbnails.find(t => t.type === ThumbnailType.Image)
   )
@@ -29,6 +30,7 @@ const useFileThumbnail = (props: { fileId: FileId; channelId?: ChannelId }) => {
   return {
     name,
     fileLink,
+    onFileLinkClick,
     canShow,
     fileThumbnailPath,
     fileThumbnailSize,

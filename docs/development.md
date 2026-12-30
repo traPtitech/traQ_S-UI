@@ -36,11 +36,17 @@ $ npm run husky:prepare
 
 ### ホットリロード環境
 
+**実行前に一度`$ npm run gen-fonts`を実行する必要があります**
+
 ```shell
 $ npm run dev
 ```
 
-**実行前に一度`$ npm run gen-fonts`を実行する必要があります**
+ローカルの traQ バックエンド（既定 `http://localhost:3000`、変更は `dev.config.ts`）に接続する場合:
+
+```shell
+$ npm run dev:local
+```
 
 ### コンポーネントの表示確認
 
