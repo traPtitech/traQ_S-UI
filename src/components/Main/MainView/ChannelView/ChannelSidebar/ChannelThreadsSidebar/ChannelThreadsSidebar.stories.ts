@@ -89,7 +89,6 @@ const meta = {
         id: channelId,
         name: channelId,
         parentId: null,
-        parentMessageId: null,
         children: [],
         topic: '',
         archived: false,

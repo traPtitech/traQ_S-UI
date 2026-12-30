@@ -14,6 +14,7 @@ import type { ChannelId, MessageId, ThreadChannelId } from '/@/types/entity-ids'
 
 export type ThreadChannelDetail = Channel & {
   parentId: string
+  creatorId: string
   parentMessageId: string
 }
 
@@ -27,10 +28,7 @@ interface SavedThreadDrafts {
 export const isThreadChannel = (
   channel: Channel
 ): channel is ThreadChannelDetail =>
-  'parentMessageId' in channel &&
-  typeof channel.parentMessageId === 'string' &&
-  !!channel.parentMessageId &&
-  !!channel.parentId
+  !!channel.parentId && !!channel.parentMessageId && !!channel.creatorId
 
 const getChannel = createSingleflight((id: ThreadChannelId) =>
   apis.getChannel(id)

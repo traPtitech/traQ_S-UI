@@ -165,6 +165,20 @@ test('applies changes received during pagination in order and preserves the crea
   expect(getChannel).toHaveBeenCalledExactlyOnceWith('thread-1')
 })
 
+test('uses the creator from the thread detail on creation', async () => {
+  getThreads.mockResolvedValue({ data: [] })
+  const { listState } = startList()
+  await flushPromises()
+
+  const created = thread(1)
+  getChannel.mockResolvedValue({ data: { ...created, parentId: 'channel' } })
+  wsListener.emit('THREAD_CREATED', { id: created.id })
+  await flushPromises()
+
+  expect(listState().threads).toEqual([created])
+  expect(getThreads).toHaveBeenCalledTimes(1)
+})
+
 test('ignores unrelated changes and late results from a previous session', async () => {
   getThreads.mockResolvedValue({ data: [thread(0)] })
   const { listState, restart } = startList()

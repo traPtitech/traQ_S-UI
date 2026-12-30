@@ -45,6 +45,7 @@ const channelResponse = (id: string) => ({
     name: 'remote name',
     parentId,
     parentMessageId: id === threadId ? parentMessageId : unrelatedId,
+    creatorId: 'creator',
     archived: false,
     force: false,
     topic: '',

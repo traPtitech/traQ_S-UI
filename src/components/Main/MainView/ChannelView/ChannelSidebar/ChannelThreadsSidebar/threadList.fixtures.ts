@@ -1,9 +1,6 @@
-import type {
-  Message,
-  ThreadChannel,
-  UnreadChannel,
-  User
-} from '@traptitech/traq'
+import type { Message, ThreadChannel, User } from '@traptitech/traq'
+
+import type { UnreadChannelState } from '/@/store/domain/subscription'
 
 export const mockThreadParentChannelId = '10000000-0000-4000-8000-000000000001'
 
@@ -173,7 +170,7 @@ const mockThreadUnreadStates = {
   '30000000-0000-4000-8000-000000000006': { count: 2, noticeable: false }
 }
 
-export const mockThreadUnreadChannels: UnreadChannel[] = Object.entries(
+export const mockThreadUnreadChannels: UnreadChannelState[] = Object.entries(
   mockThreadUnreadStates
 ).map(([channelId, unread]) => ({
   channelId,

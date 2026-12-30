@@ -12,13 +12,8 @@ import type { ChannelId, ThreadChannelId } from '/@/types/entity-ids'
 
 const pageSize = 100
 
-// 単体取得の Channel には作成者が含まれない。
-type ThreadListItem = Omit<ThreadChannel, 'creatorId'> & {
-  creatorId?: ThreadChannel['creatorId']
-}
-
 export interface ThreadListState {
-  threads: readonly ThreadListItem[] | undefined
+  threads: readonly ThreadChannel[] | undefined
   loading: boolean
   failed: boolean
 }
@@ -109,7 +104,7 @@ const useThreadListStorePinia = defineStore('domain/threadList', () => {
         parentMessageId: thread.parentMessageId,
         name: thread.name,
         archived: thread.archived,
-        creatorId: state.threads[index]?.creatorId
+        creatorId: thread.creatorId
       }
       const threads = [...state.threads]
       if (index === -1) threads.unshift(item)

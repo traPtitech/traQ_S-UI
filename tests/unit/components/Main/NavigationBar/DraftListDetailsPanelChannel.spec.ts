@@ -21,7 +21,6 @@ test('renders a thread draft using its fetched name and UUID link', async () => 
     id: '10000000-0000-4000-8000-000000000001',
     name: 'general',
     parentId: null,
-    parentMessageId: null,
     archived: false,
     force: false,
     topic: '',
@@ -35,6 +34,7 @@ test('renders a thread draft using its fetched name and UUID link', async () => 
     id: threadId,
     parentId: parent.id,
     parentMessageId: 'message-id',
+    creatorId: 'creator',
     name: 'discussion'
   }
   const getChannel = vi.spyOn(apis, 'getChannel').mockResolvedValue({

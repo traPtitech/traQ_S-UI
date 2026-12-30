@@ -12,14 +12,20 @@ const parent = {
   id: parentId,
   name: 'general',
   parentId: null,
-  parentMessageId: null,
   archived: false,
   force: false,
   topic: '',
   children: []
 }
 const response = (name = 'discussion') => ({
-  data: { ...parent, id: threadId, parentId, parentMessageId: 'message', name },
+  data: {
+    ...parent,
+    id: threadId,
+    parentId,
+    parentMessageId: 'message',
+    creatorId: 'creator',
+    name
+  },
   status: 200,
   statusText: 'OK',
   headers: new AxiosHeaders(),

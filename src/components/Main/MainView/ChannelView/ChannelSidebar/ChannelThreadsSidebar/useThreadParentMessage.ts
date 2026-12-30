@@ -4,6 +4,7 @@ import {
   type Ref,
   computed,
   inject,
+  onScopeDispose,
   provide,
   ref,
   shallowRef,
@@ -12,20 +13,64 @@ import {
 
 import { useIntersectionObserver } from '@vueuse/core'
 
-import { buildUserIconPath } from '/@/lib/apis'
+import apis, { buildUserIconPath } from '/@/lib/apis'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useUsersStore } from '/@/store/entities/users'
 import type { MessageId } from '/@/types/entity-ids'
 
-const requestedMessageIdsKey: InjectionKey<Ref<Set<MessageId> | undefined>> =
-  Symbol()
+const batchSize = 200
+type RequestParentMessage = (id: MessageId) => void
+const requestKey: InjectionKey<Ref<RequestParentMessage | undefined>> = Symbol()
 
 export const provideThreadParentMessages = () => {
-  const requestedMessageIds = shallowRef<Set<MessageId>>()
-  provide(requestedMessageIdsKey, requestedMessageIds)
+  const { messagesMap, extendMessagesMap } = useMessagesStore()
+  const request = shallowRef<RequestParentMessage>()
+  provide(requestKey, request)
+
+  let controller: AbortController | undefined
+  onScopeDispose(() => controller?.abort())
 
   return (enabled: boolean) => {
-    requestedMessageIds.value = enabled ? new Set() : undefined
+    controller?.abort()
+    request.value = undefined
+    if (!enabled) return
+
+    controller = new AbortController()
+    const { signal } = controller
+    const requested = new Set<MessageId>()
+    const pending: MessageId[] = []
+
+    const load = async (ids: MessageId[]) => {
+      try {
+        const { data } = await apis.queryMessages(
+          { messageIds: ids },
+          { signal }
+        )
+        if (!signal.aborted) {
+          extendMessagesMap(
+            data.filter(message => !messagesMap.value.has(message.id))
+          )
+        }
+      } catch {
+        // タブの再表示や再接続で再試行する。
+      }
+    }
+
+    const flush = () => {
+      if (signal.aborted) return
+
+      while (pending.length) {
+        void load(pending.splice(0, batchSize))
+      }
+    }
+
+    request.value = id => {
+      if (requested.has(id) || messagesMap.value.has(id)) return
+
+      requested.add(id)
+      pending.push(id)
+      if (pending.length === 1) requestAnimationFrame(flush)
+    }
   }
 }
 
@@ -33,11 +78,11 @@ export default function useThreadParentMessage(
   getMessageId: () => MessageId,
   card: Readonly<Ref<ComponentPublicInstance | null>>
 ) {
-  const { messagesMap, fetchMessage } = useMessagesStore()
+  const { messagesMap } = useMessagesStore()
   const { usersMap } = useUsersStore()
-  const requestedMessageIds = inject(requestedMessageIdsKey, null)
+  const request = inject(requestKey, null)
 
-  if (requestedMessageIds) {
+  if (request) {
     const isVisible = ref(false)
 
     useIntersectionObserver(card, ([entry]) => {
@@ -45,24 +90,9 @@ export default function useThreadParentMessage(
     })
 
     watch(
-      [getMessageId, isVisible, requestedMessageIds],
-      async ([messageId, visible, requested]) => {
-        if (
-          !visible ||
-          !requested ||
-          requested.has(messageId) ||
-          messagesMap.value.has(messageId)
-        ) {
-          return
-        }
-
-        requested.add(messageId)
-
-        try {
-          await fetchMessage({ messageId })
-        } catch {
-          // タブの再表示や再接続で再試行する。
-        }
+      [getMessageId, isVisible, request],
+      ([messageId, visible, requestMessage]) => {
+        if (visible) requestMessage?.(messageId)
       }
     )
   }

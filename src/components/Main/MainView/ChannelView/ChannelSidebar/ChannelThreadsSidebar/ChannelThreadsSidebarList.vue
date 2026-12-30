@@ -43,9 +43,7 @@
           :to="constructChannelPath(`${channelPath}/${thread.id}`)"
           :title="thread.name"
           :archived="thread.archived"
-          :creator-name="
-            thread.creatorId ? usersMap.get(thread.creatorId)?.name : undefined
-          "
+          :creator-name="usersMap.get(thread.creatorId)?.name"
           :unread="
             thread.archived ? undefined : unreadChannelsMap.get(thread.id)
           "

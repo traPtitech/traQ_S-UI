@@ -1,9 +1,8 @@
-import type { ThreadChannel, UnreadChannel } from '@traptitech/traq'
+import type { ThreadChannel } from '@traptitech/traq'
 
 import { defineComponent, ref } from 'vue'
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { AxiosError } from 'axios'
 import { createPinia, disposePinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
@@ -15,21 +14,23 @@ import {
 } from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadList.fixtures'
 import UnreadBadge from '/@/components/UI/UnreadBadge.vue'
 import type { WebSocketEvent } from '/@/lib/websocket/events'
+import type { UnreadChannelState } from '/@/store/domain/subscription'
 import { useThreadListStore } from '/@/store/domain/threadList'
 
-const { getThreads, getChannel, fetchMessage } = vi.hoisted(() => ({
+const { getThreads, getChannel, queryMessages } = vi.hoisted(() => ({
   getThreads: vi.fn(),
   getChannel: vi.fn(),
-  fetchMessage: vi.fn()
+  queryMessages: vi.fn()
 }))
 const shouldShowSidebar = ref(true)
 const messagesMap = ref(new Map(mockThreadParentMessages.map(m => [m.id, m])))
-const unreadChannelsMap = ref(new Map<string, UnreadChannel>())
+const unreadChannelsMap = ref(new Map<string, UnreadChannelState>())
 
 vi.mock(import('/@/lib/apis'), async importOriginal => {
   const original = await importOriginal()
   vi.spyOn(original.default, 'getThreads').mockImplementation(getThreads)
   vi.spyOn(original.default, 'getChannel').mockImplementation(getChannel)
+  vi.spyOn(original.default, 'queryMessages').mockImplementation(queryMessages)
   return original
 })
 const wsListener = await vi.hoisted(async () => {
@@ -67,7 +68,12 @@ vi.mock('/@/store/domain/subscription', () => ({
   useSubscriptionStore: () => ({ unreadChannelsMap })
 }))
 vi.mock('/@/store/entities/messages', () => ({
-  useMessagesStore: () => ({ messagesMap, fetchMessage })
+  useMessagesStore: () => ({
+    messagesMap,
+    extendMessagesMap: (messages: typeof mockThreadParentMessages) => {
+      for (const message of messages) messagesMap.value.set(message.id, message)
+    }
+  })
 }))
 vi.mock('/@/store/entities/users', () => ({
   useUsersStore: () => ({ usersMap: ref(new Map()) })
@@ -81,7 +87,7 @@ beforeEach(() => {
   unreadChannelsMap.value.clear()
   getThreads.mockReset()
   getChannel.mockReset()
-  fetchMessage.mockReset()
+  queryMessages.mockReset()
 })
 
 const CachedSidebar = defineComponent({
@@ -125,6 +131,11 @@ const mountSidebar = () => {
 test.each(['reopen', 'reconnect'])(
   'loads visible excerpts once and retries missing ones on %s',
   async retry => {
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+
     const observers = new Map<Element, IntersectionObserverCallback>()
     class TestIntersectionObserver {
       private target?: Element
@@ -150,19 +161,19 @@ test.each(['reopen', 'reconnect'])(
     )
     if (!uncachedMessage) throw new Error('Missing parent message fixture')
     messagesMap.value.delete(uncachedMessage.id)
-    const data = [cachedThread, uncachedThread]
+    const missingThread = {
+      ...uncachedThread,
+      id: 'missing',
+      parentMessageId: 'missing-message'
+    }
+    const data = [cachedThread, uncachedThread, missingThread]
     const initialPage = Promise.withResolvers<{ data: ThreadChannel[] }>()
     getThreads
       .mockReturnValueOnce(initialPage.promise)
       .mockResolvedValue({ data })
-    fetchMessage
-      .mockRejectedValueOnce(
-        Object.assign(new AxiosError(), { response: { status: 404 } })
-      )
-      .mockImplementationOnce(async () => {
-        messagesMap.value.set(uncachedMessage.id, uncachedMessage)
-        return uncachedMessage
-      })
+    queryMessages
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: [uncachedMessage] })
     const sidebar = mountSidebar()
     await flushPromises()
     expect(getThreads).not.toHaveBeenCalled()
@@ -175,7 +186,7 @@ test.each(['reopen', 'reconnect'])(
       '-createdAt',
       { signal: expect.any(AbortSignal) }
     )
-    expect(fetchMessage).not.toHaveBeenCalled()
+    expect(queryMessages).not.toHaveBeenCalled()
 
     expect(sidebar.get('[role="status"]').text()).toBe('読み込み中…')
     expect(getThreads).toHaveBeenCalledTimes(1)
@@ -207,10 +218,17 @@ test.each(['reopen', 'reconnect'])(
     expect(badge.text()).toBe(String(unread.count))
 
     await setCardVisibility(cachedThread.id)
-    expect(fetchMessage).not.toHaveBeenCalled()
+    expect(queryMessages).not.toHaveBeenCalled()
     await setCardVisibility(uncachedThread.id)
-    const request = { messageId: uncachedMessage.id }
-    expect(fetchMessage).toHaveBeenCalledExactlyOnceWith(request)
+    await setCardVisibility(missingThread.id)
+    vi.advanceTimersToNextFrame()
+    await flushPromises()
+    const request = {
+      messageIds: [uncachedMessage.id, missingThread.parentMessageId]
+    }
+    expect(queryMessages).toHaveBeenCalledExactlyOnceWith(request, {
+      signal: expect.any(AbortSignal)
+    })
     const uncachedText = card(uncachedThread.id).text()
     expect(uncachedText).toContain(uncachedThread.name)
     expect(uncachedText).not.toContain(uncachedMessage.content)
@@ -219,7 +237,8 @@ test.each(['reopen', 'reconnect'])(
 
     await setCardVisibility(uncachedThread.id, false)
     await setCardVisibility(uncachedThread.id)
-    expect(fetchMessage).toHaveBeenCalledTimes(1)
+    vi.advanceTimersToNextFrame()
+    expect(queryMessages).toHaveBeenCalledTimes(1)
 
     if (retry === 'reopen') {
       await sidebar
@@ -228,13 +247,19 @@ test.each(['reopen', 'reconnect'])(
       shouldShowSidebar.value = true
       await flushPromises()
       await setCardVisibility(uncachedThread.id)
+      await setCardVisibility(missingThread.id)
     } else {
       wsListener.emit('reconnect')
       await flushPromises()
     }
 
-    expect(fetchMessage).toHaveBeenCalledTimes(2)
-    expect(fetchMessage).toHaveBeenLastCalledWith(request)
+    vi.advanceTimersToNextFrame()
+    await flushPromises()
+    expect(card(missingThread.id).find('time').exists()).toBe(false)
+    expect(queryMessages).toHaveBeenCalledTimes(2)
+    expect(queryMessages).toHaveBeenLastCalledWith(request, {
+      signal: expect.any(AbortSignal)
+    })
     expect(card(uncachedThread.id).text()).toContain(uncachedMessage.content)
   }
 )

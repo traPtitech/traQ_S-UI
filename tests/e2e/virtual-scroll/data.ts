@@ -23,7 +23,6 @@ const channel = (id: string, overrides: Partial<Channel> = {}): Channel => ({
   id,
   name: id,
   parentId: null,
-  parentMessageId: null,
   children: [],
   archived: false,
   force: false,

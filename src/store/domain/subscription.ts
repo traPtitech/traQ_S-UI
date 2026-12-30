@@ -29,10 +29,20 @@ import type {
 import { useMeStore } from './me'
 import { useViewStatesStore } from './viewStates'
 
+export type UnreadChannelState = Pick<
+  UnreadChannel,
+  | 'channelId'
+  | 'count'
+  | 'noticeable'
+  | 'since'
+  | 'updatedAt'
+  | 'oldestMessageId'
+>
+
 const isBadgingAPISupported = checkBadgeAPISupport()
 
 const updateBadge = async (
-  unreadChannelsMap: Map<ChannelId, UnreadChannel>
+  unreadChannelsMap: Map<ChannelId, UnreadChannelState>
 ) => {
   if (!isBadgingAPISupported) return
 
@@ -54,7 +64,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   const viewStatesStore = useViewStatesStore()
 
   const unreadChannelsMap = ref(
-    new Map<ChannelId | DMChannelId, UnreadChannel>()
+    new Map<ChannelId | DMChannelId, UnreadChannelState>()
   )
 
   const unreadChannelsMapFetched = ref(false)
@@ -64,7 +74,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   )
 
   const setUnreadChannelsMap = (
-    newUnreadChannelsMap: Map<ChannelId, UnreadChannel>
+    newUnreadChannelsMap: Map<ChannelId, UnreadChannelState>
   ) => {
     unreadChannelsMap.value = newUnreadChannelsMap
     unreadChannelsMapFetched.value = true
