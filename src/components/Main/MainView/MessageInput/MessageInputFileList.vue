@@ -5,30 +5,23 @@
       :key="i"
       :attachment="attachment"
       :class="$style.element"
-      @item-remove="removeAttachmentAt(i)"
+      @item-remove="emit('remove', i)"
     />
   </div>
 </template>
 
 <script lang="ts" setup>
-import { toRef } from 'vue'
-
-import useMessageInputStateAttachment from '/@/composables/messageInputState/useMessageInputStateAttachment'
-import type { VirtualChannelId } from '/@/store/ui/messageInputStateStore'
-import { useToastStore } from '/@/store/ui/toast'
-import type { ChannelId } from '/@/types/entity-ids'
+import type { Attachment } from '/@/store/ui/messageInputStateStore'
 
 import MessageInputFileListItem from './MessageInputFileListItem.vue'
 
-const props = defineProps<{
-  channelId: ChannelId | VirtualChannelId
+defineProps<{
+  attachments: readonly Attachment[]
 }>()
 
-const { addErrorToast } = useToastStore()
-const { attachments, removeAttachmentAt } = useMessageInputStateAttachment(
-  toRef(props, 'channelId'),
-  addErrorToast
-)
+const emit = defineEmits<{
+  (e: 'remove', index: number): void
+}>()
 </script>
 
 <style lang="scss" module>
