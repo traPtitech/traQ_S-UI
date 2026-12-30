@@ -56,7 +56,7 @@ const thumbnailDataUrl = useObjectURL(
   @include background-primary;
   max-width: 128px;
   min-width: 80px;
-  height: 88px;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -20,7 +20,7 @@
     </div>
     <div
       ref="navigationRef"
-      :style="{ width: `${navigationWidth}px` }"
+      :style="{ '--navigation-content-width': `${navigationWidth}px` }"
       :class="[$style.navigations, { [$style.hidden]: isNavigationClosed }]"
     >
       <NavigationContent
@@ -110,6 +110,7 @@ $ephemeralNavigationMinHeight: 64px;
 .navigations {
   display: flex;
   flex-direction: column;
+  width: var(--navigation-content-width);
   min-width: 0;
   flex: 1;
 }

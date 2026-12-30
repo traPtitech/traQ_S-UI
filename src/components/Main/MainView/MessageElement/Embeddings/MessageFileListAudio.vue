@@ -1,5 +1,5 @@
 <template>
-  <router-link :to="fileLink" :class="$style.container">
+  <a :href="fileLink" :class="$style.container" @click="onFileLinkClick">
     <div :class="$style.header">
       <AudioPlayerPlayButton
         v-model:is-playing="isPlaying"
@@ -54,7 +54,7 @@
     <div v-else-if="wasUnsupportedType" :class="$style.error">
       対応していないファイル形式でした
     </div>
-  </router-link>
+  </a>
 </template>
 
 <script lang="ts" setup>
@@ -82,7 +82,8 @@ const props = withDefaults(
 )
 
 const { usersMap } = useUsersStore()
-const { fileLink, name, fileWaveformPath } = useFileWaveform(props)
+const { fileLink, onFileLinkClick, name, fileWaveformPath } =
+  useFileWaveform(props)
 const { fileMeta, fileRawPath, canShow } = useFileMeta(props)
 const {
   cantPlay,

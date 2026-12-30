@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div :data-layout-pending="pending || undefined">
     <div :class="$style.imageContainer">
       <MessageFileListImage
         v-for="meta in fileMetaDataState.images"
@@ -52,8 +52,10 @@ const props = withDefaults(
   }
 )
 
-const { fileMetaDataState } = useFileMetaList(props)
-const showLargeImage = computed(() => fileMetaDataState.images.length === 1)
+const { fileMetaDataState, pending } = useFileMetaList(props)
+const showLargeImage = computed(
+  () => !pending.value && fileMetaDataState.images.length === 1
+)
 </script>
 
 <style lang="scss" module>
