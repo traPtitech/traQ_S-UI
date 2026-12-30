@@ -39,11 +39,7 @@
       v-if="hasEditPermission"
       icon-name="pencil"
       icon-mdi
-      :label="
-        isParentArchived
-          ? '名前を変更（親チャンネルがアーカイブ済み）'
-          : '名前を変更'
-      "
+      label="名前を変更"
       :disabled="disableEdit || isParentArchived"
       :aria-disabled="disableEdit || isParentArchived"
       role="menuitem"

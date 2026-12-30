@@ -338,7 +338,7 @@ describe('ThreadHeaderToolsMenu', () => {
     expect(wrapper.text()).not.toContain('アーカイブ解除')
     const rename = wrapper
       .findAll('[role="menuitem"]')
-      .find(item => item.text().includes('名前を変更'))
+      .find(item => item.text() === '名前を変更')
     expect(rename?.attributes('aria-disabled')).toBe('true')
     await rename?.trigger('click')
     expect(wrapper.emitted('rename')).toBeUndefined()
