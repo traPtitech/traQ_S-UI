@@ -132,11 +132,12 @@ const useRouteWatcher = () => {
     }
 
     if (channelsMap.value.has(pathOrId)) {
-      return router.replace({
+      await router.replace({
         path: channelIdToLink(id) as string,
         query: route.query,
         hash: route.hash
       })
+      return true
     }
 
     changePrimaryViewToChannel({
