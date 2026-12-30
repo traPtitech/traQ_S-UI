@@ -82,6 +82,24 @@ describe('useConnectionStatus', () => {
     expect(status.value).toBe('recovered')
   })
 
+  it('cancels pending reconnects and clears notices on logout', async () => {
+    const { ws, status } = await setup()
+    const previous = Socket.latest
+    previous.close(1012)
+    expect(status.value).toBe('restarting')
+
+    ws.disconnect()
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(Socket.latest).toBe(previous)
+    expect(status.value).toBeUndefined()
+
+    const connecting = ws.connect()
+    Socket.latest.open()
+    await connecting
+    expect(Socket.latest).not.toBe(previous)
+    expect(status.value).toBeUndefined()
+  })
+
   it('ignores brief interruptions', async () => {
     const { status } = await setup()
     Socket.latest.close()

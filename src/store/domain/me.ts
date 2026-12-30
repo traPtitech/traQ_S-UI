@@ -1,4 +1,4 @@
-import type { MyUserDetail } from '@traptitech/traq'
+import type { MyUserDetail, PostLoginRequest } from '@traptitech/traq'
 
 import { computed, ref, toRefs } from 'vue'
 import { useRouter } from 'vue-router'
@@ -12,9 +12,11 @@ import { createSingleflight } from '/@/lib/basic/async'
 import { wait } from '/@/lib/basic/timer'
 import { deleteToken } from '/@/lib/notification/notification'
 import { telemetry } from '/@/lib/telemetry'
-import { wsListener } from '/@/lib/websocket'
+import { ws, wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { UserId } from '/@/types/entity-ids'
+
+export const sessionInvalidated = Symbol('sessionInvalidated')
 
 export type IDBState = {
   detail: Readonly<MyUserDetail> | undefined
@@ -39,12 +41,26 @@ const useMeStorePinia = defineStore('domain/me', () => {
 
   const retrying = ref(false)
   let session = 0
+  let refreshRequested = false
+  let pendingLogout: Promise<void> | undefined
+
+  const invalidateSession = () => {
+    session++
+    retrying.value = false
+    refreshRequested = false
+  }
+
+  const login = async (credentials: PostLoginRequest) => {
+    await apis.login(undefined, credentials)
+    invalidateSession()
+  }
 
   const loadMe = async (currentSession: number) => {
     let delay = 1000
 
     while (currentSession === session) {
       try {
+        refreshRequested = false
         const { data } = await apis.getMe({ timeout: 10000 })
         return data
       } catch (error) {
@@ -75,11 +91,15 @@ const useMeStorePinia = defineStore('domain/me', () => {
   // 初期表示と WS 復旧時の取得が重なってもリトライは一本にまとめる
   const requestMe = createSingleflight(async (currentSession: number) => {
     try {
-      const data = await loadMe(currentSession)
+      let data: MyUserDetail | undefined
 
-      // 遅れて完了した IndexedDB の復元で最新の認証結果が上書きされるのを防ぐ
-      await restored
-      if (currentSession !== session) return
+      do {
+        data = await loadMe(currentSession)
+
+        // 遅れて完了した IndexedDB の復元で最新の認証結果が上書きされるのを防ぐ
+        await restored
+        if (currentSession !== session) return
+      } while (refreshRequested && data)
 
       state.detail = data
 
@@ -96,37 +116,55 @@ const useMeStorePinia = defineStore('domain/me', () => {
 
   const fetchMe = async (
     riseAuthError = true
-  ): Promise<MyUserDetail | undefined> => {
+  ): Promise<MyUserDetail | undefined | typeof sessionInvalidated> => {
+    // ログアウト中の WS 再接続でユーザー情報が復元されるのを防ぐ
+    if (pendingLogout) return sessionInvalidated
+
     const currentSession = session
     const [data] = await requestMe(currentSession)
 
-    if (!data && riseAuthError && currentSession === session) {
+    if (currentSession !== session) return sessionInvalidated
+
+    if (!data && riseAuthError) {
       router.push('/login')
     }
 
     return data
   }
 
-  const logout = async ({
-    allSession = false
-  }: { allSession?: boolean } = {}) => {
-    session++
-    retrying.value = false
-    state.detail = undefined
+  const performLogout = async (allSession: boolean) => {
+    invalidateSession()
     await apis.logout(undefined, allSession)
+
+    ws.disconnect()
+    await restored
+    state.detail = undefined
     deleteToken()
+  }
+
+  const logout = ({ allSession = false }: { allSession?: boolean } = {}) => {
+    pendingLogout ??= performLogout(allSession).finally(() => {
+      pendingLogout = undefined
+    })
+
+    return pendingLogout
   }
 
   const onUserUpdated = (userId: UserId) => {
     if (myId.value !== userId) return
+
+    refreshRequested = true
     fetchMe()
   }
+
   wsListener.on('USER_UPDATED', ({ id }) => {
     onUserUpdated(id)
   })
+
   wsListener.on('USER_ICON_UPDATED', ({ id }) => {
     onUserUpdated(id)
   })
+
   wsListener.on('reconnect', () => {
     fetchMe()
   })
@@ -136,6 +174,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
     myId,
     retrying,
     fetchMe,
+    login,
     logout
   }
 })

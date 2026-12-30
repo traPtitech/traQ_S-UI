@@ -28,10 +28,17 @@ export const useConnectionStatus = (
     disconnected.value = false
   }
 
+  const onReset = () => {
+    notice.value = undefined
+    disconnected.value = false
+  }
+
+  ws.addEventListener('reset', onReset)
   ws.addEventListener('disconnect', onDisconnect)
   ws.addEventListener('reconnect', onReconnect)
 
   onScopeDispose(() => {
+    ws.removeEventListener('reset', onReset)
     ws.removeEventListener('disconnect', onDisconnect)
     ws.removeEventListener('reconnect', onReconnect)
   })

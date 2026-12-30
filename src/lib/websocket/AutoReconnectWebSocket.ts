@@ -22,7 +22,9 @@ interface EventMap {
   message: CustomEvent<unknown>
   disconnect: CustomEvent<number | undefined>
   reconnect: Event
+  reset: Event
 }
+
 type TypedEventListener<T extends keyof EventMap> = (ev: EventMap[T]) => void
 
 export default class AutoReconnectWebSocket {
@@ -36,8 +38,7 @@ export default class AutoReconnectWebSocket {
   private readonly options: Readonly<Options>
 
   private readonly replayArgs = new Map<WebSocketCommand, readonly string[]>()
-  private isInitialConnectionEstablished = false
-  private reconnecting = false
+  private reconnecting?: symbol
 
   private debugCloseCode?: number
 
@@ -78,8 +79,9 @@ export default class AutoReconnectWebSocket {
     if (
       socket?.readyState !== WebSocket.OPEN ||
       this.heartbeatTimeout !== undefined
-    )
+    ) {
       return
+    }
 
     socket.send('ping')
     this.heartbeatTimeout = setTimeout(() => {
@@ -139,7 +141,7 @@ export default class AutoReconnectWebSocket {
             return
           }
 
-          if (this.isInitialConnectionEstablished) {
+          if (this.reconnecting) {
             this.eventTarget.dispatchEvent(new Event('reconnect'))
           }
 
@@ -200,26 +202,42 @@ export default class AutoReconnectWebSocket {
     )
   }
 
+  disconnect() {
+    this.reconnecting = undefined
+    this.debugCloseCode = undefined
+    this.stopHeartbeat()
+    this.replayArgs.clear()
+
+    const socket = this.socket
+    this.socket = undefined
+    socket?.close()
+    this.eventTarget.dispatchEvent(new Event('reset'))
+  }
+
   async connect() {
     if (this.reconnecting || this.isOpenOrConnecting) return
 
     await this.setupSocket()
-    this.isInitialConnectionEstablished = true
   }
 
   private async reconnect(code?: number) {
     if (this.reconnecting) return
-    this.reconnecting = true
+
+    const attempt = Symbol()
+    this.reconnecting = attempt
+
     this.eventTarget.dispatchEvent(
       new CustomEvent('disconnect', { detail: code })
     )
 
     let count = 0
-    while (!this.isOpen) {
+
+    while (this.reconnecting === attempt && !this.isOpen) {
       const delay = this.getReconnectDelay(count)
       count++
       await wait(delay)
 
+      if (this.reconnecting !== attempt) return
       if (this.isOpen) break
 
       if (this.debugCloseCode === undefined) {
@@ -227,7 +245,7 @@ export default class AutoReconnectWebSocket {
       }
     }
 
-    this.reconnecting = false
+    if (this.reconnecting === attempt) this.reconnecting = undefined
   }
 
   closeForDebug(code = 1006) {
