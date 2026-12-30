@@ -2,7 +2,7 @@
   <component
     :is="
       featureFlags.message_scroll_anchor.enabled
-        ? VirtualChannelMessages
+        ? TimelineChannelMessages
         : LegacyChannelMessages
     "
     v-if="!restoring"
@@ -19,7 +19,7 @@ import { computed, useTemplateRef } from 'vue'
 import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
-import VirtualChannelMessages from './VirtualChannelMessages.vue'
+import TimelineChannelMessages from './TimelineChannelMessages.vue'
 import LegacyChannelMessages from './legacy/LegacyChannelMessages.vue'
 
 const props = defineProps<{
@@ -32,7 +32,7 @@ const props = defineProps<{
 const { featureFlags, restoring } = useFeatureFlagSettings()
 const messages =
   useTemplateRef<
-    InstanceType<typeof VirtualChannelMessages | typeof LegacyChannelMessages>
+    InstanceType<typeof TimelineChannelMessages | typeof LegacyChannelMessages>
   >('messages')
 
 defineExpose({
