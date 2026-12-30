@@ -2,9 +2,11 @@
   <div
     :class="$style.app"
     :data-is-mobile="$boolAttr(isMobile)"
+    :style="{ '--connection-banner-height': bannerHeight + 'px' }"
     :data-connection-status="connectionStatus"
   >
     <ConnectionStatusBanner
+      ref="banner"
       :class="$style.connectionBanner"
       :status="connectionStatus"
     />
@@ -21,7 +23,7 @@
 
 <script lang="ts">
 import type { Ref } from 'vue'
-import { computed, watch, watchEffect } from 'vue'
+import { computed, useTemplateRef, watch, watchEffect } from 'vue'
 
 import useDocumentTitle from '/@/composables/document/useDocumentTitle'
 import useHtmlDataset from '/@/composables/document/useHtmlDataset'
@@ -88,6 +90,8 @@ ${Object.entries(style.value)
 </script>
 
 <script lang="ts" setup>
+import { useElementSize } from '@vueuse/core'
+
 import ConnectionStatusBanner from '/@/components/ConnectionStatusBanner.vue'
 import StampPickerContainer from '/@/components/Main/StampPicker/StampPickerContainer.vue'
 import ModalContainer from '/@/components/Modal/ModalContainer.vue'
@@ -97,6 +101,9 @@ import { useTelemetrySnapshots } from '/@/composables/useTelemetrySnapshots'
 import { ws } from '/@/lib/websocket'
 import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
 import { useMeStore } from '/@/store/domain/me'
+
+const banner = useTemplateRef('banner')
+const { height: bannerHeight } = useElementSize(banner)
 
 const { retrying } = useMeStore()
 const connectionStatus = useConnectionStatus(ws, retrying)
@@ -138,7 +145,6 @@ useThemeStyleTag(themeVariables)
 
 .app {
   @include background-secondary;
-  --connection-banner-height: 26px;
   position: fixed;
   top: 0;
   right: 0;
@@ -161,7 +167,6 @@ useThemeStyleTag(themeVariables)
 .connectionBanner {
   position: absolute;
   inset: auto 0 100%;
-  height: var(--connection-banner-height);
   transform: translateY(var(--connection-banner-offset, 0px));
 }
 </style>

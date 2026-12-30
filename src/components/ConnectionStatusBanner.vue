@@ -53,7 +53,6 @@ const messages = {
   @include background-accent-primary;
   @include color-common-text-white-primary;
   display: grid;
-  height: 100%;
 
   &[data-status='offline'],
   &[data-status='reconnecting'],
