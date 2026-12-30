@@ -15,8 +15,9 @@ vi.mock('/@/composables/qall/useQall', () => ({
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
   useLiveKitSDK: vi.fn()
 }))
+const users = vi.hoisted(() => new Map<string, { id: string }>())
 vi.mock('/@/store/entities/users', () => ({
-  useUsersStore: () => ({ usersMap: ref(new Map()) })
+  useUsersStore: () => ({ usersMap: ref(users) })
 }))
 
 describe('QallView', () => {
@@ -33,7 +34,6 @@ describe('QallView', () => {
       })
     })
     qall.value = {
-      cardTracksMap: ref(new Map()),
       callingChannel: ref('channel'),
       leaveQall: vi.fn(),
       addScreenShareTrack: vi.fn(),
@@ -50,7 +50,7 @@ describe('QallView', () => {
       isMicStarting: ref(false),
       isCameraStarting: ref(false),
       isScreenShareStarting: ref(false),
-      participantIdentities: ref([]),
+      participantDevices: ref([]),
       isSubView: ref(false)
     }
   })
@@ -59,7 +59,10 @@ describe('QallView', () => {
     shallowMount(QallView, {
       global: {
         plugins: [pinia],
-        stubs: { QallMessageView: { template: '<div><slot /></div>' } }
+        stubs: {
+          QallMessageView: { template: '<div><slot /></div>' },
+          ClickOutside: false
+        }
       }
     })
 
@@ -87,6 +90,31 @@ describe('QallView', () => {
       image,
       expect.any(Function)
     )
+  })
+
+  it('lists the devices of the people it knows', async () => {
+    users.set('alice', { id: 'alice' })
+    onTestFinished(() => users.clear())
+    const [pc, phone, unknown] = [
+      { identity: 'pc', userId: 'alice' },
+      { identity: 'phone', userId: 'alice' },
+      { identity: 'unknown', userId: 'bob' }
+    ]
+    qall.value['participantDevices'] = ref([pc, phone, unknown])
+    const wrapper = mountView()
+    wrapper
+      .findAllComponents({ name: 'CallControlButtonSmall' })
+      .find(b => b.props('icon') === 'account-multiple')
+      ?.props('onClick')()
+    await nextTick()
+
+    const rows = wrapper.findAllComponents({ name: 'ParticipantList' })
+    expect(
+      rows.map(r => [r.props('participant').id, r.props('device')])
+    ).toEqual([
+      ['alice', pc],
+      ['alice', phone]
+    ])
   })
 
   it('opens where the browser gives no devices', async () => {

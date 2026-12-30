@@ -4,36 +4,32 @@ import type { User } from '@traptitech/traq'
 import { computed } from 'vue'
 
 import UserIcon from '/@/components/UI/UserIcon.vue'
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import type { ParticipantDevice } from '/@/composables/qall/useQall'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
-import type { DevicePosition } from '/@/lib/qall/identity'
 
-const { participant, trackInfo, device } = defineProps<{
+const { participant, device } = defineProps<{
   participant: User
-  trackInfo: TrackInfo
-  device?: DevicePosition
+  device: ParticipantDevice
 }>()
 
-const { getVolume, setVolume } = useQallVolume()
+const { getVolume, isVolumeSaved, setVolume } = useQallVolume()
 
-// 自分の音は鳴らさないので、音量は変えられない
-const isLocal = computed(() => !trackInfo.isRemote)
-const hasOtherDevices = computed(() => (device?.count ?? 1) > 1)
 const deviceLabel = computed(() => {
-  if (isLocal.value) return 'この端末'
-  return hasOtherDevices.value ? `端末${device?.number}` : undefined
+  if (device.isLocal) return 'この端末'
+  const { number, count } = device.position
+  return count > 1 ? `端末${number}` : undefined
 })
-/** 1台だけなら、次の通話でも使えるようその人の音量として保存する */
-const isVolumePerDevice = hasOtherDevices
+// 自分の音は鳴らさないので、音量は変えられない
+const hasVolume = computed(() => !device.isLocal && !!device.microphone)
 const volumeLabel = computed(() =>
-  isVolumePerDevice.value
-    ? `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
-    : `${participant.displayName} の音量`
+  isVolumeSaved(device)
+    ? `${participant.displayName} の音量`
+    : `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
 )
 
 const minValue = 0
 const maxValue = 2
-const volume = computed(() => getVolume(trackInfo))
+const volume = computed(() => getVolume(device))
 
 const sliderStyle = computed(() => {
   const percent = ((volume.value - minValue) / (maxValue - minValue)) * 100
@@ -50,9 +46,7 @@ const sliderStyle = computed(() => {
 })
 const onInput = (e: Event) => {
   if (!(e.target instanceof HTMLInputElement)) return
-  setVolume(trackInfo, Number(e.target.value), {
-    perDevice: isVolumePerDevice.value
-  })
+  setVolume(device, Number(e.target.value))
 }
 </script>
 
@@ -70,7 +64,7 @@ const onInput = (e: Event) => {
     </div>
     <div :class="$style.rightSide">
       <input
-        v-if="!isLocal"
+        v-if="hasVolume"
         :value="volume"
         type="range"
         :min="minValue"

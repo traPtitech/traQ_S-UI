@@ -2126,7 +2126,7 @@ describe('useLiveKitSDK sessions', () => {
     })
     expect(addInfoToast.mock.calls).toEqual([
       ['ノイズ抑制を使えなかったため、ブラウザのノイズ抑制を使います'],
-      ['ノイズゲートを読み込めなかったため、ノイズゲートなしでマイクを使います']
+      ['ノイズゲートを使えなかったため、ノイズゲートなしでマイクを使います']
     ])
   })
 
@@ -2140,7 +2140,29 @@ describe('useLiveKitSDK sessions', () => {
     })
     expect(worklet.createSpeexNode).not.toHaveBeenCalled()
     expect(sdk.isMicOn.value).toBe(true)
+    expect(addInfoToast.mock.calls).toEqual([
+      ['ノイズ抑制を使えなかったため、ブラウザのノイズ抑制を使います']
+    ])
   })
+
+  it.each([
+    [
+      -50,
+      [['ノイズゲートを使えなかったため、ノイズゲートなしでマイクを使います']]
+    ],
+    [-100, []]
+  ])(
+    'tells the user if a noise gate of %s dB cannot run here',
+    async (threshold, notices) => {
+      rtcSettings.noiseGateThreshold.value = threshold
+
+      await join('a')
+
+      expect(worklet.createNoiseGateNode).not.toHaveBeenCalled()
+      expect(sdk.isMicOn.value).toBe(true)
+      expect(addInfoToast.mock.calls).toEqual(notices)
+    }
+  )
 
   it('uses the microphone without the noise gate if it cannot be loaded', async () => {
     worklet.supported = true
@@ -2155,7 +2177,7 @@ describe('useLiveKitSDK sessions', () => {
     expect(sdk.isMicOn.value).toBe(true)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
     const notice =
-      'ノイズゲートを読み込めなかったため、ノイズゲートなしでマイクを使います'
+      'ノイズゲートを使えなかったため、ノイズゲートなしでマイクを使います'
     expect(addInfoToast.mock.calls).toEqual([[notice]])
 
     // 同じ通話でマイクを用意し直しても、もう知らせない
@@ -4492,7 +4514,9 @@ describe('useLiveKitSDK sessions', () => {
 
     room(0).remoteParticipants.set(effect.identity, effect)
     room(0).emit(RoomEvent.ParticipantConnected, effect)
-    expect(sdk.participantIdentities.value).toEqual(['me_device'])
+    expect(sdk.participants.value).toEqual([
+      { identity: 'me_device', isLocal: true }
+    ])
     room(0).remoteParticipants.delete(effect.identity)
     room(0).emit(RoomEvent.ParticipantDisconnected, effect)
     await settle()

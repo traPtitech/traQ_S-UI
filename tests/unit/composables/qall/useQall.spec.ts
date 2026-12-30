@@ -112,6 +112,46 @@ describe('useQall', () => {
     expect(getParticipantUserIds('other')).toEqual([])
   })
 
+  it('lists every device in the call, whether or not it uses a microphone', async () => {
+    const device = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+    const [pc, phone] = [`alice_${device(1)}`, `alice_${device(2)}`]
+    const bob = `bob_${device(3)}`
+    const info = (identity: string, kind: string, source: string) =>
+      ({ identity, trackPublication: { kind, source } }) as unknown as TrackInfo
+    const microphone = info(phone, 'audio', 'microphone')
+    setSdk({
+      participants: ref(
+        [phone, bob, pc].map(identity => ({
+          identity,
+          isLocal: identity === phone
+        }))
+      ),
+      screenShareTrackSidMap: ref(new Map()),
+      tracksMap: ref(
+        new Map([
+          ['TR_mic', microphone],
+          ['TR_camera', info(bob, 'video', 'camera')],
+          ['TR_shareAudio', info(bob, 'audio', 'screen_share_audio')]
+        ])
+      )
+    })
+    const { useQall } = await import('/@/composables/qall/useQall')
+
+    expect(
+      useQall().participantDevices.value.map(d => [
+        d.identity,
+        d.userId,
+        d.isLocal,
+        d.position.number,
+        d.microphone
+      ])
+    ).toEqual([
+      [pc, 'alice', false, 1, undefined],
+      [phone, 'alice', true, 2, microphone],
+      [bob, 'bob', false, 1, undefined]
+    ])
+  })
+
   it('shows cards for people, not for effects or the sound of a share', async () => {
     const info = (identity: string, kind: string, source = '') =>
       ({ identity, trackPublication: { kind, source } }) as unknown as TrackInfo

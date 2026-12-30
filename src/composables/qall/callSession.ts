@@ -30,6 +30,13 @@ export type TrackInfo = (
   identity: string
 }
 
+/** 通話にいる端末。同じ人が複数の端末で参加することもある */
+export type CallParticipant = {
+  identity: string
+  /** この端末か */
+  isLocal: boolean
+}
+
 export type VideoKind = 'camera' | 'screenShare'
 type StartKind = VideoKind | 'microphone'
 
@@ -61,7 +68,7 @@ export class CallSession {
   readonly joined = ref(false)
   /** 受信しているトラックと、自分が公開しているトラック。SIDをキーにする */
   readonly tracks: Map<string, TrackInfo> = reactive(new Map())
-  readonly participantIdentities = shallowRef<string[]>([])
+  readonly participants = shallowRef<CallParticipant[]>([])
   readonly speakerIdentities = shallowRef<
     { identity: string; name?: string }[]
   >([])

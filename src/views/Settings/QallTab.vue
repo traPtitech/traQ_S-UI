@@ -75,15 +75,15 @@
       <h3 :class="$style.heading">出力デバイス</h3>
       <div>
         <template v-if="isOutputDeviceSelectable">
-          <p v-if="needsPermission">
-            入力デバイスの欄からマイクの使用を許可すると表示されます。
-          </p>
+          <!-- マイクを許可しなくても既定に戻せるよう、一覧がなくても出す -->
           <FormSelector
-            v-else-if="!fetchFailed"
             v-model="state.audioOutputDeviceId"
             :options="audioOutputDeviceOptions"
           />
-          <p v-else>デバイスが取得できませんでした。</p>
+          <p v-if="needsPermission">
+            ほかのデバイスは、入力デバイスの欄からマイクの使用を許可すると表示されます。
+          </p>
+          <p v-else-if="fetchFailed">デバイスが取得できませんでした。</p>
         </template>
         <p v-else>
           このブラウザでは出力デバイスを選べません。端末やブラウザの設定で選ばれているデバイスから再生されます。
@@ -117,7 +117,15 @@
         :format="formatNoiseGateThreshold"
         :class="$style.noiseGate"
       />
-      <p v-else>利用している端末はノイズゲートに対応していません。</p>
+      <template v-else>
+        <p>利用している端末はノイズゲートに対応していません。</p>
+        <FormButton
+          v-if="state.noiseGateThreshold > -100"
+          label="ノイズゲートを無効にする"
+          type="secondary"
+          @click="state.noiseGateThreshold = -100"
+        />
+      </template>
     </section>
     <NoiseSuppression
       v-model="state.noiseSuppression"
@@ -153,7 +161,8 @@ const withSelected = (options: Option[], selected: string, label: string) =>
 const deviceOptions = (
   name: 'マイク' | 'スピーカー',
   devices: MediaDeviceInfo[],
-  selected: string
+  selected: string,
+  isListKnown = true
 ) =>
   withSelected(
     [
@@ -164,7 +173,7 @@ const deviceOptions = (
         .map(d => ({ key: d.label, value: d.deviceId }))
     ],
     selected,
-    `選択中の${name}（接続されていません）`
+    `選択中の${name}${isListKnown ? '（接続されていません）' : ''}`
   )
 
 const useDevicesInfo = () => {
@@ -251,6 +260,9 @@ const useDevicesInfo = () => {
   return {
     fetchFailed,
     needsPermission,
+    isListKnown: computed(
+      () => devices.value.length > 0 && !needsPermission.value
+    ),
     requestPermission,
     audioInputDevices,
     audioOutputDevices
@@ -322,6 +334,7 @@ const formatNoiseGateThreshold = (v: number) => `${v}dB`
 const {
   fetchFailed,
   needsPermission,
+  isListKnown,
   requestPermission,
   audioInputDevices,
   audioOutputDevices
@@ -336,7 +349,8 @@ const audioOutputDeviceOptions = computed(() =>
   deviceOptions(
     'スピーカー',
     audioOutputDevices.value,
-    state.audioOutputDeviceId
+    state.audioOutputDeviceId,
+    isListKnown.value
   )
 )
 const { isTtsSupported, voiceOptions } = useVoices()

@@ -61,9 +61,7 @@ const session = shallowRef<CallSession>()
 const tracksMap = computed(
   (): ReadonlyMap<string, TrackInfo> => session.value?.tracks ?? new Map()
 )
-const participantIdentities = computed(
-  () => session.value?.participantIdentities.value ?? []
-)
+const participants = computed(() => session.value?.participants.value ?? [])
 const speakerIdentities = computed(
   () => session.value?.speakerIdentities.value ?? []
 )
@@ -97,11 +95,11 @@ const receivedAudio = computed(() => session.value?.receivedAudio)
  */
 const updateParticipants = (target: CallSession) => {
   const { localParticipant, remoteParticipants } = target.room
-  const participants = [localParticipant, ...remoteParticipants.values()]
-  target.participantIdentities.value = participants
-    .map(p => p.identity)
-    .filter(identity => identity !== '' && !isSoundboardIdentity(identity))
-  target.screenSharePairs.value = participants.flatMap(getScreenSharePairs)
+  const connected = [localParticipant, ...remoteParticipants.values()]
+  target.participants.value = connected
+    .filter(p => p.identity !== '' && !isSoundboardIdentity(p.identity))
+    .map(p => ({ identity: p.identity, isLocal: p === localParticipant }))
+  target.screenSharePairs.value = connected.flatMap(getScreenSharePairs)
 }
 
 function handleTrackSubscribed(
@@ -229,8 +227,8 @@ function handleParticipantConnected(
   participant: Participant
 ) {
   // 再接続の後には、前からいた人の参加も届き直す
-  const isNew = !target.participantIdentities.value.includes(
-    participant.identity
+  const isNew = target.participants.value.every(
+    p => p.identity !== participant.identity
   )
   updateParticipants(target)
   if (!isNew || isSoundboardIdentity(participant.identity)) return
@@ -561,7 +559,7 @@ export const useLiveKitSDK = () => {
     isMicStarting,
     isCameraStarting,
     isScreenShareStarting,
-    participantIdentities,
+    participants,
     receivedAudio,
     publishData,
     toggleMicTrack,

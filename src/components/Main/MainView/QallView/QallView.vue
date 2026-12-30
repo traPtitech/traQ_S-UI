@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import type { User } from '@traptitech/traq'
-
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 
 import { useEventListener } from '@vueuse/core'
@@ -8,9 +6,7 @@ import { useEventListener } from '@vueuse/core'
 import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
 import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 import { useQall } from '/@/composables/qall/useQall'
-import { getDevicePositions, groupByDevice } from '/@/lib/qall/identity'
 import { canShareScreen } from '/@/lib/qall/screenPicker'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
@@ -28,7 +24,6 @@ import SoundBoard from './SoundBoard.vue'
 import UserList from './UserList.vue'
 
 const {
-  cardTracksMap,
   callingChannel,
   leaveQall,
   addScreenShareTrack,
@@ -43,7 +38,7 @@ const {
   isMicStarting,
   isCameraStarting,
   isScreenShareStarting,
-  participantIdentities,
+  participantDevices,
   isSubView
 } = useQall()
 
@@ -131,25 +126,12 @@ const showSoundBoard = ref(false)
 
 const isScreenShareable = canShareScreen()
 
-const filteredParticipants = computed(() => {
-  const entries: { user: User; trackInfo: TrackInfo }[] = []
-  for (const trackInfo of cardTracksMap.value.values()) {
-    if (trackInfo.trackPublication?.kind !== 'audio') continue
-    const user = usersMap.value.get(trackInfo.userId)
-    if (!user) continue
-    entries.push({ user, trackInfo })
-  }
-
-  // マイクを使っていない端末も数える
-  const positions = getDevicePositions([
-    ...participantIdentities.value,
-    ...entries.map(e => e.trackInfo.identity)
-  ])
-  return groupByDevice(entries, e => e.trackInfo.identity).map(entry => ({
-    ...entry,
-    device: positions.get(entry.trackInfo.identity)
-  }))
-})
+const participants = computed(() =>
+  participantDevices.value.flatMap(device => {
+    const user = usersMap.value.get(device.userId)
+    return user ? [{ user, device }] : []
+  })
+)
 
 const showCameraDetailSetting = ref(false)
 const showShareScreenSettingDetail = ref(false)
@@ -263,11 +245,10 @@ const toggleDanmaku = () => {
                   <div v-if="showParticipants" :class="$style.participantsList">
                     <div :class="$style.participantsContent">
                       <ParticipantList
-                        v-for="participant in filteredParticipants"
-                        :key="participant.trackInfo.identity"
-                        :participant="participant.user"
-                        :track-info="participant.trackInfo"
-                        :device="participant.device"
+                        v-for="{ user, device } in participants"
+                        :key="device.identity"
+                        :participant="user"
+                        :device="device"
                       />
                     </div>
                   </div>

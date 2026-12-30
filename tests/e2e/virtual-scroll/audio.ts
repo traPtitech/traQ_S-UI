@@ -28,7 +28,7 @@ export const useLiveKitSDK = () => ({
   isMicStarting: ref(false),
   isCameraStarting: ref(false),
   isScreenShareStarting: ref(false),
-  participantIdentities: ref<string[]>([]),
+  participants: ref<{ identity: string; isLocal: boolean }[]>([]),
   qallMitt: mitt()
 })
 
