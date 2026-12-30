@@ -15,7 +15,7 @@ vi.mock('/@/composables/qall/useQall', () => ({
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
   useLiveKitSDK: vi.fn()
 }))
-const users = vi.hoisted(() => new Map<string, unknown>())
+const users = vi.hoisted(() => new Map<string, { id: string }>())
 vi.mock('/@/store/entities/users', () => ({
   useUsersStore: () => ({ usersMap: ref(users) })
 }))
@@ -37,7 +37,6 @@ describe('QallView', () => {
       })
     })
     qall.value = {
-      cardTracksMap: ref(new Map()),
       callingChannel: ref('channel'),
       leaveQall: vi.fn(),
       addScreenShareTrack: vi.fn(),
@@ -58,7 +57,7 @@ describe('QallView', () => {
       isMicStarting: ref(false),
       isCameraStarting: ref(false),
       isScreenShareStarting: ref(false),
-      participants: ref([]),
+      participantDevices: ref([]),
       isSubView: ref(false)
     }
     // 設定は画面を作り直しても残る
@@ -73,7 +72,7 @@ describe('QallView', () => {
         plugins: [pinia],
         stubs: {
           QallMessageView: { template: '<div><slot /></div>' },
-          ClickOutside: { template: '<div><slot /></div>' }
+          ClickOutside: false
         }
       }
     })
@@ -132,24 +131,19 @@ describe('QallView', () => {
   })
 
   describe('list of the participants', () => {
-    const device = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
-    const connected = (
-      identity: string,
-      { isLocal = false, canPublish = false } = {}
-    ) => ({ identity, isLocal, canPublish })
+    const device = (identity: string, userId: string, canPublish = false) => ({
+      identity,
+      userId,
+      canPublish
+    })
     const openList = async () => {
       const wrapper = mountView()
-      await wrapper
+      wrapper
         .findAllComponents({ name: 'CallControlButtonSmall' })
         .find(b => b.props('icon') === 'account-multiple')
         ?.props('onClick')()
       await nextTick()
       return wrapper.findAllComponents({ name: 'ParticipantList' })
-    }
-    const setParticipants = (
-      ...participants: ReturnType<typeof connected>[]
-    ) => {
-      qall.value['participants'] = ref(participants)
     }
 
     beforeEach(() => {
@@ -157,43 +151,21 @@ describe('QallView', () => {
       for (const id of ['alice', 'bob']) users.set(id, { id })
     })
 
-    it('marks the row of this device even without a microphone', async () => {
-      const [pc, phone] = [`alice_${device(1)}`, `alice_${device(2)}`]
-      setParticipants(connected(pc, { isLocal: true }), connected(phone))
-
-      const rows = await openList()
-
-      expect(rows.map(row => row.props('isLocal'))).toEqual([true, false])
-    })
-
-    it('has everyone connected, also those without a microphone', async () => {
-      const [speaker, listener] = [`alice_${device(1)}`, `bob_${device(1)}`]
-      const talking = `alice_${device(2)}`
-      const trackInfo = {
-        identity: talking,
-        userId: 'alice',
-        trackPublication: { kind: 'audio' }
-      }
-      setParticipants(
-        connected(speaker, { canPublish: true }),
-        connected(listener),
-        connected(talking, { canPublish: true })
-      )
-      qall.value['cardTracksMap'] = ref(new Map([['TR', trackInfo]]))
+    it('has the devices of the people it knows', async () => {
+      const [pc, phone, unknown] = [
+        device('pc', 'alice', true),
+        device('phone', 'alice'),
+        device('unknown', 'carol')
+      ]
+      qall.value['participantDevices'] = ref([pc, phone, unknown])
 
       const rows = await openList()
 
       expect(
-        rows.map(row => [
-          row.props('participant').id,
-          row.props('device'),
-          row.props('trackInfo'),
-          row.props('webinar').canPublish
-        ])
+        rows.map(r => [r.props('participant').id, r.props('device')])
       ).toEqual([
-        ['alice', { number: 1, count: 2 }, undefined, true],
-        ['alice', { number: 2, count: 2 }, trackInfo, true],
-        ['bob', { number: 1, count: 1 }, undefined, false]
+        ['alice', pc],
+        ['alice', phone]
       ])
     })
 
@@ -201,17 +173,17 @@ describe('QallView', () => {
       'lets only those who can speak (%s) manage it',
       async canPublish => {
         qall.value['canPublish'] = ref(canPublish)
-        setParticipants(
-          connected(`alice_${device(1)}`, { canPublish: true }),
-          connected(`bob_${device(1)}`)
-        )
+        qall.value['participantDevices'] = ref([
+          device('pc', 'alice', true),
+          device('phone', 'bob')
+        ])
         qall.value['pendingSpeakingPermissionUserIds'] = ref(new Set(['bob']))
 
         const rows = await openList()
 
         expect(rows.map(row => row.props('webinar'))).toEqual([
-          { canPublish: true, canManage: canPublish, pending: false },
-          { canPublish: false, canManage: canPublish, pending: true }
+          { canManage: canPublish, pending: false },
+          { canManage: canPublish, pending: true }
         ])
         rows[1]?.vm.$emit('changeSpeakingPermission', true)
         expect(
@@ -222,7 +194,7 @@ describe('QallView', () => {
 
     it('has no permission in a call that is not a webinar', async () => {
       qall.value['isWebinar'] = ref(false)
-      setParticipants(connected(`alice_${device(1)}`, { canPublish: true }))
+      qall.value['participantDevices'] = ref([device('pc', 'alice', true)])
 
       const rows = await openList()
 

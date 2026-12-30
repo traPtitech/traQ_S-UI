@@ -847,7 +847,7 @@ describe('the microphone of a call', () => {
     })
     expect(addInfoToast.mock.calls).toEqual([
       ['ノイズ抑制を使えなかったため、ブラウザのノイズ抑制を使います'],
-      ['ノイズゲートを読み込めなかったため、ノイズゲートなしでマイクを使います']
+      ['ノイズゲートを使えなかったため、ノイズゲートなしでマイクを使います']
     ])
   })
 
@@ -861,7 +861,29 @@ describe('the microphone of a call', () => {
     })
     expect(worklet.createSpeexNode).not.toHaveBeenCalled()
     expect(sdk.isMicOn.value).toBe(true)
+    expect(addInfoToast.mock.calls).toEqual([
+      ['ノイズ抑制を使えなかったため、ブラウザのノイズ抑制を使います']
+    ])
   })
+
+  it.each([
+    [
+      -50,
+      [['ノイズゲートを使えなかったため、ノイズゲートなしでマイクを使います']]
+    ],
+    [-100, []]
+  ])(
+    'tells the user if a noise gate of %s dB cannot run here',
+    async (threshold, notices) => {
+      rtcSettings.noiseGateThreshold.value = threshold
+
+      await join('a')
+
+      expect(worklet.createNoiseGateNode).not.toHaveBeenCalled()
+      expect(sdk.isMicOn.value).toBe(true)
+      expect(addInfoToast.mock.calls).toEqual(notices)
+    }
+  )
 
   it('uses the microphone without the noise gate if it cannot be loaded', async () => {
     worklet.supported = true
@@ -876,7 +898,7 @@ describe('the microphone of a call', () => {
     expect(sdk.isMicOn.value).toBe(true)
     expect(toast.addErrorToast).not.toHaveBeenCalled()
     const notice =
-      'ノイズゲートを読み込めなかったため、ノイズゲートなしでマイクを使います'
+      'ノイズゲートを使えなかったため、ノイズゲートなしでマイクを使います'
     expect(addInfoToast.mock.calls).toEqual([[notice]])
 
     // 同じ通話でマイクを用意し直しても、もう知らせない

@@ -4,18 +4,13 @@ import type { User } from '@traptitech/traq'
 import { computed } from 'vue'
 
 import UserIcon from '/@/components/UI/UserIcon.vue'
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import type { ParticipantDevice } from '/@/composables/qall/useQall'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
-import type { DevicePosition } from '/@/lib/qall/identity'
 
-const { participant, trackInfo, isLocal, device, webinar } = defineProps<{
+const { participant, device, webinar } = defineProps<{
   participant: User
-  trackInfo?: TrackInfo
-  /** この端末か。自分の音は鳴らさないので、音量は変えられない */
-  isLocal?: boolean
-  device?: DevicePosition
+  device: ParticipantDevice
   webinar?: {
-    canPublish: boolean
     canManage: boolean
     pending?: boolean
   }
@@ -25,28 +20,28 @@ const emit = defineEmits<{
   (e: 'changeSpeakingPermission', canPublish: boolean): void
 }>()
 
-const { getVolume, setVolume } = useQallVolume()
+const { getVolume, isVolumeSaved, setVolume } = useQallVolume()
 
-const hasOtherDevices = computed(() => (device?.count ?? 1) > 1)
 const deviceLabel = computed(() => {
-  if (isLocal) return 'この端末'
-  return hasOtherDevices.value ? `端末${device?.number}` : undefined
+  if (device.isLocal) return 'この端末'
+  const { number, count } = device.position
+  return count > 1 ? `端末${number}` : undefined
 })
-/** 1台だけなら、次の通話でも使えるようその人の音量として保存する */
-const isVolumePerDevice = hasOtherDevices
+// 自分の音は鳴らさないので、音量は変えられない
+const hasVolume = computed(() => !device.isLocal && !!device.microphone)
 const volumeLabel = computed(() =>
-  isVolumePerDevice.value
-    ? `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
-    : `${participant.displayName} の音量`
+  isVolumeSaved(device)
+    ? `${participant.displayName} の音量`
+    : `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
 )
 
 const permissionAction = computed(() =>
-  webinar?.canPublish ? '発言権限を外す' : '発言権限を付与'
+  device.canPublish ? '発言権限を外す' : '発言権限を付与'
 )
 
 const minValue = 0
 const maxValue = 2
-const volume = computed(() => (trackInfo ? getVolume(trackInfo) : 1))
+const volume = computed(() => getVolume(device))
 
 const sliderStyle = computed(() => {
   const percent = ((volume.value - minValue) / (maxValue - minValue)) * 100
@@ -62,10 +57,8 @@ const sliderStyle = computed(() => {
   }
 })
 const onInput = (e: Event) => {
-  if (!(e.target instanceof HTMLInputElement) || !trackInfo) return
-  setVolume(trackInfo, Number(e.target.value), {
-    perDevice: isVolumePerDevice.value
-  })
+  if (!(e.target instanceof HTMLInputElement)) return
+  setVolume(device, Number(e.target.value))
 }
 </script>
 
@@ -79,7 +72,7 @@ const onInput = (e: Event) => {
       <span v-if="deviceLabel" :class="$style.deviceLabel">
         {{ deviceLabel }}
       </span>
-      <span v-if="webinar?.canPublish" :class="$style.speakerBadge">
+      <span v-if="webinar && device.canPublish" :class="$style.speakerBadge">
         発言可
       </span>
       <!-- TODO: Qall: ミュートを実装する -->
@@ -91,14 +84,16 @@ const onInput = (e: Event) => {
         :disabled="webinar.pending"
         :aria-label="`${participant.displayName} ${permissionAction}`"
         :title="
-          hasOtherDevices ? 'この人のすべての端末に反映されます' : undefined
+          device.position.count > 1
+            ? 'この人のすべての端末に反映されます'
+            : undefined
         "
-        @click="emit('changeSpeakingPermission', !webinar.canPublish)"
+        @click="emit('changeSpeakingPermission', !device.canPublish)"
       >
         {{ permissionAction }}
       </button>
       <input
-        v-if="trackInfo && !isLocal"
+        v-if="hasVolume"
         :value="volume"
         type="range"
         :min="minValue"

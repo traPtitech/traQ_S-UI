@@ -30,12 +30,13 @@ export type TrackInfo = (
   identity: string
 }
 
-/** LiveKitにつながっている端末 */
-type CallParticipant = Readonly<{
+/** 通話にいる端末。同じ人が複数の端末で参加することもある */
+export type CallParticipant = {
   identity: string
+  /** この端末か */
   isLocal: boolean
   canPublish: boolean
-}>
+}
 
 export type VideoKind = 'camera' | 'screenShare'
 type StartKind = VideoKind | 'microphone'

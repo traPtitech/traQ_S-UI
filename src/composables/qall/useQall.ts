@@ -2,14 +2,22 @@ import { type Ref, computed, watch } from 'vue'
 
 import { Track } from 'livekit-client'
 
-import type { CallSession } from '/@/composables/qall/callSession'
+import type {
+  CallParticipant,
+  CallSession
+} from '/@/composables/qall/callSession'
 import {
   type TrackInfo,
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
 import apis from '/@/lib/apis'
 import { waitAtMost } from '/@/lib/basic/timer'
-import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
+import {
+  type DevicePosition,
+  arrangeDevices,
+  isSoundboardIdentity,
+  userIdFromIdentity
+} from '/@/lib/qall/identity'
 import { LONG_NOTICE_MS } from '/@/lib/qall/notice'
 import { hasNoResponse, isNoSpeakerLeftError } from '/@/lib/qall/webinar'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
@@ -113,6 +121,25 @@ const cardTracksMap = computed(
       )
     )
 )
+
+/** 参加者の一覧に並べる端末 */
+export type ParticipantDevice = CallParticipant & {
+  userId: string
+  position: DevicePosition
+  /** 使っていなければない */
+  microphone?: TrackInfo
+}
+const participantDevices = computed((): ParticipantDevice[] => {
+  const microphones = new Map(
+    [...cardTracksMap.value.values()]
+      .filter(track => track.trackPublication?.kind === Track.Kind.Audio)
+      .map(track => [track.identity, track])
+  )
+  return arrangeDevices(participants.value).map(device => ({
+    ...device,
+    microphone: microphones.get(device.identity)
+  }))
+})
 
 // 次の通話の読み上げを止めないよう、通話が終わったらすぐに止める
 watch(
@@ -296,7 +323,7 @@ export const useQall = () => {
     isMicStarting,
     isCameraStarting,
     isScreenShareStarting,
-    participants,
+    participantDevices,
     speakerIdentities,
     selectedSid,
     selectedTrack
