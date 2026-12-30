@@ -1,4 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 
 import {
   deviceRegistration,
@@ -7,7 +8,7 @@ import {
   startNotificationSession,
   stopNotificationSession
 } from '/@/lib/notification/notification'
-import useLoginCheck from '/@/views/composables/useLoginCheck'
+import { useMeStore } from '/@/store/domain/me'
 
 const mocks = vi.hoisted(() => ({
   webkit: vi.fn(() => false),
@@ -31,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(async () => true),
   unsubscribe: vi.fn(),
   listen: vi.fn(),
-  fetchMe: vi.fn(async () => ({ id: 'user' }))
+  getMe: vi.fn(async () => ({ data: { id: 'user' } }))
 }))
 
 vi.mock('/@/lib/notification/serviceWorker', () => ({
@@ -56,17 +57,12 @@ vi.mock('firebase/messaging', () => ({
   onMessage: mocks.listen
 }))
 vi.mock('/@/lib/apis', () => ({
-  default: { registerFCMDevice: mocks.register }
+  default: { getMe: mocks.getMe, registerFCMDevice: mocks.register }
 }))
 vi.mock('/@/router', () => ({ default: {}, RouteName: {} }))
-vi.mock('/@/lib/websocket', () => ({ setupWebSocket: vi.fn() }))
-vi.mock('/@/store/domain/me', () => ({
-  sessionInvalidated: Symbol('sessionInvalidated'),
-  useMeStore: () => ({
-    detail: { value: { id: 'user' } },
-    fetchMe: mocks.fetchMe
-  })
-}))
+vi.mock('/@/lib/websocket', () => ({ wsListener: { on: vi.fn() } }))
+vi.mock('/@/lib/telemetry', () => ({ telemetry: { trackAppStarted: vi.fn() } }))
+vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
 
 describe('notification session', () => {
   beforeEach(() => {
@@ -101,12 +97,7 @@ describe('notification session', () => {
     }
     vi.stubGlobal('Notification', notification)
 
-    const wrapper = mount({
-      setup() {
-        useLoginCheck()
-        return () => null
-      }
-    })
+    await useMeStore(createPinia()).fetchMe(false)
     await flushPromises()
     expect(mocks.register).not.toHaveBeenCalled()
 
@@ -122,7 +113,6 @@ describe('notification session', () => {
       { token: 'token' },
       { signal: expect.any(AbortSignal) }
     )
-    wrapper.unmount()
   })
 
   it('登録中に再試行やログアウトをすると直前のリクエストを中断する', async () => {
@@ -195,11 +185,30 @@ describe('notification session', () => {
     expect(mocks.token).not.toHaveBeenCalled()
   })
 
-  it('別タブの再ログインを検出しても共有の購読を解除しない', async () => {
-    startNotificationSession('first')
+  it('認証済みユーザーの再取得が 401 なら通知セッションを終了する', async () => {
+    const store = useMeStore(createPinia())
+    await store.fetchMe()
     await flushPromises()
 
-    startNotificationSession('second')
+    mocks.getMe.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 401 }
+    })
+    await store.fetchMe(false)
+    await flushPromises()
+
+    expect(mocks.unsubscribe).toHaveBeenCalledOnce()
+    expect(mocks.remove).toHaveBeenCalledOnce()
+    expect(deviceRegistration.state.value).toBe('idle')
+  })
+
+  it('ユーザーの再取得でアカウントが変わっても共有の購読を解除しない', async () => {
+    const store = useMeStore(createPinia())
+    await store.fetchMe()
+    await flushPromises()
+
+    mocks.getMe.mockResolvedValueOnce({ data: { id: 'second' } })
+    await store.fetchMe()
     await flushPromises()
 
     expect(mocks.unsubscribe).toHaveBeenCalledOnce()

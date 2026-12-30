@@ -10,7 +10,10 @@ import useIndexedDbValue from '/@/composables/storage/useIndexedDbValue'
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
 import { wait } from '/@/lib/basic/timer'
-import { logoutNotifications } from '/@/lib/notification/notification'
+import {
+  logoutNotifications,
+  startNotificationSession
+} from '/@/lib/notification/notification'
 import { telemetry } from '/@/lib/telemetry'
 import { ws, wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
@@ -57,6 +60,14 @@ const useMeStorePinia = defineStore('domain/me', () => {
     invalidateSession()
   }
 
+  const applySession = (user: MyUserDetail | null | undefined) => {
+    state.detail = user ?? undefined
+
+    // 認証切れが確定した場合だけ購読を解除する
+    if (user === null) logoutNotifications()
+    else if (user) startNotificationSession(user.id)
+  }
+
   const loadMe = async (currentSession: number) => {
     let delay = 1000
 
@@ -69,10 +80,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
         if (currentSession !== session) return
 
         const status = isAxiosError(error) ? error.response?.status : undefined
-        if (status === 401) {
-          logoutNotifications()
-          return
-        }
+        if (status === 401) return null
 
         if (
           !isAxiosError(error) ||
@@ -96,7 +104,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
   // 初期表示と WS 復旧時の取得が重なってもリトライは一本にまとめる
   const requestMe = createSingleflight(async (currentSession: number) => {
     try {
-      let data: MyUserDetail | undefined
+      let data: MyUserDetail | null | undefined
 
       do {
         data = await loadMe(currentSession)
@@ -106,14 +114,14 @@ const useMeStorePinia = defineStore('domain/me', () => {
         if (currentSession !== session) return
       } while (refreshRequested && data)
 
-      state.detail = data
+      applySession(data)
 
       if (data && !hasTrackedAppStart) {
         hasTrackedAppStart = true
         void telemetry.trackAppStarted()
       }
 
-      return data
+      return data ?? undefined
     } finally {
       if (currentSession === session) retrying.value = false
     }
@@ -143,8 +151,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
 
     ws.disconnect()
     await restored
-    state.detail = undefined
-    logoutNotifications()
+    applySession(null)
 
     await router.push('/login')
   }

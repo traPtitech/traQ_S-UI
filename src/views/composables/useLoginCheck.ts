@@ -1,6 +1,5 @@
 import { onActivated, onBeforeMount, ref } from 'vue'
 
-import { startNotificationSession } from '/@/lib/notification/notification'
 import { setupWebSocket } from '/@/lib/websocket'
 import router, { RouteName } from '/@/router'
 import { sessionInvalidated, useMeStore } from '/@/store/domain/me'
@@ -23,7 +22,6 @@ const useLoginCheck = (afterCheck?: () => void) => {
         query: { redirect: `${location.pathname}${location.search}` }
       })
     } else {
-      startNotificationSession(result.id)
       await setupWebSocket()
 
       afterCheck?.()

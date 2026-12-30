@@ -31,6 +31,7 @@ vi.mock('/@/lib/websocket', () => ({
 }))
 
 vi.mock('/@/lib/notification/notification', () => ({
+  startNotificationSession: vi.fn(),
   logoutNotifications: vi.fn()
 }))
 
