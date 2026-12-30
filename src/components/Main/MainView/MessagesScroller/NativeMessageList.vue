@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, provide, shallowRef, watch } from 'vue'
 
 import { useMutationObserver } from '@vueuse/core'
 
@@ -54,7 +54,8 @@ import {
   type PageDirection,
   type WaitForScroll,
   getPrefetchPlan,
-  getScrollPosition
+  getScrollPosition,
+  messageScrollingKey
 } from './messageScroll'
 import { createPrefetchLogger } from './prefetchLogger'
 
@@ -87,6 +88,11 @@ const {
   getFirstId,
   isLastRowVisible
 } = useNativeMessageScroll(root, viewport, props, schedule)
+
+provide(
+  messageScrollingKey,
+  computed(() => motion.direction !== undefined)
+)
 
 // 編集中の行が履歴の保持範囲から外れてもエディターの下書きを維持する。
 const retained = computed<MessageId | undefined>(previous => {

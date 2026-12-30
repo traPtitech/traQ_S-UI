@@ -2,6 +2,7 @@
   <div
     v-if="show"
     ref="containerEle"
+    data-testid="message-tools"
     :class="$style.container"
     :data-is-mobile="$boolAttr(isMobile)"
   >
@@ -173,29 +174,40 @@ const { value: showQuickReaction, toggle: toggleQuickReaction } = useToggle(
 </script>
 
 <script lang="ts">
+import { inject } from 'vue'
+
+import { messageScrollingKey } from '../MessagesScroller/messageScroll'
+
 export const useMessageToolsHover = () => {
-  const isHovered = ref(false)
+  const scrolling = inject(messageScrollingKey, null)
+  const trigger = ref<'hover' | 'click'>()
+
+  // 本文のクリックや選択は妨げず、スクロール中に通過する行のツール生成だけを抑える。
+  const isHovered = computed(
+    () =>
+      trigger.value === 'click' ||
+      (trigger.value === 'hover' && !scrolling?.value)
+  )
 
   const onPointerEnter = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return
-    isHovered.value = true
+    trigger.value = 'hover'
   }
+
   const onClick = () => {
-    isHovered.value = true
+    trigger.value = 'click'
   }
-  const onMouseLeave = () => {
-    isHovered.value = false
-  }
-  const onClickOutside = () => {
-    isHovered.value = false
+
+  const hide = () => {
+    trigger.value = undefined
   }
 
   return {
     isHovered,
     onPointerEnter,
     onClick,
-    onMouseLeave,
-    onClickOutside
+    onMouseLeave: hide,
+    onClickOutside: hide
   }
 }
 </script>

@@ -18,6 +18,69 @@ const message = (id: number) => {
   }
 }
 
+test('スクロール中はマウスの通過でツールを表示せず、停止後は表示する', async ({
+  page
+}) => {
+  await page.route('**/api/v3/users/me/unread/test?until=*', r =>
+    r.fulfill({ status: 204 })
+  )
+
+  await page.route('**/api/v3/channels/test/messages?*', r =>
+    r.fulfill({
+      json: Array.from({ length: 30 }, (_, i) => message(60 - i)),
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+
+  const scroll = page.getByTestId('messages-scroll')
+  const row = scroll.locator('[data-message-id="58"]')
+  const tools = row.getByTestId('message-tools')
+
+  await expect(row).toBeInViewport()
+
+  const duringScroll = await scroll.evaluate(async el => {
+    const target = el.querySelector('[data-message-id="58"]')?.lastElementChild
+    if (!target) throw new Error('missing message')
+
+    el.scrollTop -= 60
+    el.dispatchEvent(new Event('scroll'))
+
+    target.dispatchEvent(
+      new PointerEvent('pointerenter', { pointerType: 'mouse' })
+    )
+
+    await Promise.resolve()
+
+    return !!target.querySelector('[data-testid="message-tools"]')
+  })
+
+  expect(duringScroll).toBe(false)
+  await expect(tools).toBeVisible()
+
+  const clicked = await scroll.evaluate(async el => {
+    el.scrollTop -= 20
+    el.dispatchEvent(new Event('scroll'))
+    await Promise.resolve()
+
+    const row = el.querySelector('[data-message-id="58"]')
+    const body = row?.querySelector('.markdown-body')
+    if (!row || !body) throw new Error('missing message')
+
+    const { left, top } = body.getBoundingClientRect()
+    const target = document.elementFromPoint(left + 5, top + 5)
+    if (!target || !body.contains(target)) return false
+
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await Promise.resolve()
+
+    return !!row.querySelector('[data-testid="message-tools"]')
+  })
+
+  expect(clicked).toBe(true)
+})
+
 for (const enabled of [false, true]) {
   test(
     'フォーカス復帰まで既読と Monitoring を保留する (FF=' + enabled + ')',

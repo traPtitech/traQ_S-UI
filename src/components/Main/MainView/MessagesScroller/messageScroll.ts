@@ -1,4 +1,9 @@
+import { type InjectionKey, type Ref, shallowRef } from 'vue'
+
 import { DEFAULT_PAGE_SIZE } from '/@/lib/timeline/timeline'
+
+export const messageScrollingKey: InjectionKey<Readonly<Ref<boolean>>> =
+  Symbol('messageScrolling')
 
 export type PageDirection = 'older' | 'newer'
 export type WaitForScroll = (signal: AbortSignal) => Promise<void> | undefined
@@ -45,17 +50,17 @@ export const getPrefetchPlan = (
 // 履歴の追加・破棄に伴う scrollTop の補正でスクロールが途切れるため、
 // 端に着くか操作が終わるまで反映を待つ。
 export const createScrollMotion = () => {
-  let direction: PageDirection | undefined
+  const direction = shallowRef<PageDirection>()
   let pending: { edge: PageDirection; resume: () => void } | undefined
 
   const move = (delta: number, position: ScrollPosition) => {
-    direction = delta < 0 ? 'older' : 'newer'
+    direction.value = delta < 0 ? 'older' : 'newer'
 
     if (pending && position[pending.edge] <= 1) pending.resume()
   }
 
   const reset = () => {
-    direction = undefined
+    direction.value = undefined
     pending?.resume()
   }
 
@@ -64,7 +69,7 @@ export const createScrollMotion = () => {
     position: ScrollPosition,
     signal: AbortSignal
   ) => {
-    if (!direction || position[edge] <= 1 || signal.aborted) return
+    if (!direction.value || position[edge] <= 1 || signal.aborted) return
 
     return new Promise<void>(resolve => {
       const resume = () => {
@@ -84,7 +89,7 @@ export const createScrollMotion = () => {
     waitForScroll,
 
     get direction() {
-      return direction
+      return direction.value
     }
   }
 }
