@@ -36,6 +36,7 @@ const thread = (id = firstId, name = '元の名前') => ({
   name,
   parentId: 'parent',
   parentMessageId: 'message',
+  creatorId: 'creator',
   archived: false,
   force: false,
   topic: '',

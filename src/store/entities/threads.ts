@@ -12,24 +12,23 @@ import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { ChannelId, MessageId, ThreadChannelId } from '/@/types/entity-ids'
 
-export type ThreadChannel = Channel & {
+export type ThreadChannelDetail = Channel & {
   parentId: string
+  creatorId: string
   parentMessageId: string
 }
 
 interface SavedThreadDrafts {
   ready: Promise<unknown>
   hasDrafts: () => boolean
-  matchesDraft: (thread: ThreadChannel) => boolean
+  matchesDraft: (thread: ThreadChannelDetail) => boolean
   sync: () => void
 }
 
-// SDKにスレッドの型が追加されるまでは応答のフィールドで判定する
-export const isThreadChannel = (channel: Channel): channel is ThreadChannel =>
-  'parentMessageId' in channel &&
-  typeof channel.parentMessageId === 'string' &&
-  !!channel.parentMessageId &&
-  !!channel.parentId
+export const isThreadChannel = (
+  channel: Channel
+): channel is ThreadChannelDetail =>
+  !!channel.parentId && !!channel.parentMessageId && !!channel.creatorId
 
 const getChannel = createSingleflight((id: ThreadChannelId) =>
   apis.getChannel(id)
@@ -38,10 +37,20 @@ const getChannel = createSingleflight((id: ThreadChannelId) =>
 const isChannelUnavailable = (error: unknown) =>
   isAxiosError(error) && [403, 404].includes(error.response?.status ?? 0)
 
-const useThreadsStorePinia = defineStore('entities/threads', () => {
-  const threadsMap = ref(new Map<ThreadChannelId, ThreadChannel>())
+export const fetchThreadFromApi = async (id: ThreadChannelId) => {
+  try {
+    const [{ data }] = await getChannel(id)
+    return isThreadChannel(data) ? data : undefined
+  } catch (error) {
+    if (isChannelUnavailable(error)) return undefined
+    throw error
+  }
+}
 
-  const setThread = (thread: ThreadChannel) => {
+const useThreadsStorePinia = defineStore('entities/threads', () => {
+  const threadsMap = ref(new Map<ThreadChannelId, ThreadChannelDetail>())
+
+  const setThread = (thread: ThreadChannelDetail) => {
     threadsMap.value.set(thread.id, thread)
   }
   const deleteThread = (threadId: ThreadChannelId) => {
@@ -53,29 +62,24 @@ const useThreadsStorePinia = defineStore('entities/threads', () => {
     {
       force = false,
       accept = () => true
-    }: { force?: boolean; accept?: (thread: ThreadChannel) => boolean } = {}
+    }: {
+      force?: boolean
+      accept?: (thread: ThreadChannelDetail) => boolean
+    } = {}
   ) => {
     if (!isUUID(threadId)) return undefined
     const cached = threadsMap.value.get(threadId)
     if (!force && cached) return accept(cached) ? cached : undefined
 
-    try {
-      const [{ data: channel }] = await getChannel(threadId)
-      if (!isThreadChannel(channel)) {
-        deleteThread(threadId)
-        return undefined
-      }
-
-      if (!accept(channel)) return undefined
-      setThread(channel)
-      return channel
-    } catch (error) {
-      if (isChannelUnavailable(error)) {
-        deleteThread(threadId)
-        return undefined
-      }
-      throw error
+    const thread = await fetchThreadFromApi(threadId)
+    if (!thread) {
+      deleteThread(threadId)
+      return undefined
     }
+
+    if (!accept(thread)) return undefined
+    setThread(thread)
+    return thread
   }
 
   const fetchThreads = async () => {

@@ -1,19 +1,24 @@
 import { ref } from 'vue'
 
+import { flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 
-const { fetchThreads, fetchDefaults, listeners } = vi.hoisted(() => ({
-  fetchThreads: vi.fn(),
-  fetchDefaults: vi.fn(),
-  listeners: new Map<string, () => void>()
-}))
+const { fetchThreads, fetchDefaults, saveDefault, listeners } = vi.hoisted(
+  () => ({
+    fetchThreads: vi.fn(),
+    fetchDefaults: vi.fn(),
+    saveDefault: vi.fn(),
+    listeners: new Map<string, () => void>()
+  })
+)
 
 vi.mock('/@/lib/apis', () => ({
   default: {
     getMyThreadSubscriptions: fetchThreads,
     getMyThreadSubscriptionDefaults: fetchDefaults,
+    setMyThreadSubscriptionDefault: saveDefault,
     getMyUnreadChannels: vi.fn().mockResolvedValue({ data: [] }),
     getMyChannelSubscriptions: vi.fn().mockResolvedValue({ data: [] })
   }
@@ -94,7 +99,12 @@ describe.each(cases)('$load', ({ fetch, load, get, event }) => {
     fetch.mockRejectedValueOnce(new Error('network'))
     const store = useSubscriptionStore(createPinia())
 
-    await expect(store[load]()).rejects.toThrow('network')
+    if (load === 'fetchThreadSubscriptions') {
+      await expect(store[load]()).rejects.toThrow('network')
+    } else {
+      await store[load]()
+      expect(store.threadSubscriptionDefaultLoadState.value).toBe('error')
+    }
     await store[load]()
 
     expect(fetch).toHaveBeenCalledTimes(2)
@@ -112,6 +122,84 @@ describe.each(cases)('$load', ({ fetch, load, get, event }) => {
     listeners.get('reconnect')?.()
 
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+  })
+})
+
+describe('saveThreadSubscriptionDefaultLevel', () => {
+  beforeEach(() => {
+    fetchDefaults.mockReset()
+    fetchDefaults.mockResolvedValue({
+      data: [{ channelId: 'parent', level: 0 }]
+    })
+    saveDefault.mockReset()
+  })
+
+  it('publishes the saved level, clears inherit, and keeps a confirmed value after refresh failure', async () => {
+    const store = useSubscriptionStore(createPinia())
+    await store.fetchThreadSubscriptionDefaults()
+    saveDefault.mockResolvedValue(undefined)
+
+    await store.saveThreadSubscriptionDefaultLevel('parent', 1)
+    expect(saveDefault).toHaveBeenCalledWith('parent', { level: 1 })
+    expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(1)
+
+    fetchDefaults.mockRejectedValueOnce(new Error('network'))
+    await store.fetchThreadSubscriptionDefaults({ ignoreCache: true })
+    expect(store.threadSubscriptionDefaultLoadState.value).toBe('ready')
+    expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(1)
+
+    await store.saveThreadSubscriptionDefaultLevel('parent', -1)
+    expect(saveDefault).toHaveBeenLastCalledWith('parent', { level: -1 })
+    expect(store.threadSubscriptionDefaultMap.value.has('parent')).toBe(false)
+  })
+
+  it('does not save twice or read again while a save is still running', async () => {
+    const store = useSubscriptionStore(createPinia())
+    await store.fetchThreadSubscriptionDefaults()
+    const saved = Promise.withResolvers<void>()
+    const reloaded = Promise.withResolvers<{
+      data: { channelId: string; level: number }[]
+    }>()
+    saveDefault.mockReturnValueOnce(saved.promise)
+    fetchDefaults.mockReturnValueOnce(reloaded.promise)
+
+    const save = store.saveThreadSubscriptionDefaultLevel('parent', 1)
+    await store.saveThreadSubscriptionDefaultLevel('parent', 2)
+    const reload = store.fetchThreadSubscriptionDefaults({ ignoreCache: true })
+    await flushPromises()
+    expect(store.savingThreadSubscriptionDefaults.value.has('parent')).toBe(
+      true
+    )
+    expect(saveDefault).toHaveBeenCalledExactlyOnceWith('parent', { level: 1 })
+    expect(fetchDefaults).toHaveBeenCalledTimes(1)
+    expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(0)
+
+    saved.resolve()
+    await save
+    expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(1)
+    expect(store.savingThreadSubscriptionDefaults.value.has('parent')).toBe(
+      false
+    )
+    reloaded.resolve({ data: [{ channelId: 'parent', level: 1 }] })
+    await reload
+    expect(fetchDefaults).toHaveBeenCalledTimes(2)
+    expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(1)
+  })
+
+  it('retains the previous setting and allows retry after a failed save', async () => {
+    const store = useSubscriptionStore(createPinia())
+    await store.fetchThreadSubscriptionDefaults()
+    saveDefault.mockRejectedValueOnce(new Error('network'))
+
+    await expect(
+      store.saveThreadSubscriptionDefaultLevel('parent', 1)
+    ).rejects.toThrow('network')
+    expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(0)
+    expect(store.savingThreadSubscriptionDefaults.value.has('parent')).toBe(
+      false
+    )
+    await store.saveThreadSubscriptionDefaultLevel('parent', 1)
+    expect(store.getThreadSubscriptionDefaultLevel('parent')).toBe(1)
   })
 })
 

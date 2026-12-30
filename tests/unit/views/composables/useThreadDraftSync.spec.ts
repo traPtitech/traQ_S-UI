@@ -14,6 +14,8 @@ import {
 } from '/@/store/ui/messageInputStateStore'
 import useThreadDraftSync from '/@/views/composables/useThreadDraftSync'
 
+import { createThreadDetail } from '../../mocks/thread'
+
 const parentId = '10000000-0000-4000-8000-000000000001'
 const parentMessageId = '10000000-0000-4000-8000-000000000002'
 const threadId = '10000000-0000-4000-8000-000000000003'
@@ -40,16 +42,12 @@ vi.mock('/@/store/ui/mainView', () => ({
 }))
 
 const channelResponse = (id: string) => ({
-  data: {
+  data: createThreadDetail({
     id,
     name: 'remote name',
     parentId,
-    parentMessageId: id === threadId ? parentMessageId : unrelatedId,
-    archived: false,
-    force: false,
-    topic: '',
-    children: []
-  },
+    parentMessageId: id === threadId ? parentMessageId : unrelatedId
+  }),
   status: 200,
   statusText: 'OK',
   headers: new AxiosHeaders(),
