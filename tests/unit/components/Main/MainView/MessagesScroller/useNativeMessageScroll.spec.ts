@@ -1,4 +1,4 @@
-import { createApp, h, nextTick, shallowReactive, shallowRef } from 'vue'
+import { createApp, h, nextTick, shallowReactive, shallowRef, toRef } from 'vue'
 
 import { useNativeMessageScroll } from '/@/components/Main/MainView/MessagesScroller/composables/useNativeMessageScroll'
 
@@ -42,7 +42,13 @@ const setup = (hasNewer = false, entryMessageId?: string) => {
   render()
 
   const create = () =>
-    useNativeMessageScroll(shallowRef(root), shallowRef(list), props, vi.fn())
+    useNativeMessageScroll(
+      shallowRef(root),
+      shallowRef(list),
+      toRef(props, 'messageIds'),
+      props,
+      vi.fn()
+    )
 
   let scroll!: ReturnType<typeof create>
 

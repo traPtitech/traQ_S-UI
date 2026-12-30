@@ -3,10 +3,29 @@ import { type Ref, ref, watch } from 'vue'
 import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 
 const MAX_LAYOUT_WAIT_MS = 80
+const PENDING = '[aria-busy="true"], [data-layout-pending]'
+
+const hasVisiblePendingRow = (el: HTMLElement) => {
+  const pendingRows = el.querySelectorAll(PENDING)
+  if (!pendingRows.length) return false
+
+  const bounds = el.getBoundingClientRect()
+
+  for (const pending of pendingRows) {
+    const row = pending.closest('[data-message-id]')
+    if (!row) continue
+
+    const rect = row.getBoundingClientRect()
+    if (rect.bottom > bounds.top && rect.top < bounds.bottom) return true
+  }
+
+  return false
+}
 
 export const useInitialLayout = (
   root: Ref<HTMLElement | null>,
-  ready: () => boolean
+  ready: () => boolean,
+  startAtLatest = false
 ) => {
   const revealed = ref(false)
   const reveal = () => {
@@ -17,6 +36,12 @@ export const useInitialLayout = (
     () => !revealed.value && ready() && root.value,
     (el, _, onCleanup) => {
       if (!el) return
+
+      // 末尾への位置合わせは DOM 更新直後に完了し、画面外の高さ変更にも追従する。
+      if (startAtLatest && !hasVisiblePendingRow(el)) {
+        reveal()
+        return
+      }
 
       const frame = createAnimationFrameController()
       let timeout: number | undefined
@@ -32,7 +57,9 @@ export const useInitialLayout = (
           height === el.scrollHeight &&
           offset === el.scrollTop &&
           el.querySelector('[data-message-id]') &&
-          !el.querySelector('[aria-busy="true"], [data-layout-pending]')
+          !(startAtLatest
+            ? hasVisiblePendingRow(el)
+            : el.querySelector(PENDING))
         ) {
           reveal()
           return
