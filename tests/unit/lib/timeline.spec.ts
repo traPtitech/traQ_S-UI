@@ -75,6 +75,51 @@ const setup = (
 }
 
 describe('message timeline', () => {
+  it('反映待ちに削除された投稿を履歴に戻さない', async () => {
+    const { timeline } = setup()
+    await timeline.load('initial')
+
+    const ready = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+
+    const loading = timeline.load('older', 10, () => {
+      ready.resolve()
+      return resume.promise
+    })
+
+    await ready.promise
+    expect(timeline.state.ids).toEqual(['3', '4'])
+
+    timeline.remove('1')
+    resume.resolve()
+    await loading
+
+    expect(timeline.state.ids).toEqual(['2', '3', '4'])
+  })
+
+  it('最新への移動で反映待ちのページを破棄する', async () => {
+    const { timeline } = setup()
+    await timeline.load('initial')
+
+    const ready = Promise.withResolvers<void>()
+
+    const loading = timeline.load(
+      'older',
+      10,
+      signal =>
+        new Promise<void>(resolve => {
+          signal.addEventListener('abort', () => resolve(), { once: true })
+          ready.resolve()
+        })
+    )
+
+    await ready.promise
+    await timeline.load('latest')
+    await loading
+
+    expect(timeline.state.ids).toEqual(['3', '4'])
+  })
+
   it('再接続後の補完に失敗したら次の新着で欠落区間を再取得する', async () => {
     const newer = vi
       .fn()

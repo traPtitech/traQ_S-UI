@@ -1,4 +1,4 @@
-import { type InjectionKey, type Ref, computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 
 import {
   type RenderedMessage,
@@ -8,9 +8,6 @@ import { useMessagesStore } from '/@/store/entities/messages'
 import type { MessageId } from '/@/types/entity-ids'
 
 import { useMessageDisplayState } from './useMessageDisplayState'
-
-export const showMessageEmbeddings: InjectionKey<Readonly<Ref<boolean>>> =
-  Symbol('showMessageEmbeddings')
 
 export const useRenderedMessage = (props: { messageId: MessageId }) => {
   const { messagesMap } = useMessagesStore()

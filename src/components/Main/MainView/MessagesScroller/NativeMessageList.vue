@@ -3,16 +3,16 @@
     ref="root"
     :class="$style.root"
     data-testid="messages-scroll"
-    @scroll.passive="schedule"
+    @scroll.passive="onScroll"
     @wheel.passive="reveal"
     @pointerdown="reveal"
     @keydown="reveal"
   >
     <div
+      ref="viewport"
       data-testid="channel-viewport"
       :class="$style.viewport"
       :style="{
-        height: `${totalSize}px`,
         visibility: revealed || !messageIds.length ? undefined : 'hidden'
       }"
     >
@@ -25,11 +25,8 @@
         v-for="row in rows"
         v-show="row.index >= 0"
         :key="row.id"
-        :ref="element => measureElement(element as HTMLElement | null)"
-        :data-index="row.index"
         :data-message-id="row.id"
         :class="$style.row"
-        :style="{ transform: `translateY(${row.start}px)` }"
       >
         <MessagesScrollerSeparator
           v-if="row.index === 0 && !hasOlder"
@@ -43,30 +40,26 @@
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  onScopeDispose,
-  provide,
-  shallowRef,
-  toRef,
-  watch
-} from 'vue'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
-import { useMutationObserver, useResizeObserver } from '@vueuse/core'
+import { useMutationObserver } from '@vueuse/core'
 
-import { showMessageEmbeddings } from '/@/composables/message/useRenderedMessage'
 import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 import type { MessageId } from '/@/types/entity-ids'
 
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
 import { useInitialLayout } from './composables/useInitialLayout'
-import { useMessageVirtualizer } from './composables/useMessageVirtualizer'
-import { getPrefetchPlan } from './messageScroll'
+import { useNativeMessageScroll } from './composables/useNativeMessageScroll'
+import {
+  type PageDirection,
+  type WaitForScroll,
+  getPrefetchPlan,
+  getScrollPosition
+} from './messageScroll'
 import { createPrefetchLogger } from './prefetchLogger'
 
 const props = defineProps<{
   messageIds: readonly MessageId[]
-  maxPageSize: number
   entryMessageId?: MessageId
   retainedId?: MessageId
   synchronized: boolean
@@ -76,27 +69,24 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  load: [direction: 'older' | 'newer', limit: number]
+  load: [direction: PageDirection, limit: number, wait: WaitForScroll]
   anchor: [id: MessageId]
   latestVisible: [messageId: MessageId | undefined]
 }>()
 
 const root = shallowRef<HTMLElement | null>(null)
+const viewport = shallowRef<HTMLElement | null>(null)
+const frame = createAnimationFrameController()
+const schedule = () => frame.request(update)
+
 const {
-  virtualizer,
-  averageRowHeight,
   active,
   motion,
-  deferred,
-  measureElement,
-  scrollToLatest
-} = useMessageVirtualizer(
-  root,
-  () => props.messageIds,
-  toRef(props, 'retainedId'),
-  () => props.hasNewer,
-  props.entryMessageId
-)
+  onScroll,
+  scrollToLatest,
+  getFirstId,
+  isLastRowVisible
+} = useNativeMessageScroll(root, viewport, props, schedule)
 
 // 編集中の行が履歴の保持範囲から外れてもエディターの下書きを維持する。
 const retained = computed<MessageId | undefined>(previous => {
@@ -111,96 +101,61 @@ const { revealed, reveal } = useInitialLayout(
   () => active.value && props.messageIds.length > 0
 )
 
-// 初期位置への移動前も本文は計測し、仮の表示範囲での埋め込みの取得だけを保留する。
-const reachedEntry = computed<boolean>(previous => {
-  if (previous || revealed.value) return true
-
-  const entry = props.entryMessageId
-  const target =
-    entry && props.messageIds.includes(entry) ? entry : props.messageIds.at(-1)
-
-  return virtualizer.value.getVirtualItems().some(item => item.key === target)
-})
-
-provide(showMessageEmbeddings, reachedEntry)
-
 const rows = computed(() => {
-  const items = virtualizer.value
-    .getVirtualItems()
-    .flatMap(({ index, start }) => {
-      const id = props.messageIds[index]
-      return id ? [{ index, start: start - deferred.value, id }] : []
-    })
+  const items = props.messageIds.map((id, index) => ({ id, index }))
 
   if (retained.value && !props.messageIds.includes(retained.value)) {
-    items.push({ index: -1, start: 0, id: retained.value })
+    items.push({ index: -1, id: retained.value })
   }
 
   return items
 })
 
-const totalSize = computed(
-  () => virtualizer.value.getTotalSize() - deferred.value
-)
 const farFromBottom = shallowRef(false)
-const frame = createAnimationFrameController()
 const logPrefetch = createPrefetchLogger()
 
 const update = () => {
   const el = root.value
-  if (
-    !active.value ||
-    !props.synchronized ||
-    !el?.clientHeight ||
-    !reachedEntry.value
-  ) {
+  if (!active.value || !props.synchronized || !el?.clientHeight) {
     emit('latestVisible', undefined)
     return
   }
 
-  const range = virtualizer.value.range
-  const anchor = range && props.messageIds[range.startIndex]
+  const anchor = getFirstId()
   if (anchor) emit('anchor', anchor)
 
-  const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+  const position = getScrollPosition(el)
   const last = props.messageIds.at(-1)
-  const lastRow = last ? virtualizer.value.elementsCache.get(last) : undefined
-  const bounds = el.getBoundingClientRect()
-  const bottom = lastRow?.getBoundingClientRect().bottom
-  const visible =
-    revealed.value &&
-    !props.hasNewer &&
-    bottom !== undefined &&
-    bottom <= bounds.bottom + 1 &&
-    bottom > bounds.top &&
-    !lastRow?.querySelector('[aria-busy="true"]')
+  const visible = revealed.value && !props.hasNewer && isLastRowVisible()
 
   emit('latestVisible', visible ? last : undefined)
-  farFromBottom.value = props.hasNewer || distance > el.clientHeight
+  farFromBottom.value = props.hasNewer || position.newer > position.height
 
   const debug = window.debugMessageScroll === true
   if (props.busy && !debug) return
 
-  const height = el.clientHeight
-  const olderDistance = el.scrollTop + deferred.value
-  const plan = getPrefetchPlan(motion, {
-    height,
-    averageRowHeight: averageRowHeight.value,
-    maxPageSize: props.maxPageSize,
-    older: props.hasOlder ? olderDistance : Infinity,
-    newer: props.hasNewer ? distance : Infinity
-  })
+  if (!props.hasOlder) position.older = Infinity
+  if (!props.hasNewer) position.newer = Infinity
 
-  if (debug) logPrefetch(plan, motion, el, deferred.value, props.busy)
-  if (!props.busy && plan.load) emit('load', plan.load, plan.fetchLimit)
+  const plan = getPrefetchPlan(
+    position,
+    motion.direction,
+    el.scrollHeight / Math.max(1, props.messageIds.length)
+  )
+
+  if (debug) logPrefetch(plan, motion, el, props.busy)
+
+  const edge = plan.load
+  if (!props.busy && edge) {
+    emit('load', edge, plan.fetchLimit, signal =>
+      motion.waitForScroll(edge, getScrollPosition(el), signal)
+    )
+  }
 }
-
-const schedule = () => frame.request(update)
 
 watch(
   [
     rows,
-    totalSize,
     active,
     revealed,
     () => props.busy,
@@ -211,11 +166,12 @@ watch(
   schedule,
   { flush: 'post', immediate: true }
 )
-useResizeObserver(root, schedule)
+
 useMutationObserver(root, schedule, {
   subtree: true,
   attributeFilter: ['aria-busy']
 })
+
 onScopeDispose(frame.cancel)
 
 defineExpose({ scrollToLatest, farFromBottom })
@@ -228,18 +184,16 @@ defineExpose({ scrollToLatest, farFromBottom })
   overflow-y: auto;
   overscroll-behavior-y: none;
   scrollbar-gutter: stable;
+  backface-visibility: hidden;
   contain: var(--contain-strict);
   overflow-anchor: none;
 }
 
 .viewport {
-  position: relative;
-  min-height: 100%;
+  padding: 12px 0 24px;
 }
 
 .row {
-  position: absolute;
-  inset: 0 0 auto;
   display: flex;
   flex-direction: column;
 }

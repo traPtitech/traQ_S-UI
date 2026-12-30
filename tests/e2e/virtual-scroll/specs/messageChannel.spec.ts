@@ -161,7 +161,7 @@ test('再訪時は最新ページを先に表示し、照合後の末尾が見�
   await expect.poll(() => reads).toBe(2)
 })
 
-test('コードブロックの開閉を再マウント前の状態で復元し、チャンネルを開き直すと初期化する', async ({
+test('スクロール後もコードブロックの開閉を保ち、チャンネルを開き直すと初期化する', async ({
   page
 }) => {
   const source = 'let x = 123;\n'.repeat(100)
@@ -231,7 +231,9 @@ test('コードブロックの開閉を再マウント前の状態で復元し�
   await scroll.evaluate(el => {
     el.scrollTop = 0
   })
-  await expect(row).toHaveCount(0)
+
+  await expect(row).not.toBeInViewport()
+  await expect(row).toBeAttached()
 
   const positions = await scroll.evaluate(async el => {
     el.scrollTop = el.scrollHeight - el.clientHeight - 580
@@ -255,6 +257,199 @@ test('コードブロックの開閉を再マウント前の状態で復元し�
   await expect(last).toHaveAttribute('aria-expanded', 'true')
   await last.press('Space')
   await expect(last).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('画面外のリンクプレビューをスクロール後に再利用する', async ({ page }) => {
+  const rowHeight = 96
+
+  await page.addStyleTag({
+    content: `
+      [data-testid="messages-scroll"] { height: 600px !important; }
+      [data-message-id] { height: ${rowHeight}px; }
+    `
+  })
+
+  const targetUrl = 'https://example.com/45'
+  const previews: string[] = []
+
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: Array.from({ length: 30 }, (_, i) => ({
+        ...message(60 - i),
+        content: `Message ${60 - i}\n\nhttps://example.com/${60 - i}`
+      })),
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+  await page.route('**/api/v3/ogp?*', async route => {
+    const url = new URL(route.request().url()).searchParams.get('url') ?? ''
+    previews.push(url)
+    await route.fulfill({
+      json:
+        url === targetUrl
+          ? { type: 'website', title: 'Preview 45', images: [], videos: [] }
+          : { type: 'empty' }
+    })
+  })
+
+  const preview = page.waitForEvent('requestfinished', request => {
+    const url = new URL(request.url())
+
+    return (
+      url.pathname === '/api/v3/ogp' &&
+      url.searchParams.get('url') === targetUrl
+    )
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const scroll = page.getByTestId('messages-scroll')
+  await preview
+
+  await expect(scroll.locator('[data-message-id="45"]')).not.toBeInViewport()
+  await expect(scroll.getByText('Preview 45')).toBeAttached()
+
+  await scroll.evaluate((el, height) => {
+    el.scrollTop = (45 - 31 - 2) * height
+  }, rowHeight)
+  await expect(scroll.getByText('Preview 45')).toBeInViewport()
+  expect(previews.filter(url => url === targetUrl)).toHaveLength(1)
+})
+
+test('単体画像はサムネイルの読み込み前から表示領域を確保する', async ({
+  page
+}) => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  const content = new URL('/files/' + id, page.url()).href
+  const thumbnail = Promise.withResolvers<void>()
+
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: [{ ...message(60), content }],
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+  await page.route('**/api/v3/files/*/meta', route =>
+    route.fulfill({
+      json: {
+        id,
+        name: 'portrait.png',
+        mime: 'image/png',
+        thumbnails: [{ type: 'image', width: 300, height: 450 }]
+      }
+    })
+  )
+  await page.route('**/api/v3/files/*/thumbnail', async route => {
+    await thumbnail.promise
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"/>'
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const image = page.getByAltText('portrait.png')
+  const size = () => image.evaluate(el => [el.clientWidth, el.clientHeight])
+  const before = await size()
+  thumbnail.resolve()
+  await image.evaluate(el => (el as HTMLImageElement).decode())
+
+  expect(before[0]).toBeGreaterThan(0)
+  expect(await size()).toEqual(before)
+})
+
+test('複数画像の応答が前後しても単体用の大きな画像を挟まない', async ({
+  page
+}) => {
+  const ids = [
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000002'
+  ]
+  const second = Promise.withResolvers<void>()
+  const content = ids
+    .map(id => new URL('/files/' + id, page.url()).href)
+    .join('\n')
+
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: [{ ...message(60), content }],
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+  await page.route('**/api/v3/files/*/meta', async route => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)
+    if (id === ids[1]) await second.promise
+
+    await route.fulfill({
+      json: {
+        id,
+        name: id + '.png',
+        mime: 'image/png',
+        thumbnails: [{ type: 'image', width: 300, height: 450 }]
+      }
+    })
+  })
+  await page.route('**/api/v3/files/*/thumbnail', route =>
+    route.fulfill({ path: 'public/img/icons/favicon-32x32.png' })
+  )
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const images = page.getByTestId('messages-scroll').locator('img[alt$=".png"]')
+  await expect(images).toHaveCount(1)
+  await expect(images.first()).not.toHaveAttribute('height')
+  second.resolve()
+  await expect(images).toHaveCount(2)
+  await expect(images.first()).not.toHaveAttribute('height')
+})
+
+test('履歴の上限を越えると読んでいる投稿を残して反対側を破棄する', async ({
+  page
+}) => {
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+
+  await page.route('**/api/v3/channels/test/messages?*', route => {
+    const older = new URL(route.request().url()).searchParams.has('until')
+    const end = older ? 30 : 330
+
+    return route.fulfill({
+      json: Array.from({ length: older ? 30 : 300 }, (_, i) =>
+        message(end - i)
+      ),
+      headers: { 'x-traq-more': String(!older) }
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+
+  const scroll = page.getByTestId('messages-scroll')
+  const rows = scroll.locator('[data-message-id]')
+  const first = scroll.locator('[data-message-id="31"]')
+
+  await expect(scroll.locator('[data-message-id="330"]')).toBeInViewport()
+  const original = await first.elementHandle()
+
+  await scroll.evaluate(el => {
+    el.scrollTop = 0
+  })
+
+  await expect(scroll.locator('[data-message-id="1"]')).toBeAttached()
+  await expect(rows).toHaveCount(300)
+  await expect(scroll.locator('[data-message-id="330"]')).not.toBeAttached()
+  await expect(first).toBeInViewport()
+
+  expect(await first.evaluate((el, before) => el === before, original)).toBe(
+    true
+  )
 })
 
 test('上端で過去ログを待っている間も、追加後も先頭の本文の位置を保つ', async ({
@@ -357,4 +552,48 @@ test('同じチャンネルで次の未読区間の先頭に区切りを移す',
   await expect(separator(31)).toHaveCount(1)
   await expect(separator(30)).toHaveCount(0)
   expect(reads).toEqual(['31'])
+})
+
+test('過去ログの先読みでブラウザのスムーズスクロールを中断しない', async ({
+  page
+}) => {
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+
+  await page.route('**/api/v3/channels/test/messages?*', route => {
+    const older = new URL(route.request().url()).searchParams.has('until')
+
+    return route.fulfill({
+      json: Array.from({ length: older ? 10 : 120 }, (_, i) =>
+        message((older ? 180 : 300) - i)
+      ),
+      headers: { 'x-traq-more': String(!older) }
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(
+    scroll.getByText('Message 300', { exact: true })
+  ).toBeInViewport()
+
+  const anchor = scroll.locator('[data-message-id="186"]')
+
+  const expected = await scroll.evaluate(el => {
+    const target = el.clientHeight / 2
+    const row = el.querySelector('[data-message-id="186"]')
+    if (!row) throw new Error('missing anchor')
+
+    const top = row.getBoundingClientRect().top + el.scrollTop - target
+    el.scrollTo({ top: target, behavior: 'smooth' })
+
+    return top
+  })
+
+  // 履歴追加後の scrollTop には追加分の高さも含まれるため、元の行の位置で確認する。
+  await expect(scroll.locator('[data-message-id="180"]')).toBeAttached()
+
+  const actual = await anchor.evaluate(row => row.getBoundingClientRect().top)
+  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(1)
 })
