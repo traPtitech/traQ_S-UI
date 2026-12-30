@@ -53,39 +53,11 @@ import useAttachments from '/@/components/Main/MainView/MessageInput/composables
 import useModifierKey from '/@/components/Main/MainView/MessageInput/composables/useModifierKey'
 import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
-import { countLength } from '/@/lib/basic/string'
 import { getResizedFile } from '/@/lib/resize'
-import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
 import { useToastStore } from '/@/store/ui/toast'
 
 import useTextStampPickerInvoker from '../composables/useTextStampPickerInvoker'
-
-const useEditMessage = (
-  props: { messageId: string },
-  text: Ref<string>,
-  emit: (e: 'finishEditing') => void
-) => {
-  const { addErrorToast } = useToastStore()
-  const editMessage = async () => {
-    if (countLength(text.value) > MESSAGE_MAX_LENGTH) {
-      addErrorToast('メッセージが長すぎます')
-      return
-    }
-
-    try {
-      await apis.editMessage(props.messageId, {
-        content: text.value
-      })
-      emit('finishEditing')
-    } catch {
-      addErrorToast('メッセージの編集に失敗しました')
-    }
-  }
-  const cancel = () => {
-    emit('finishEditing')
-  }
-  return { editMessage, cancel }
-}
+import useEditMessage from './composables/useEditMessage'
 
 const useAttachmentsEditor = (
   props: { channelId: string },
