@@ -64,6 +64,42 @@ const setup = () => {
 }
 
 describe('StampPickerStampSetSelector', () => {
+  const hasDragCursor = () =>
+    document.documentElement.hasAttribute('data-stamp-tab-dragging')
+
+  it.each(['pointerup', 'pointercancel', 'lostpointercapture'])(
+    'shows the global cursor only while dragging until %s',
+    async type => {
+      const { wrapper, pointer } = setup()
+
+      pointer('pointerdown')
+      await wrapper.vm.$nextTick()
+      expect(hasDragCursor()).toBe(false)
+
+      pointer('pointermove', 150)
+      await wrapper.vm.$nextTick()
+      expect(hasDragCursor()).toBe(true)
+
+      pointer(type, 150)
+      await wrapper.vm.$nextTick()
+      expect(hasDragCursor()).toBe(false)
+
+      wrapper.unmount()
+    }
+  )
+
+  it('clears the global drag cursor when unmounted mid-drag', async () => {
+    const { wrapper, pointer } = setup()
+
+    pointer('pointerdown')
+    pointer('pointermove', 150)
+    await wrapper.vm.$nextTick()
+    expect(hasDragCursor()).toBe(true)
+
+    wrapper.unmount()
+    expect(hasDragCursor()).toBe(false)
+  })
+
   it('commits only on drop outside the row and accepts the next click', async () => {
     const { wrapper, tab, pointer, capture } = setup()
 
