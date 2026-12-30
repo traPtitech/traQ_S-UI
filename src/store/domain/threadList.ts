@@ -31,7 +31,7 @@ const fetchChannelThreads = async (
       true,
       pageSize,
       offset,
-      '-createdAt',
+      'createdAt',
       { signal }
     )
 

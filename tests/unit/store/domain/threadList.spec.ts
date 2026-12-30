@@ -61,8 +61,8 @@ test('fetches the next page even when the first page has exactly 100 threads', a
   await flushPromises()
   expect(listState()).toMatchObject({ threads: undefined, loading: true })
   expect(getThreads.mock.calls.map(call => call.slice(0, 5))).toEqual([
-    ['channel', true, 100, 0, '-createdAt'],
-    ['channel', true, 100, 100, '-createdAt']
+    ['channel', true, 100, 0, 'createdAt'],
+    ['channel', true, 100, 100, 'createdAt']
   ])
   lastPage.resolve({ data: [] })
   await flushPromises()
@@ -165,9 +165,9 @@ test('applies changes received during pagination in order and preserves the crea
   expect(getChannel).toHaveBeenCalledExactlyOnceWith('thread-1')
 })
 
-test('uses the creator from the thread detail on creation', async () => {
-  getThreads.mockResolvedValue({ data: [] })
-  const { listState } = startList()
+test('prepends the new thread with its creator and keeps it first on refresh', async () => {
+  getThreads.mockResolvedValue({ data: [thread(0)] })
+  const { listState, restart } = startList()
   await flushPromises()
 
   const created = thread(1)
@@ -175,8 +175,15 @@ test('uses the creator from the thread detail on creation', async () => {
   wsListener.emit('THREAD_CREATED', { id: created.id })
   await flushPromises()
 
-  expect(listState().threads).toEqual([created])
+  expect(listState().threads).toEqual([created, thread(0)])
   expect(getThreads).toHaveBeenCalledTimes(1)
+
+  getThreads.mockResolvedValueOnce({ data: [created, thread(0)] })
+  restart()
+  await flushPromises()
+
+  expect(getThreads.mock.calls[1]?.[4]).toBe('createdAt')
+  expect(listState().threads).toEqual([created, thread(0)])
 })
 
 test('ignores unrelated changes and late results from a previous session', async () => {

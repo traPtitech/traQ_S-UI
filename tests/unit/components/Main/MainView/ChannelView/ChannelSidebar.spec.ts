@@ -183,7 +183,7 @@ test.each(['reopen', 'reconnect'])(
       true,
       100,
       0,
-      '-createdAt',
+      'createdAt',
       { signal: expect.any(AbortSignal) }
     )
     expect(queryMessages).not.toHaveBeenCalled()
