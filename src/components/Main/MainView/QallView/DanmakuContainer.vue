@@ -7,7 +7,7 @@ import { messageMitt } from '/@/store/entities/messages'
 
 import DanmakuComment from './DanmakuComment.vue'
 import DanmakuStamp from './DanmakuStamp.vue'
-import { useDanmakuSparkle } from './useDanmakuSparkle'
+import { useStampConfetti } from './useStampConfetti'
 
 const { callingChannel, qallMitt } = useQall()
 
@@ -16,7 +16,7 @@ const stamps = ref<{ id: string; stampId: string }[]>([])
 const danmakuContainer = useTemplateRef<HTMLDivElement>('danmakuContainer')
 const confettiLayer = useTemplateRef<HTMLDivElement>('confettiLayer')
 
-const { sparkle } = useDanmakuSparkle(danmakuContainer, confettiLayer)
+const { showStampConfetti } = useStampConfetti(danmakuContainer, confettiLayer)
 
 useMittListener(messageMitt, 'addMessage', ({ message }) => {
   if (message.channelId !== callingChannel.value) return
@@ -56,7 +56,7 @@ useMittListener(qallMitt, 'pushStamp', stamp => {
     stamps.value.shift()
   }, 1400)
 
-  if (Math.random() < 0.005) sparkle(stamp)
+  if (Math.random() < 0.005) showStampConfetti(stamp)
 })
 </script>
 

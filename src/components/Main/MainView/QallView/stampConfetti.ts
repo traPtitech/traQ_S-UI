@@ -1,6 +1,19 @@
 const GRAVITY = 800
 const STAMP_COUNT = 100
 
+const createEmissionBounds = (container: DOMRectReadOnly, bottom: number) => {
+  const width = container.width / 2
+  const height = (Math.min(container.bottom, bottom) - container.top) / 2
+  if (width <= 0 || height <= 0) return
+
+  return {
+    left: container.left + Math.random() * width,
+    top: container.top + Math.random() * height,
+    width,
+    height
+  }
+}
+
 const createFlight = (x: number, y: number, bottom: number) => {
   const speed = 300 + Math.random() * 300
   const angle = ((Math.random() - 0.5) * 80 * Math.PI) / 180
@@ -32,20 +45,16 @@ const createFlight = (x: number, y: number, bottom: number) => {
 
 export const playStampConfetti = (
   layer: HTMLElement,
-  bounds: DOMRectReadOnly,
+  containerBounds: DOMRectReadOnly,
   image: HTMLImageElement
 ) => {
   const bottom = layer.clientHeight
-  const width = bounds.width / 2
-  const height = (Math.min(bounds.bottom, bottom) - bounds.top) / 2
-  if (width <= 0 || height <= 0) return
-
-  const left = bounds.left + Math.random() * width
-  const top = bounds.top + Math.random() * height
+  const bounds = createEmissionBounds(containerBounds, bottom)
+  if (!bounds) return
 
   for (let i = 0; i < STAMP_COUNT; i++) {
-    const x = left + Math.random() * width
-    const y = top + Math.random() * height
+    const x = bounds.left + Math.random() * bounds.width
+    const y = bounds.top + Math.random() * bounds.height
     const { keyframes, duration } = createFlight(x, y, bottom)
 
     // GIF の各コマの再生はブラウザに移譲
