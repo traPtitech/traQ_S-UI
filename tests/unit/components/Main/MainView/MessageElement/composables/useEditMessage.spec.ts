@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { createTestingPinia } from '@pinia/testing'
 
 import useEditMessage from '/@/components/Main/MainView/MessageElement/composables/useEditMessage'
+import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
 import { useToastStore } from '/@/store/ui/toast'
 
 const { mockEditMessage, mockDeleteMessage } = vi.hoisted(() => ({
@@ -19,13 +20,19 @@ vi.mock('/@/lib/apis', () => ({
 
 const messageId = 'message-id'
 
-const setup = (initialText: string) => {
+const setup = (initialText: string, isPostingAttachment = false) => {
   createTestingPinia()
   const text = ref(initialText)
+  const postingAttachment = ref(isPostingAttachment)
   const emit = vi.fn()
-  const { editMessage, cancel } = useEditMessage({ messageId }, text, emit)
+  const { editMessage, cancel } = useEditMessage(
+    { messageId },
+    text,
+    emit,
+    postingAttachment
+  )
   const { addErrorToast } = useToastStore()
-  return { text, emit, editMessage, cancel, addErrorToast }
+  return { text, emit, editMessage, cancel, addErrorToast, postingAttachment }
 }
 
 describe('useEditMessage', () => {
@@ -77,7 +84,7 @@ describe('useEditMessage', () => {
   })
 
   it('asks for confirmation before the length limit when the text is whitespace-only and too long', async () => {
-    const { emit, editMessage } = setup(' '.repeat(10001))
+    const { emit, editMessage } = setup(' '.repeat(MESSAGE_MAX_LENGTH + 1))
 
     await editMessage()
 
@@ -85,6 +92,27 @@ describe('useEditMessage', () => {
     expect(mockDeleteMessage).toHaveBeenCalledWith(messageId)
     expect(mockEditMessage).not.toHaveBeenCalled()
     expect(emit).toHaveBeenCalledWith('finishEditing')
+  })
+
+  it('does nothing while an attachment is being uploaded', async () => {
+    const { emit, editMessage } = setup('', true)
+
+    await editMessage()
+
+    expect(confirm).not.toHaveBeenCalled()
+    expect(mockEditMessage).not.toHaveBeenCalled()
+    expect(mockDeleteMessage).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it('does nothing for a non-empty edit while an attachment is being uploaded', async () => {
+    const { emit, editMessage } = setup('edited text', true)
+
+    await editMessage()
+
+    expect(mockEditMessage).not.toHaveBeenCalled()
+    expect(mockDeleteMessage).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalled()
   })
 
   it('does nothing when the deletion confirmation is cancelled', async () => {
@@ -110,7 +138,9 @@ describe('useEditMessage', () => {
   })
 
   it('shows a length error and does not call the API when the text is too long', async () => {
-    const { emit, editMessage, addErrorToast } = setup('a'.repeat(10001))
+    const { emit, editMessage, addErrorToast } = setup(
+      'a'.repeat(MESSAGE_MAX_LENGTH + 1)
+    )
 
     await editMessage()
 

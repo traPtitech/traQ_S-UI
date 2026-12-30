@@ -137,7 +137,6 @@ const emit = defineEmits<{
 useRetainedMessage(() => props.messageId)
 const text = ref(props.rawContent)
 
-const { editMessage, cancel } = useEditMessage(props, text, emit)
 const { isModifierKeyPressed, onModifierKeyDown, onModifierKeyUp } =
   useModifierKey()
 
@@ -159,6 +158,13 @@ const {
   addAttachment,
   onAddAttachments
 } = useAttachmentsEditor(props, text)
+
+const { editMessage, cancel } = useEditMessage(
+  props,
+  text,
+  emit,
+  isPostingAttachment
+)
 
 onMounted(() => {
   textareaRef.value?.focus()
