@@ -1,8 +1,9 @@
-import type { Channel } from '@traptitech/traq'
-
 import { createTestingPinia } from '@pinia/testing'
 
 import useChannel from '/@/composables/useChannelPath'
+import { rootChannelId } from '/@/lib/channelTree'
+import type { NormalizedChannel } from '/@/lib/channelTree'
+import { useChannelTree } from '/@/store/domain/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 
 describe('useChannelPath', () => {
@@ -10,7 +11,7 @@ describe('useChannelPath', () => {
     createTestingPinia()
 
     const { channelsMap, bothChannelsMapFetched } = useChannelsStore()
-    const refinedChannels: Channel[] = channels.map(channel => ({
+    const refinedChannels: NormalizedChannel[] = channels.map(channel => ({
       ...channel,
       force: false,
       topic: '',
@@ -22,15 +23,24 @@ describe('useChannelPath', () => {
     bothChannelsMapFetched.value = true
   })
 
+  test('resolves a nested path from the root', () => {
+    const { channelPathStringToId } = useChannel()
+
+    expect(channelPathStringToId('gps/times')).toBe(
+      '220832c7-9e86-40e6-bf84-b3bb28eb7c3c'
+    )
+  })
+
   test('channel tree', () => {
-    const topChannels = channels.filter(c => c.parentId === null)
+    const { topLevelChannels } = useChannelTree()
+
     type DumpedChannel = { name: string; children: DumpedChannel[] }
     const dump = (channel: (typeof channels)[number]): DumpedChannel => ({
       name: channel.name,
       children: channels.filter(c => c.parentId === channel.id).map(dump)
     })
 
-    const result = topChannels.map(dump)
+    const result = topLevelChannels.value.map(dump)
     expect(result).toEqual([
       { name: 'event', children: [] },
       {
@@ -208,18 +218,21 @@ describe('useChannelPath', () => {
   )
 })
 
-export const channels: Omit<Channel, 'children' | 'topic' | 'force'>[] = [
+export const channels: Omit<
+  NormalizedChannel,
+  'children' | 'topic' | 'force'
+>[] = [
   {
     id: 'e50e2c2b-d9d5-4fc6-a30b-908a0f65d425',
     name: 'event',
     archived: false,
-    parentId: null
+    parentId: rootChannelId
   },
   {
     id: 'a89ae3f4-64c5-49cc-acc9-aaafa4d5ee4c',
     name: 'gps',
     archived: false,
-    parentId: null
+    parentId: rootChannelId
   },
   {
     id: '220832c7-9e86-40e6-bf84-b3bb28eb7c3c',
@@ -357,7 +370,7 @@ export const channels: Omit<Channel, 'children' | 'topic' | 'force'>[] = [
     id: '17da19ef-2744-4550-8468-b01517db2905',
     name: 'team',
     archived: false,
-    parentId: null
+    parentId: rootChannelId
   },
   {
     id: 'e4d49ad5-d617-492b-b15a-576f96a1d829',
@@ -423,7 +436,7 @@ export const channels: Omit<Channel, 'children' | 'topic' | 'force'>[] = [
     id: '734b0017-e1d3-4ef1-9200-d45f197b1df5',
     name: 'event',
     archived: false,
-    parentId: null
+    parentId: rootChannelId
   },
   {
     id: '89a71d67-71de-4df5-bebd-abcc0c93614f',

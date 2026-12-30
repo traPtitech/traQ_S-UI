@@ -76,10 +76,8 @@ defineExpose({ element, reveal })
 .container {
   --hide-on-scroll-duration: 180ms;
 
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 1;
-  overflow-anchor: none;
   pointer-events: none;
 
   @media (prefers-reduced-motion: reduce) {

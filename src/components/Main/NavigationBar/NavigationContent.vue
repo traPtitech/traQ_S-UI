@@ -48,6 +48,7 @@ withDefaults(
   backface-visibility: hidden;
   contain: var(--contain-strict);
 }
+
 .content {
   flex: 1;
   min-height: 0;

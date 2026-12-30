@@ -1,11 +1,6 @@
 <template>
   <div ref="targetRef" :class="$style.frame" @scroll.passive="onScroll">
-    <div
-      ref="cellSizeRef"
-      :class="$style.cellSizeProbe"
-      :style="{ width: `${stampSize / 16}rem` }"
-      aria-hidden="true"
-    />
+    <div ref="cellSizeRef" :class="$style.cellSizeProbe" aria-hidden="true" />
     <div :style="containerStyle">
       <div :style="panelStyle">
         <StampPickerStampListItem
@@ -31,6 +26,7 @@ import type { StampId } from '/@/types/entity-ids'
 
 import StampPickerStampListItem from './StampPickerStampListItem.vue'
 import useStampListVirtualScroll from './composables/useStampListVirtualScroll'
+import { stampSize } from './stampSize'
 
 const props = defineProps<{
   stamps: readonly Stamp[]
@@ -44,7 +40,6 @@ const emit = defineEmits<{
 
 const targetRef = shallowRef<HTMLElement | null>(null)
 const cellSizeRef = shallowRef<HTMLElement | null>(null)
-const stampSize = 32
 const { onScroll, showStartIndex, showEndIndex, containerStyle, panelStyle } =
   useStampListVirtualScroll(
     targetRef,
@@ -79,6 +74,7 @@ const onHoverStamp = (id: StampId) => {
 
 .cellSizeProbe {
   position: absolute;
+  width: var(--stamp-size);
   visibility: hidden;
 }
 </style>

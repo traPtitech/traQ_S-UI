@@ -28,7 +28,7 @@ const showSparkle = (stampElement: HTMLElement) => {
   })
 }
 
-messageMitt.on('addMessage', ({ message }) => {
+useMittListener(messageMitt, 'addMessage', ({ message }) => {
   if (message.channelId !== callingChannel.value) return
 
   comments.value.push({
@@ -40,11 +40,11 @@ messageMitt.on('addMessage', ({ message }) => {
   }, 6000)
 })
 
-messageMitt.on('deleteMessage', messageId => {
+useMittListener(messageMitt, 'deleteMessage', messageId => {
   comments.value = comments.value.filter(v => v.id !== messageId)
 })
 
-messageMitt.on('updateMessage', async message => {
+useMittListener(messageMitt, 'updateMessage', async message => {
   if (message.channelId !== callingChannel.value) return
   comments.value = comments.value.filter(v => v.id !== message.id)
   await nextTick()
