@@ -17,7 +17,7 @@ vi.mock('/@/lib/websocket', () => ({
 }))
 
 vi.mock('/@/lib/notification/notification', () => ({
-  deleteToken: vi.fn()
+  logoutNotifications: vi.fn()
 }))
 
 vi.mock('/@/views/MainPage.vue', () => ({

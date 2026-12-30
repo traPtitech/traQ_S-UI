@@ -10,7 +10,7 @@ import useIndexedDbValue from '/@/composables/storage/useIndexedDbValue'
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
 import { wait } from '/@/lib/basic/timer'
-import { deleteToken } from '/@/lib/notification/notification'
+import { logoutNotifications } from '/@/lib/notification/notification'
 import { telemetry } from '/@/lib/telemetry'
 import { ws, wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
@@ -69,7 +69,10 @@ const useMeStorePinia = defineStore('domain/me', () => {
         if (currentSession !== session) return
 
         const status = isAxiosError(error) ? error.response?.status : undefined
-        if (status === 401) return
+        if (status === 401) {
+          logoutNotifications()
+          return
+        }
 
         if (
           !isAxiosError(error) ||
@@ -141,7 +144,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
     ws.disconnect()
     await restored
     state.detail = undefined
-    deleteToken()
+    logoutNotifications()
 
     await router.push('/login')
   }

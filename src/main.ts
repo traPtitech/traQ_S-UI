@@ -5,6 +5,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import App from './App.vue'
 import boolAttr from './bool-attr'
 import { initializeMeta } from './lib/apis'
+import { setupServiceWorker } from './lib/notification/serviceWorker'
 import { deleteStampCacheIDB } from './lib/stampCache'
 import { telemetry } from './lib/telemetry'
 import { setupGlobalFuncs } from './markdown-bridge'
@@ -45,6 +46,7 @@ const bootstrap = async () => {
 
   app.use(boolAttr)
 
+  setupServiceWorker()
   app.mount('#app')
 
   if (import.meta.env.MODE === 'development') {
