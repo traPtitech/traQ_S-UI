@@ -17,11 +17,10 @@ export const useQallVolume = () => {
     1
 
   /** 1台だけで参加している人の音量は、次の通話でも使えるよう、その人の音量として保存する */
-  const isVolumeSaved = ({ position }: ParticipantDevice) =>
-    position.count === 1
+  const savesVolume = ({ position }: ParticipantDevice) => position.count === 1
 
   const setVolume = (device: ParticipantDevice, volume: number) => {
-    if (!isVolumeSaved(device)) {
+    if (!savesVolume(device)) {
       session.value?.deviceVolumes.set(device.identity, volume)
       return
     }
@@ -37,7 +36,7 @@ export const useQallVolume = () => {
 
   return {
     getVolume,
-    isVolumeSaved,
+    savesVolume,
     setVolume,
     getShareVolume,
     setShareVolume
