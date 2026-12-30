@@ -123,6 +123,7 @@ it('blocks editing until loaded and uses lazy user icons with keyboard access', 
 it('shares one refresh across consumers after a save and WebSocket notification', async () => {
   const wrapper = mountList()
   await flushPromises()
+
   const write = Promise.withResolvers<void>()
   editSubscribers.mockReturnValueOnce(write.promise)
   const toggle = wrapper.get('[role="switch"]')
@@ -148,6 +149,7 @@ it('holds the last known value on failure and refreshes on a parent default chan
   const wrapper = mountList()
   await flushPromises()
   const toggle = wrapper.get('[role="switch"]')
+
   editSubscribers.mockRejectedValueOnce(new Error('network'))
   await toggle.trigger('click')
   await flushPromises()
@@ -174,27 +176,37 @@ it('distinguishes forced channels from loading and resumes after force is remove
   const wrapper = mountList('parent')
   await flushPromises()
   expect(wrapper.find('[role="switch"]').exists()).toBe(true)
+
   channelsMap.value.set('parent', { force: true, topic: '' })
   await flushPromises()
   expect(wrapper.get('[role="status"]').text()).toBe('強制通知チャンネル')
   expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+
   channelsMap.value.set('parent', { force: false, topic: '' })
   await flushPromises()
   expect(wrapper.find('[role="switch"]').exists()).toBe(true)
 })
 
-it('joins a WebSocket echo to the shared post-save request', async () => {
+it('shares one follow-up request for changes during the post-save read', async () => {
   const sidebar = mountList()
   const modal = mountList()
   await flushPromises()
+
   const pending = Promise.withResolvers<{ data: string[] }>()
   getSubscribers.mockReturnValueOnce(pending.promise)
   await modal.get('[role="switch"]').trigger('click')
   await flushPromises()
+
+  listeners.get('THREAD_SUBSCRIBERS_CHANGED')?.({ id: 'thread' })
+  listeners.get('THREAD_DEFAULT_SUBSCRIBERS_CHANGED')?.({ id: 'parent' })
   listeners.get('THREAD_SUBSCRIBERS_CHANGED')?.({ id: 'thread' })
   expect(getSubscribers).toHaveBeenCalledTimes(2)
-  pending.resolve({ data: ['alice'] })
+
+  getSubscribers.mockResolvedValueOnce({ data: ['alice'] })
+  pending.resolve({ data: [] })
   await flushPromises()
+
+  expect(getSubscribers).toHaveBeenCalledTimes(3)
   expect(sidebar.get('[role="switch"]').attributes('aria-checked')).toBe('true')
   expect(modal.get('[role="switch"]').attributes('aria-checked')).toBe('true')
 })

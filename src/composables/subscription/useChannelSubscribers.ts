@@ -26,7 +26,6 @@ const createSubscribers = (id: ChannelId) => {
   let revision = 0
   let writes = 0
   let dirty = false
-  let refreshingAfterSave = false
   let disposed = false
   let inFlight: Promise<void> | undefined
 
@@ -41,9 +40,13 @@ const createSubscribers = (id: ChannelId) => {
       loadFailed.value = true
     } finally {
       if (request === revision) {
-        refreshingAfterSave = false
-        loading.value = false
         inFlight = undefined
+        if (dirty && !writes && !disposed && !isForceNotification.value) {
+          dirty = false
+          void reload()
+        } else {
+          loading.value = false
+        }
       }
     }
   }
@@ -79,7 +82,6 @@ const createSubscribers = (id: ChannelId) => {
       writes--
       if (!writes && dirty) {
         dirty = false
-        refreshingAfterSave = true
         await reload()
       }
     }
@@ -90,7 +92,7 @@ const createSubscribers = (id: ChannelId) => {
     forced => {
       revision++
       inFlight = undefined
-      refreshingAfterSave = false
+      dirty = false
       subscribers.value = undefined
       loading.value = loadFailed.value = false
       if (!forced) void reload()
@@ -98,10 +100,12 @@ const createSubscribers = (id: ChannelId) => {
     { immediate: true }
   )
 
-  // 保存直後の再取得には同じ変更の WS 通知を合流させる。
-  // 通常の取得中に変更された場合は古いレスポンスを反映しない。
+  // 取得開始後の変更はレスポンスに含まれない場合があるため、完了後にまとめて再取得する。
   const invalidate = () => {
-    if (!refreshingAfterSave) inFlight = undefined
+    if (inFlight) {
+      dirty = true
+      return
+    }
     void reload()
   }
 
