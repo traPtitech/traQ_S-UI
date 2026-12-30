@@ -101,9 +101,13 @@ const useRouteWatcher = () => {
       entryMessageId: messageQuery.value
     })
 
-    if (channelsMap.value.has(id)) {
+    const pattern =
+      /^\/channels\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
+    if (channelsMap.value.has(id) && route.path.match(pattern)) {
       router.replace({
-        path: channelIdToLink(id) as string
+        path: channelIdToLink(id) as string,
+        query: { channels: id }
       })
     }
 
