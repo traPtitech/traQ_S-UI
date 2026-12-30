@@ -148,8 +148,13 @@ export const createTimeline = (
     }
   }
 
-  const load = async (direction: Direction, pageSize = DEFAULT_PAGE_SIZE) => {
+  const load = async (
+    direction: Direction,
+    pageSize = DEFAULT_PAGE_SIZE,
+    beforeApply?: (signal: AbortSignal) => Promise<void> | undefined
+  ) => {
     if (controller.signal.aborted) return
+
     if (state.loading) {
       if (direction !== 'latest') return
       controller.abort()
@@ -174,6 +179,12 @@ export const createTimeline = (
 
       const page = await request
       if (signal.aborted) return
+
+      const wait = beforeApply?.(signal)
+      if (wait) {
+        await wait
+        if (signal.aborted) return
+      }
 
       history.applyPage(direction, {
         ...page,
@@ -229,7 +240,6 @@ export const createTimeline = (
 
   return {
     state,
-    maxPageSize: source.maxPageSize,
     load,
     reconnect,
     append,

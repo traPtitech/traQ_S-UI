@@ -14,13 +14,16 @@ import { useChannelSnapshots } from '/@/store/domain/channelSnapshots'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, ClipFolderId, MessageId } from '/@/types/entity-ids'
 
+// 展開済みの本文をすべて DOM に残すため、表示する履歴の件数を制限する。
+const MAX_RENDERED_MESSAGES = 300
+
 const useTimeline = (source: TimelineSource, snapshot?: TimelineSnapshot) => {
   const { messagesMap, extendMessagesMap, createMessageOwner } =
     useMessagesStore()
   const timeline = createTimeline(
     source,
     { messagesMap: messagesMap.value, extendMessagesMap, createMessageOwner },
-    { snapshot }
+    { snapshot, limit: MAX_RENDERED_MESSAGES }
   )
 
   useMittListener(messageMitt, 'deleteMessage', timeline.remove)

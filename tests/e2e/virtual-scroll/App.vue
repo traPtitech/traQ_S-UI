@@ -16,12 +16,11 @@
         :entry-message-id="entry"
       />
       <KeepAlive v-else-if="view === 'messages'">
-        <VirtualMessageList
+        <NativeMessageList
           v-if="messagesActive"
           :message-ids="messageIds"
           :retained-id="retainedId"
           :entry-message-id="entry"
-          :max-page-size="90"
           synchronized
           has-older
           :has-newer="false"
@@ -36,7 +35,7 @@
               {{ messageId }}
             </div>
           </template>
-        </VirtualMessageList>
+        </NativeMessageList>
       </KeepAlive>
       <RouterView v-else-if="view === 'groups'" />
       <NavigationContent
@@ -78,7 +77,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import ChannelMessages from '/@/components/Main/MainView/MessagesScroller/ChannelMessages.vue'
-import VirtualMessageList from '/@/components/Main/MainView/MessagesScroller/VirtualMessageList.vue'
+import NativeMessageList from '/@/components/Main/MainView/MessagesScroller/NativeMessageList.vue'
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
 import NavigationContent from '/@/components/Main/NavigationBar/NavigationContent.vue'
 import { provideNavigationVisibility } from '/@/components/Main/NavigationBar/composables/useNavigationVisibility'

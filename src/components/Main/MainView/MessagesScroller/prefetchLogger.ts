@@ -15,7 +15,6 @@ export const createPrefetchLogger = () => {
     plan: ReturnType<typeof getPrefetchPlan>,
     motion: ReturnType<typeof createScrollMotion>,
     el: HTMLElement,
-    deferred: number,
     busy: boolean
   ) => {
     const now = performance.now()
@@ -42,23 +41,17 @@ export const createPrefetchLogger = () => {
         load,
         busy,
         direction: motion.direction,
-        speedPxPerSec: Math.round(motion.speed * 1000),
         averageRowHeightPx: Math.round(plan.averageRowHeight),
         fetchLimit: load ? plan.fetchLimit : undefined,
         estimatedFetchCoveragePx: load ? Math.round(coverage) : undefined,
-        estimatedFetchCoverageMs:
-          load && motion.speed > 0
-            ? Math.round(coverage / motion.speed)
-            : undefined,
         viewportPx: el.clientHeight,
         olderMarginPx: Math.round(plan.olderMargin),
         newerMarginPx: Math.round(plan.newerMargin),
-        olderRemainingPx: Math.round(el.scrollTop + deferred),
+        olderRemainingPx: Math.round(el.scrollTop),
         newerRemainingPx: Math.round(
           el.scrollHeight - el.clientHeight - el.scrollTop
         ),
-        scrollTopPx: Math.round(el.scrollTop),
-        deferredPx: Math.round(deferred)
+        scrollTopPx: Math.round(el.scrollTop)
       }
     )
   }
