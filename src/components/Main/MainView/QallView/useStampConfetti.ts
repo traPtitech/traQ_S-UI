@@ -8,10 +8,10 @@ import { playStampConfetti } from './stampConfetti'
 
 type ElementRef = Readonly<Ref<HTMLElement | null>>
 
-export const useDanmakuSparkle = (container: ElementRef, layer: ElementRef) => {
+export const useStampConfetti = (container: ElementRef, layer: ElementRef) => {
   const { stampsMap } = useStampsStore()
 
-  const sparkle = (stampId: StampId) => {
+  const showStampConfetti = (stampId: StampId) => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
     const fileId = stampsMap.value.get(stampId)?.fileId
@@ -31,5 +31,5 @@ export const useDanmakuSparkle = (container: ElementRef, layer: ElementRef) => {
     image.src = buildFilePath(fileId)
   }
 
-  return { sparkle }
+  return { showStampConfetti }
 }
