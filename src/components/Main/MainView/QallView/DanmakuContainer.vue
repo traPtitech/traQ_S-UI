@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue'
 
-import party from 'party-js'
-
 import { useQall } from '/@/composables/qall/useQall'
 import useMittListener from '/@/composables/utils/useMittListener'
 import { messageMitt } from '/@/store/entities/messages'
@@ -16,17 +14,9 @@ const { callingChannel, qallMitt } = useQall()
 const comments = ref<{ id: string; markdown: string }[]>([])
 const stamps = ref<{ id: string; stampId: string }[]>([])
 const danmakuContainer = useTemplateRef<HTMLDivElement>('danmakuContainer')
+const confettiLayer = useTemplateRef<HTMLDivElement>('confettiLayer')
 
-const showSparkle = (stampElement: HTMLElement) => {
-  if (!danmakuContainer.value) return
-  const source = party.sources.elementSource(danmakuContainer.value)()
-  const rect = new party.Rect(source.x, source.y, source.x, source.y)
-  party.confetti(rect, {
-    count: party.variation.range(100, 100),
-    size: 2,
-    shapes: stampElement
-  })
-}
+const { sparkle } = useDanmakuSparkle(danmakuContainer, confettiLayer)
 
 useMittListener(messageMitt, 'addMessage', ({ message }) => {
   if (message.channelId !== callingChannel.value) return
@@ -66,13 +56,8 @@ useMittListener(qallMitt, 'pushStamp', stamp => {
     stamps.value.shift()
   }, 1400)
 
-  //TODO: 出現ロジックを考える
-  if (Math.random() < 0.005) {
-    sparkle(stamp)
-  }
+  if (Math.random() < 0.005) sparkle(stamp)
 })
-
-const { sparkle } = useDanmakuSparkle(showSparkle)
 </script>
 
 <template>
@@ -88,6 +73,9 @@ const { sparkle } = useDanmakuSparkle(showSparkle)
       :stamp-id="stamp.stampId"
     />
   </div>
+  <teleport to="body">
+    <div ref="confettiLayer" :class="$style.confettiLayer" aria-hidden="true" />
+  </teleport>
 </template>
 
 <style lang="scss" module>
@@ -99,5 +87,23 @@ const { sparkle } = useDanmakuSparkle(showSparkle)
   bottom: 0;
   left: 0;
   overflow: hidden; /* 領域外のコメントを隠す */
+}
+
+.confettiLayer {
+  position: fixed;
+  inset: 0;
+  z-index: $z-index-danmaku-confetti;
+  overflow: hidden;
+  pointer-events: none;
+
+  img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    translate: -50% -50%;
+  }
 }
 </style>

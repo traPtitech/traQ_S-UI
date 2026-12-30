@@ -1,23 +1,34 @@
+import type { Ref } from 'vue'
+
 import { buildFilePath } from '/@/lib/apis'
 import { useStampsStore } from '/@/store/entities/stamps'
+import type { StampId } from '/@/types/entity-ids'
 
-export const useDanmakuSparkle = (
-  showSparkle: (stampElement: HTMLElement) => void
-) => {
+import { playStampConfetti } from './stampConfetti'
+
+type ElementRef = Readonly<Ref<HTMLElement | null>>
+
+export const useDanmakuSparkle = (container: ElementRef, layer: ElementRef) => {
   const { stampsMap } = useStampsStore()
 
-  const sparkle = (stampId: string) => {
-    const fileId = stampsMap.value.get(stampId)?.fileId
-    const imageUrl = fileId ? buildFilePath(fileId) : ''
+  const sparkle = (stampId: StampId) => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
 
-    const stampImage = document.createElement('img')
-    stampImage.src = imageUrl
-    stampImage.style.width = '24px'
-    stampImage.addEventListener('load', () => {
-      showSparkle(stampImage)
+    const fileId = stampsMap.value.get(stampId)?.fileId
+    if (!fileId) return
+
+    const image = new Image()
+    image.addEventListener('load', () => {
+      if (!container.value || !layer.value) return
+
+      playStampConfetti(
+        layer.value,
+        container.value.getBoundingClientRect(),
+        image
+      )
     })
 
-    return stampImage
+    image.src = buildFilePath(fileId)
   }
 
   return { sparkle }
