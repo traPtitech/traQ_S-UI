@@ -456,12 +456,16 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     const id = message.channelId
     if (!noticeable && !isDM) {
       if (!channelsStore.channelsMap.value.has(id)) {
-        if (!isThreadSubscriptionLoaded(id)) await fetchThreadSubscriptions()
+        if (!isThreadSubscriptionLoaded(id)) {
+          await fetchThreadSubscriptions()
+          if (!isThreadSubscriptionLoaded(id)) return
+        }
         if (getThreadSubscriptionLevel(id) === ThreadSubscribeLevel.inherit) {
           if (!threadsStore.threadsMap.value.has(id))
             await threadsStore.fetchThread(id)
           if (threadSubscriptionDefaultLoadState.value !== 'ready')
             await fetchThreadSubscriptionDefaults()
+          if (threadSubscriptionDefaultLoadState.value !== 'ready') return
         }
       }
       if (pendingSubscriptions && !subscriptionMapFetched.value)

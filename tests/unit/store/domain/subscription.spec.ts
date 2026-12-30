@@ -455,6 +455,33 @@ describe('new thread messages', () => {
     }
   )
 
+  it('does not inherit from the parent when thread subscriptions fail to load', async () => {
+    const store = setup()
+    threadsMap.value.set('thread', { parentId: 'parent' })
+    store.threadSubscriptionLoadState.value = 'loading'
+    fetchThreads.mockRejectedValueOnce(new Error('network'))
+
+    post()
+    await flushPromises()
+
+    expect(store.threadSubscriptionLoadState.value).toBe('error')
+    expect(store.unreadChannelsMap.value.has('thread')).toBe(false)
+  })
+
+  it('does not inherit from the parent when thread defaults fail to load', async () => {
+    const store = setup()
+    threadsMap.value.set('thread', { parentId: 'parent' })
+    store.threadSubscriptionMap.value.set('thread', -1)
+    store.threadSubscriptionDefaultLoadState.value = 'loading'
+    fetchDefaults.mockRejectedValueOnce(new Error('network'))
+
+    post()
+    await flushPromises()
+
+    expect(store.threadSubscriptionDefaultLoadState.value).toBe('error')
+    expect(store.unreadChannelsMap.value.has('thread')).toBe(false)
+  })
+
   it.each(['read', 'open', 'local', 'later'])(
     'handles %s while resolving a thread',
     async action => {
