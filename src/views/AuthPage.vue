@@ -8,7 +8,7 @@ import { useRouter } from 'vue-router'
 
 import useRedirectParam from '/@/components/Authenticate/composables/useRedirectParam'
 import { RouteName } from '/@/router'
-import { useMeStore } from '/@/store/domain/me'
+import { sessionInvalidated, useMeStore } from '/@/store/domain/me'
 
 export type PageType =
   | RouteName.Login
@@ -18,7 +18,7 @@ export type PageType =
 
 const usePageSwitch = (props: { type: PageType }) => {
   const router = useRouter()
-  const { detail, fetchMe } = useMeStore()
+  const { fetchMe } = useMeStore()
   const { redirect } = useRedirectParam()
   const state = reactive({
     show: false
@@ -27,8 +27,10 @@ const usePageSwitch = (props: { type: PageType }) => {
   const isConsent = computed(() => props.type === 'consent')
 
   const updateState = async () => {
-    await fetchMe(false)
-    const isLoggedIn = detail.value !== undefined
+    const result = await fetchMe(false)
+    if (result === sessionInvalidated) return
+
+    const isLoggedIn = result !== undefined
 
     if (isConsent.value) {
       if (isLoggedIn) {

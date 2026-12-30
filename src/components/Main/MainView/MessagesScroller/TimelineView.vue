@@ -3,6 +3,7 @@
   <NativeMessageList
     ref="scroller"
     :message-ids="state.ids"
+    :stage-latest="stageLatest"
     :synchronized="state.synchronized"
     :has-older="state.hasOlder"
     :has-newer="state.hasNewer"
@@ -38,7 +39,12 @@ import type { MessageId } from '/@/types/entity-ids'
 import ScrollLoadingBar from '../ScrollLoadingBar.vue'
 import NativeMessageList from './NativeMessageList.vue'
 
-const props = defineProps<{ timeline: Timeline; entryMessageId?: MessageId }>()
+const props = defineProps<{
+  timeline: Timeline
+  entryMessageId?: MessageId
+  stageLatest?: boolean
+}>()
+
 const emit = defineEmits<{ latestVisible: [id: MessageId | undefined] }>()
 
 provideMessageDisplayStates()

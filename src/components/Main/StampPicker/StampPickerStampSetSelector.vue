@@ -37,7 +37,7 @@
 </template>
 
 <script lang="ts" setup>
-import { useTemplateRef } from 'vue'
+import { useTemplateRef, watchEffect } from 'vue'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import {
@@ -66,6 +66,15 @@ const { isDragging, offset, onPointerDown, listListeners } = useStampTabReorder(
   props,
   tabOrder
 )
+
+// html:has(...) * は無関係な DOM の追加・削除でもページ全体のスタイル再計算を招く。
+watchEffect(onCleanup => {
+  if (!isDragging.value) return
+
+  const root = document.documentElement
+  root.setAttribute('data-stamp-tab-dragging', '')
+  onCleanup(() => root.removeAttribute('data-stamp-tab-dragging'))
+})
 
 const onTabContextMenu = (event: PointerEvent) => {
   if (props.sortable && event.pointerType === 'touch') event.preventDefault()
@@ -142,8 +151,9 @@ $tab-height: 36px;
   transform: translateX(var(--offset));
   transition: transform 150ms ease;
 }
-:global(html):has(.dragging),
-:global(html):has(.dragging) * {
+
+:global(html[data-stamp-tab-dragging]),
+:global(html[data-stamp-tab-dragging]) * {
   cursor: grabbing !important;
 }
 </style>

@@ -4,10 +4,10 @@ import fs from 'fs'
 import { Agent as HttpsAgent } from 'https'
 
 import VuePlugin from '@vitejs/plugin-vue'
-import brotli from 'rollup-plugin-brotli'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+import { brotli } from './build/brotli.ts'
 import {
   dependencyLicenses,
   licenseDirectory
