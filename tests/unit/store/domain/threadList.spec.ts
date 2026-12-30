@@ -6,6 +6,8 @@ import { createPinia, disposePinia } from 'pinia'
 import type { WebSocketEvent } from '/@/lib/websocket/events'
 import { useThreadListStore } from '/@/store/domain/threadList'
 
+import { createThreadDetail } from '../../mocks/thread'
+
 const { getThreads, getChannel } = vi.hoisted(() => ({
   getThreads: vi.fn(),
   getChannel: vi.fn()
@@ -154,7 +156,11 @@ test('applies changes received during pagination in order and preserves the crea
   const { listState } = startList()
   await flushPromises()
   getChannel.mockResolvedValue({
-    data: { ...thread(1), parentId: 'channel', name: 'updated' }
+    data: createThreadDetail({
+      ...thread(1),
+      parentId: 'channel',
+      name: 'updated'
+    })
   })
   wsListener.emit('THREAD_UPDATED', { id: 'thread-1' })
   wsListener.emit('CHANNEL_DELETED', { id: 'thread-0' })
@@ -171,7 +177,9 @@ test('prepends the new thread with its creator and keeps it first on refresh', a
   await flushPromises()
 
   const created = thread(1)
-  getChannel.mockResolvedValue({ data: { ...created, parentId: 'channel' } })
+  getChannel.mockResolvedValue({
+    data: createThreadDetail({ ...created, parentId: 'channel' })
+  })
   wsListener.emit('THREAD_CREATED', { id: created.id })
   await flushPromises()
 
@@ -191,7 +199,7 @@ test('ignores unrelated changes and late results from a previous session', async
   const { listState, restart } = startList()
   await flushPromises()
   getChannel.mockResolvedValueOnce({
-    data: { ...thread(1), parentId: 'other' }
+    data: createThreadDetail({ ...thread(1), parentId: 'other' })
   })
   wsListener.emit('THREAD_CREATED', { id: 'thread-1' })
   wsListener.emit('THREAD_UPDATED', { id: 'thread-2' })
@@ -204,7 +212,13 @@ test('ignores unrelated changes and late results from a previous session', async
   wsListener.emit('THREAD_UPDATED', { id: 'thread-0' })
   await flushPromises()
   restart()
-  late.resolve({ data: { ...thread(0), parentId: 'channel', archived: true } })
+  late.resolve({
+    data: createThreadDetail({
+      ...thread(0),
+      parentId: 'channel',
+      archived: true
+    })
+  })
   await flushPromises()
   expect(listState().threads).toEqual([thread(0)])
 })

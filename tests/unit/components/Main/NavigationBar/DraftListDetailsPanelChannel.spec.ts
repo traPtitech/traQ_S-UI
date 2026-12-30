@@ -10,6 +10,8 @@ import DraftListDetailsPanelChannel from '/@/components/Main/NavigationBar/Ephem
 import apis from '/@/lib/apis'
 import { useChannelsStore } from '/@/store/entities/channels'
 
+import { createThreadDetail } from '../../../mocks/thread'
+
 vi.mock('/@/lib/markdown/markdown', () => ({
   renderInline: async (text: string) => ({ renderedText: text })
 }))
@@ -29,14 +31,12 @@ test('renders a thread draft using its fetched name and UUID link', async () => 
   const threadId = '10000000-0000-4000-8000-000000000002'
   channelsMap.value = new Map([[parent.id, parent]])
   bothChannelsMapFetched.value = true
-  const data = {
-    ...parent,
+  const data = createThreadDetail({
     id: threadId,
     parentId: parent.id,
     parentMessageId: 'message-id',
-    creatorId: 'creator',
     name: 'discussion'
-  }
+  })
   const getChannel = vi.spyOn(apis, 'getChannel').mockResolvedValue({
     data,
     status: 200,

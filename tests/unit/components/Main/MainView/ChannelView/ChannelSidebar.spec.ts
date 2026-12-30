@@ -17,6 +17,8 @@ import type { WebSocketEvent } from '/@/lib/websocket/events'
 import type { UnreadChannelState } from '/@/store/domain/subscription'
 import { useThreadListStore } from '/@/store/domain/threadList'
 
+import { createThreadDetail } from '../../../../mocks/thread'
+
 const { getThreads, getChannel, queryMessages } = vi.hoisted(() => ({
   getThreads: vi.fn(),
   getChannel: vi.fn(),
@@ -314,14 +316,18 @@ test('updates the open list on thread creation, rename, archive and unarchive', 
   await sidebar.get('button[aria-label="スレッド一覧"]').trigger('click')
   await flushPromises()
 
-  getChannel.mockResolvedValue({ data: { ...created, parentId: 'general' } })
+  getChannel.mockResolvedValue({
+    data: createThreadDetail({ ...created, parentId: 'general' })
+  })
   wsListener.emit('THREAD_CREATED', { id: created.id })
   await flushPromises()
   expect(sidebar.text()).toMatch(/アクティブ\s*\(2\)/)
   expect(sidebar.text()).toContain(created.name)
 
   const renamed = { ...created, name: '話題を整理する' }
-  getChannel.mockResolvedValue({ data: { ...renamed, parentId: 'general' } })
+  getChannel.mockResolvedValue({
+    data: createThreadDetail({ ...renamed, parentId: 'general' })
+  })
   wsListener.emit('THREAD_UPDATED', { id: renamed.id })
   await flushPromises()
   expect(sidebar.text()).toContain(renamed.name)
@@ -332,7 +338,11 @@ test('updates the open list on thread creation, rename, archive and unarchive', 
   )
   await search.setValue('話題')
   getChannel.mockResolvedValue({
-    data: { ...renamed, parentId: 'general', archived: true }
+    data: createThreadDetail({
+      ...renamed,
+      parentId: 'general',
+      archived: true
+    })
   })
   wsListener.emit('THREAD_UPDATED', { id: renamed.id })
   await flushPromises()
@@ -347,7 +357,9 @@ test('updates the open list on thread creation, rename, archive and unarchive', 
   expect(sidebar.text()).toMatch(/アーカイブ済み\s*\(1\)/)
   expect(sidebar.text()).toContain(renamed.name)
 
-  getChannel.mockResolvedValue({ data: { ...renamed, parentId: 'general' } })
+  getChannel.mockResolvedValue({
+    data: createThreadDetail({ ...renamed, parentId: 'general' })
+  })
   wsListener.emit('THREAD_UPDATED', { id: renamed.id })
   await flushPromises()
   expect(sidebar.text()).toMatch(/アーカイブ済み\s*\(0\)/)

@@ -11,6 +11,8 @@ import useDocumentTitle from '/@/composables/document/useDocumentTitle'
 import { wsListener } from '/@/lib/websocket'
 import { useThreadsStore } from '/@/store/entities/threads'
 
+import { createThreadDetail } from '../../../../mocks/thread'
+
 const threadId = '10000000-0000-4000-8000-000000000001'
 const otherThreadId = '10000000-0000-4000-8000-000000000002'
 
@@ -339,18 +341,18 @@ describe('ThreadDraftView', () => {
     const wrapper = mountDraft()
     mocks.state.text = '入力中の本文'
     mocks.getChannel.mockResolvedValueOnce({
-      data: {
+      data: createThreadDetail({
         id: otherThreadId,
         parentId: 'parent-channel',
         parentMessageId: 'other-message'
-      }
+      })
     })
     mocks.getChannel.mockResolvedValueOnce({
-      data: {
+      data: createThreadDetail({
         id: threadId,
         parentId: 'parent-channel',
         parentMessageId: 'parent-message'
-      }
+      })
     })
 
     emitThreadCreated(otherThreadId)
@@ -394,12 +396,12 @@ describe('ThreadDraftView', () => {
     mocks.createThread.mockReturnValueOnce(request.promise)
     mocks.fetchMessage.mockResolvedValue({ threadId })
     mocks.getChannel.mockResolvedValue({
-      data: {
+      data: createThreadDetail({
         id: threadId,
         name: '先に作成されたスレッド',
         parentId: 'parent-channel',
         parentMessageId: 'parent-message'
-      }
+      })
     })
     mocks.state.text = '投稿する本文'
 

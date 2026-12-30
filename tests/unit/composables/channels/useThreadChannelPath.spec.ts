@@ -6,6 +6,8 @@ import apis from '/@/lib/apis'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useThreadsStore } from '/@/store/entities/threads'
 
+import { createThreadDetail } from '../../mocks/thread'
+
 const parentId = '10000000-0000-4000-8000-000000000001'
 const threadId = '10000000-0000-4000-8000-000000000002'
 const parent = {
@@ -18,14 +20,12 @@ const parent = {
   children: []
 }
 const response = (name = 'discussion') => ({
-  data: {
-    ...parent,
+  data: createThreadDetail({
     id: threadId,
     parentId,
     parentMessageId: 'message',
-    creatorId: 'creator',
     name
-  },
+  }),
   status: 200,
   statusText: 'OK',
   headers: new AxiosHeaders(),
