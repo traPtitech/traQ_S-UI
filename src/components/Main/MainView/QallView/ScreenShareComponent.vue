@@ -24,7 +24,7 @@ const volume = ref(1)
       :volume="volume"
     />
     <input
-      v-model="volume"
+      v-model.number="volume"
       type="range"
       min="0"
       max="2"
