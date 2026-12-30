@@ -548,16 +548,28 @@ describe('QallTab', () => {
   )
 
   it.each([
-    ['the microphone is not allowed', () => [hiddenMicrophone]],
+    [
+      'the microphone is not allowed',
+      () => [hiddenMicrophone],
+      [
+        'ほかのデバイスは、入力デバイスの欄からマイクの使用を許可すると表示されます。'
+      ]
+    ],
+    [
+      'only a speaker without a name is listed',
+      () => [{ ...hiddenMicrophone, kind: 'audiooutput' } as MediaDeviceInfo],
+      []
+    ],
     [
       'the devices cannot be listed',
       () => {
         throw new Error('not listed')
-      }
+      },
+      ['デバイスが取得できませんでした。']
     ]
   ])(
     'lets the speaker be put back to the default even if %s',
-    async (_, list) => {
+    async (_, list, notes) => {
       vi.stubGlobal(
         'AudioContext',
         class {
@@ -578,6 +590,10 @@ describe('QallTab', () => {
         .findAll('select')
         .find(s => s.text().includes('既定のスピーカー'))
       expect(select?.element.value).toBe('headset')
+      const section = wrapper
+        .findAll('section')
+        .find(s => s.text().startsWith('出力デバイス'))
+      expect(section?.findAll('p').map(p => p.text())).toEqual(notes)
       // 接続されているかは分からない
       expect(select?.findAll('option').map(o => o.text())).toEqual([
         '既定のスピーカー',
@@ -636,14 +652,12 @@ describe('QallTab', () => {
         .map(option => option.text())
         .filter(text => /スピーカー|ヘッドセット/.test(text))
 
-    await connect(
-      speaker('default', '既定 - スピーカー'),
-      speaker('h', 'ヘッドセット')
-    )
+    const builtin = speaker('default', '既定 - スピーカー')
+    await connect(builtin, speaker('h', 'ヘッドセット'))
     expect(speakers()).toEqual(['既定のスピーカー', 'ヘッドセット'])
 
     audioOutputDeviceId.value = 'h'
-    await connect()
+    await connect(builtin)
     expect(speakers()).toEqual([
       '既定のスピーカー',
       '選択中のスピーカー（接続されていません）'

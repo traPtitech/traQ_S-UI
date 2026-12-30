@@ -12,7 +12,7 @@ const { participant, device } = defineProps<{
   device: ParticipantDevice
 }>()
 
-const { getVolume, isVolumeSaved, setVolume } = useQallVolume()
+const { getVolume, savesVolume, setVolume } = useQallVolume()
 
 const deviceLabel = computed(() => {
   if (device.isLocal) return 'この端末'
@@ -22,7 +22,7 @@ const deviceLabel = computed(() => {
 // 自分の音は鳴らさないので、音量は変えられない
 const hasVolume = computed(() => !device.isLocal && !!device.microphone)
 const volumeLabel = computed(() =>
-  isVolumeSaved(device)
+  savesVolume(device)
     ? `${participant.displayName} の音量`
     : `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
 )

@@ -161,8 +161,7 @@ const withSelected = (options: Option[], selected: string, label: string) =>
 const deviceOptions = (
   name: 'マイク' | 'スピーカー',
   devices: MediaDeviceInfo[],
-  selected: string,
-  isListKnown = true
+  selected: string
 ) =>
   withSelected(
     [
@@ -173,7 +172,8 @@ const deviceOptions = (
         .map(d => ({ key: d.label, value: d.deviceId }))
     ],
     selected,
-    `選択中の${name}${isListKnown ? '（接続されていません）' : ''}`
+    // 許可する前など、一覧が分からないうちは、接続されているかも分からない
+    `選択中の${name}${devices.length > 0 ? '（接続されていません）' : ''}`
   )
 
 const useDevicesInfo = () => {
@@ -260,9 +260,6 @@ const useDevicesInfo = () => {
   return {
     fetchFailed,
     needsPermission,
-    isListKnown: computed(
-      () => devices.value.length > 0 && !needsPermission.value
-    ),
     requestPermission,
     audioInputDevices,
     audioOutputDevices
@@ -334,7 +331,6 @@ const formatNoiseGateThreshold = (v: number) => `${v}dB`
 const {
   fetchFailed,
   needsPermission,
-  isListKnown,
   requestPermission,
   audioInputDevices,
   audioOutputDevices
@@ -349,8 +345,7 @@ const audioOutputDeviceOptions = computed(() =>
   deviceOptions(
     'スピーカー',
     audioOutputDevices.value,
-    state.audioOutputDeviceId,
-    isListKnown.value
+    state.audioOutputDeviceId
   )
 )
 const { isTtsSupported, voiceOptions } = useVoices()

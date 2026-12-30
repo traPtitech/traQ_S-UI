@@ -8,7 +8,7 @@ const setVolume = vi.hoisted(() => vi.fn())
 vi.mock('/@/composables/qall/useQallVolume', () => ({
   useQallVolume: () => ({
     getVolume: () => 1,
-    isVolumeSaved: ({ position }: ParticipantDevice) => position.count === 1,
+    savesVolume: ({ position }: ParticipantDevice) => position.count === 1,
     setVolume
   })
 }))

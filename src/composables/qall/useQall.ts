@@ -120,7 +120,7 @@ const cardTracksMap = computed(
 export type ParticipantDevice = CallParticipant & {
   userId: string
   position: DevicePosition
-  /** 使っていなければない */
+  /** マイクを使っていない端末ではundefined */
   microphone?: TrackInfo
 }
 const participantDevices = computed((): ParticipantDevice[] => {
