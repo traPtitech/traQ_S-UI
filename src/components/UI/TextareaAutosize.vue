@@ -19,14 +19,11 @@
 </template>
 
 <script lang="ts" setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 
-import { useEventListener } from '@vueuse/core'
-import autosize from 'autosize'
+import { useTextareaAutosize } from '@vueuse/core'
 
-import useBoxSize from '/@/composables/dom/useBoxSize'
 import useOnInput from '/@/composables/useOnInput'
-import { createAnimationFrameController } from '/@/lib/dom/animationFrame'
 
 const modelValue = defineModel<string>({
   required: true
@@ -46,60 +43,28 @@ const emit = defineEmits<{
   (e: 'focus'): void
   (e: 'blur'): void
   (e: 'paste', _val: ClipboardEvent): void
-  (e: 'autosize-updated'): void
 }>()
 
 const onInput = useOnInput(modelValue)
 
 const textareaEle = ref<HTMLTextAreaElement | null>(null)
-const { width } = useBoxSize(textareaEle)
-const widthUpdateFrame = createAnimationFrameController()
+
+if (!globalThis.CSS?.supports?.('field-sizing', 'content')) {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- field-sizing 未対応のブラウザ向け
+  useTextareaAutosize({ element: textareaEle, input: modelValue })
+}
 
 const focus = () => {
   textareaEle.value?.focus()
 }
 
-const autosizeUpdateTextarea = async () => {
-  await nextTick()
-  if (textareaEle.value) {
-    autosize.update(textareaEle.value)
-  }
-}
-
-useEventListener(textareaEle, 'autosize:resized', () => {
-  emit('autosize-updated')
-})
-
-onMounted(() => {
-  if (textareaEle.value) {
-    autosize(textareaEle.value)
-  }
-})
-
-watch(modelValue, autosizeUpdateTextarea)
-
-watch(width, () => {
-  // ResizeObserver の通知中に高さを変更すると、同じ要素の再計測が発生する。
-  widthUpdateFrame.request(autosizeUpdateTextarea)
-})
-
-onBeforeUnmount(() => {
-  widthUpdateFrame.cancel()
-
-  if (textareaEle.value) {
-    autosize.destroy(textareaEle.value)
-  }
-})
-
-defineExpose({
-  focus,
-  autosizeUpdateTextarea,
-  textareaEle
-})
+defineExpose({ focus, textareaEle })
 </script>
 
 <style lang="scss" module>
 .textarea {
+  field-sizing: content;
   resize: none;
+  min-height: calc(v-bind('rows ?? 2') * 1lh);
 }
 </style>
