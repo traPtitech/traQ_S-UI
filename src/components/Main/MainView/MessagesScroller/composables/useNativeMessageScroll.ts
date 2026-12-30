@@ -47,8 +47,8 @@ interface Marker {
 export const useNativeMessageScroll = (
   root: Ref<HTMLElement | null>,
   viewport: Ref<HTMLElement | null>,
+  renderedIds: Readonly<Ref<readonly MessageId[]>>,
   props: {
-    messageIds: readonly MessageId[]
     entryMessageId?: MessageId
     hasNewer: boolean
   },
@@ -92,7 +92,7 @@ export const useNativeMessageScroll = (
 
   const isLastRowVisible = () => {
     const el = root.value
-    const row = rowAt(props.messageIds.length - 1)
+    const row = rowAt(renderedIds.value.length - 1)
     if (!el || !row) return false
 
     const bottom = boundsOf(el, row).bottom - el.scrollTop
@@ -109,7 +109,7 @@ export const useNativeMessageScroll = (
     if (!el?.clientHeight || !active.value) return
 
     const top = el.scrollTop
-    const ids = props.messageIds
+    const ids = renderedIds.value
 
     let index = firstVisibleRow(ids.length, top, i => {
       const row = rowAt(i)
@@ -165,7 +165,7 @@ export const useNativeMessageScroll = (
   const restore = () => {
     const el = root.value
     const list = viewport.value
-    const ids = props.messageIds
+    const ids = renderedIds.value
     if (!active.value || !el?.clientHeight || !list || !ids.length) return
 
     offsets.clear()
@@ -263,29 +263,26 @@ export const useNativeMessageScroll = (
     schedule()
   }
 
-  watch(
-    () => props.messageIds,
-    (ids, previous) => {
-      if (!ids.length) {
-        clearTimeout(timer)
-        motion.reset()
+  watch(renderedIds, (ids, previous) => {
+    if (!ids.length) {
+      clearTimeout(timer)
+      motion.reset()
 
-        pendingFollow = false
-        following = false
-        initialized = false
-        firstId = undefined
-        markers = []
-        offsets.clear()
-        previousFirst = undefined
-        return
-      }
-
-      const first = previous[0]
-      if (first && ids.indexOf(first) > 0) previousFirst = first
+      pendingFollow = false
+      following = false
+      initialized = false
+      firstId = undefined
+      markers = []
+      offsets.clear()
+      previousFirst = undefined
+      return
     }
-  )
 
-  watch(() => props.messageIds, restore, { flush: 'post' })
+    const first = previous[0]
+    if (first && ids.indexOf(first) > 0) previousFirst = first
+  })
+
+  watch(renderedIds, restore, { flush: 'post' })
   useResizeObserver([root, viewport], restore)
   onMounted(restore)
 

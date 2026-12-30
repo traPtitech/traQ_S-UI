@@ -14,8 +14,8 @@
   "lockFileMaintenance": {
     "enabled": false
   },
-  "prConcurrentLimit": 5,
-  "prHourlyLimit": 0,
+  "prConcurrentLimit": 20,
+  "prHourlyLimit": 5,
   "separateMinorPatch": true,
   "vulnerabilityAlerts": {
     "enabled": false

@@ -21,7 +21,7 @@
 <script lang="ts" setup>
 import { computed, ref, shallowRef } from 'vue'
 
-import { throttle } from 'throttle-debounce'
+import { useThrottleFn } from '@vueuse/core'
 
 import useHover from '/@/composables/dom/useHover'
 
@@ -53,11 +53,12 @@ const waveformWrapperStyle = computed(() => {
 const selectingPosition = ref<number>()
 const waveformEle = shallowRef<HTMLDivElement>()
 const { isHovered, onMouseEnter, onMouseLeave: onMouseLeaveHover } = useHover()
-const onMouseMove = throttle(100, (e: MouseEvent) => {
+const onMouseMove = useThrottleFn((e: MouseEvent) => {
   if (!waveformEle.value || !isHovered.value) return
   const left = e.pageX - waveformEle.value.getBoundingClientRect().left
   selectingPosition.value = left
-})
+}, 100)
+
 const onMouseLeave = () => {
   onMouseLeaveHover()
   selectingPosition.value = undefined

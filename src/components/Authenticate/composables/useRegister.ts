@@ -4,19 +4,23 @@ import { useRouter } from 'vue-router'
 import type { AxiosError } from 'axios'
 
 import apis from '/@/lib/apis'
+import { useMeStore } from '/@/store/domain/me'
 
 const useRegister = () => {
   const router = useRouter()
+  const { login } = useMeStore()
+
   const registerState = reactive({
     name: '',
     password: ''
   })
+
   const error = ref('')
 
   const register = async () => {
     try {
       await apis.createUser(registerState)
-      await apis.login(undefined, registerState)
+      await login(registerState)
 
       router.push('/')
     } catch (e) {
@@ -25,6 +29,7 @@ const useRegister = () => {
 
       const message = err.response.data.message
       const status = err.response.status
+
       switch (true) {
         case message.includes('name: cannot be blank.'):
           error.value = 'IDを入力してください'

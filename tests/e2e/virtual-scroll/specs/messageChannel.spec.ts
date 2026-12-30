@@ -259,6 +259,76 @@ test('スクロール後もコードブロックの開閉を保ち、チャン�
   await expect(last).toHaveAttribute('aria-expanded', 'false')
 })
 
+test('画面外のプレビューを待たずに末尾を表示し、履歴追加後も位置を保つ', async ({
+  page
+}) => {
+  const preview = Promise.withResolvers<void>()
+
+  await page.addStyleTag({
+    content: `
+      [data-testid="messages-scroll"] { height: 600px !important; }
+      [data-message-id] { min-height: 100px; }
+    `
+  })
+
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+
+  await page.route('**/api/v3/channels/test/messages?*', route =>
+    route.fulfill({
+      json: Array.from({ length: 30 }, (_, i) =>
+        i === 8
+          ? { ...message(52), content: 'https://example.com/52' }
+          : message(60 - i)
+      ),
+      headers: { 'x-traq-more': 'false' }
+    })
+  )
+
+  await page.route('**/api/v3/ogp?*', async route => {
+    await preview.promise
+    await route.fulfill({ json: { type: 'empty' } })
+  })
+
+  const first = await page.evaluate(async () => {
+    await window.virtualScrollHarness.loadChannel()
+
+    const root = document.querySelector('[data-testid="messages-scroll"]')
+    if (!root) throw new Error('missing scroller')
+
+    const findLatest = () => root.querySelector('[data-message-id="60"]')
+    let latest = findLatest()
+
+    while (!latest) {
+      await new Promise(requestAnimationFrame)
+      latest = findLatest()
+    }
+
+    return {
+      count: root.querySelectorAll('[data-message-id]').length,
+      pending: !!root.querySelector('[data-layout-pending]'),
+      visibility: getComputedStyle(latest).visibility,
+      top: latest.getBoundingClientRect().top
+    }
+  })
+
+  preview.resolve()
+
+  expect(first.count).toBeLessThan(30)
+  expect(first.pending).toBe(true)
+  expect(first.visibility).toBe('visible')
+
+  const scroll = page.getByTestId('messages-scroll')
+  await expect(scroll.locator('[data-message-id]')).toHaveCount(30)
+
+  const latest = scroll.locator('[data-message-id="60"]')
+  await expect(latest).toBeInViewport()
+
+  const top = await latest.evaluate(el => el.getBoundingClientRect().top)
+  expect(Math.abs(top - first.top)).toBeLessThanOrEqual(1)
+})
+
 test('画面外のリンクプレビューをスクロール後に再利用する', async ({ page }) => {
   const rowHeight = 96
 
@@ -310,6 +380,7 @@ test('画面外のリンクプレビューをスクロール後に再利用す�
 
   await expect(scroll.locator('[data-message-id="45"]')).not.toBeInViewport()
   await expect(scroll.getByText('Preview 45')).toBeAttached()
+  await expect(scroll.locator('[data-message-id="31"]')).toBeAttached()
 
   await scroll.evaluate((el, height) => {
     el.scrollTop = (45 - 31 - 2) * height
@@ -474,6 +545,8 @@ test('上端で過去ログを待っている間も、追加後も先頭の本�
   const scroll = page.getByTestId('messages-scroll')
   const first = scroll.getByText('Message 31', { exact: true })
   await expect(scroll.getByText('Message 60', { exact: true })).toBeInViewport()
+  await expect(first).toBeAttached()
+
   await scroll.evaluate(el => {
     el.scrollTop = 0
   })
@@ -579,6 +652,7 @@ test('過去ログの先読みでブラウザのスムーズスクロールを�
   ).toBeInViewport()
 
   const anchor = scroll.locator('[data-message-id="186"]')
+  await expect(scroll.locator('[data-message-id="181"]')).toBeAttached()
 
   const expected = await scroll.evaluate(el => {
     const target = el.clientHeight / 2

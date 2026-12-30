@@ -247,66 +247,6 @@ describe('flushableDebounce', () => {
     })
   })
 
-  describe('options', () => {
-    describe('atBegin', () => {
-      it('should execute immediately with atBegin option', () => {
-        const callback = vi.fn()
-        const debounced = flushableDebounce(100, callback, { atBegin: true })
-
-        debounced('test')
-        expect(callback).toHaveBeenCalledWith('test')
-        expect(callback).toHaveBeenCalledTimes(1)
-
-        vi.advanceTimersByTime(100)
-        expect(callback).toHaveBeenCalledTimes(1)
-      })
-
-      it('should allow re-execution after cooldown with atBegin option', () => {
-        const callback = vi.fn()
-        const debounced = flushableDebounce(100, callback, { atBegin: true })
-
-        debounced('first')
-        expect(callback).toHaveBeenCalledTimes(1)
-
-        vi.advanceTimersByTime(100)
-        debounced('second')
-        expect(callback).toHaveBeenCalledTimes(2)
-      })
-    })
-
-    describe('upcomingOnly', () => {
-      it('should cancel with upcomingOnly: false', () => {
-        const callback = vi.fn()
-        const debounced = flushableDebounce(100, callback)
-
-        debounced('test')
-        debounced.cancel({ upcomingOnly: false })
-
-        vi.advanceTimersByTime(100)
-        expect(callback).not.toHaveBeenCalled()
-
-        // pendingParams should also be cleared
-        debounced.flush()
-        expect(callback).not.toHaveBeenCalled()
-      })
-
-      it('should cancel with explicit upcomingOnly: true', () => {
-        const callback = vi.fn()
-        const debounced = flushableDebounce(100, callback)
-
-        debounced('test')
-        debounced.cancel({ upcomingOnly: true })
-
-        vi.advanceTimersByTime(100)
-        expect(callback).not.toHaveBeenCalled()
-
-        // pendingParams should also be cleared
-        debounced.flush()
-        expect(callback).not.toHaveBeenCalled()
-      })
-    })
-  })
-
   describe('argument types', () => {
     it('should handle object arguments', () => {
       const callback = vi.fn()

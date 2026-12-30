@@ -3,15 +3,21 @@ import { effectScope, nextTick, shallowRef } from 'vue'
 import { useInitialLayout } from '/@/components/Main/MainView/MessagesScroller/composables/useInitialLayout'
 
 describe('メッセージの初回表示', () => {
-  const setup = () => {
+  const setup = (startAtLatest = false) => {
     const root = document.createElement('div')
     const row = document.createElement('div')
     row.dataset['messageId'] = '1'
     root.append(row)
 
+    if (startAtLatest) {
+      row.dataset['layoutPending'] = 'true'
+      root.getBoundingClientRect = () => new DOMRect(0, 0, 320, 600)
+      row.getBoundingClientRect = () => new DOMRect(0, 400, 320, 200)
+    }
+
     const scope = effectScope()
     const layout = scope.run(() =>
-      useInitialLayout(shallowRef(root), () => true)
+      useInitialLayout(shallowRef(root), () => true, startAtLatest)
     )
     if (!layout) throw new Error('missing layout')
 
@@ -53,6 +59,20 @@ describe('メッセージの初回表示', () => {
       scope.stop()
     }
   )
+
+  it('末尾の表示では準備中の行が画面外に出たら待機を終える', () => {
+    const { row, revealed, scope } = setup(true)
+
+    vi.advanceTimersToNextFrame()
+    vi.advanceTimersToNextFrame()
+    expect(revealed.value).toBe(false)
+
+    row.getBoundingClientRect = () => new DOMRect(0, -200, 320, 200)
+    vi.advanceTimersToNextFrame()
+    expect(revealed.value).toBe(true)
+
+    scope.stop()
+  })
 
   it('チャンネルを離れたら表示待ちを破棄する', () => {
     const { revealed, scope } = setup()
