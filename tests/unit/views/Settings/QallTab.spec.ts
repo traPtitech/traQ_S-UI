@@ -547,6 +547,66 @@ describe('QallTab', () => {
     }
   )
 
+  it.each([
+    ['the microphone is not allowed', () => [hiddenMicrophone]],
+    [
+      'the devices cannot be listed',
+      () => {
+        throw new Error('not listed')
+      }
+    ]
+  ])(
+    'lets the speaker be put back to the default even if %s',
+    async (_, list) => {
+      vi.stubGlobal(
+        'AudioContext',
+        class {
+          setSinkId() {
+            return undefined
+          }
+        }
+      )
+      const { audioOutputDeviceId } = useRtcSettings()
+      onTestFinished(() => {
+        audioOutputDeviceId.value = ''
+      })
+      audioOutputDeviceId.value = 'headset'
+      enumerateDevices.mockImplementation(async () => list())
+      const { wrapper } = await mountTab()
+
+      const select = wrapper
+        .findAll('select')
+        .find(s => s.text().includes('既定のスピーカー'))
+      expect(select?.element.value).toBe('headset')
+      // 接続されているかは分からない
+      expect(select?.findAll('option').map(o => o.text())).toEqual([
+        '既定のスピーカー',
+        '選択中のスピーカー'
+      ])
+      await select?.setValue('')
+      expect(audioOutputDeviceId.value).toBe('')
+    }
+  )
+
+  it('lets the noise gate be turned off where it cannot run', async () => {
+    expect(globalThis.AudioWorkletNode).toBeUndefined()
+    const { noiseGateThreshold } = useRtcSettings()
+    onTestFinished(() => {
+      noiseGateThreshold.value = -100
+    })
+    noiseGateThreshold.value = -50
+    const { wrapper } = await mountTab()
+    const button = () =>
+      wrapper
+        .findAllComponents(FormButton)
+        .find(b => b.props('label') === 'ノイズゲートを無効にする')
+
+    await button()?.trigger('click')
+
+    expect(noiseGateThreshold.value).toBe(-100)
+    expect(button()).toBeUndefined()
+  })
+
   it('shows the default speaker, and the chosen one even while it is unplugged', async () => {
     const speaker = (deviceId: string, label: string) =>
       ({ kind: 'audiooutput', deviceId, label }) as MediaDeviceInfo

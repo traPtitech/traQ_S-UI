@@ -2,29 +2,41 @@ import { shallowMount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 
 import ParticipantList from '/@/components/Main/MainView/QallView/ParticipantList.vue'
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
-import type { DevicePosition } from '/@/lib/qall/identity'
+import type { ParticipantDevice } from '/@/composables/qall/useQall'
 
 const setVolume = vi.hoisted(() => vi.fn())
 vi.mock('/@/composables/qall/useQallVolume', () => ({
-  useQallVolume: () => ({ getVolume: () => 1, setVolume })
+  useQallVolume: () => ({
+    getVolume: () => 1,
+    isVolumeSaved: ({ position }: ParticipantDevice) => position.count === 1,
+    setVolume
+  })
 }))
 
-const trackInfo = { userId: 'user', identity: 'user_device' } as TrackInfo
-
-const mountRow = (props: {
-  isLocal?: boolean
-  trackInfo?: TrackInfo
-  device?: DevicePosition
-  webinar?: { canPublish: boolean; canManage: boolean; pending?: boolean }
-}) =>
-  shallowMount(ParticipantList, {
+const microphone = {} as ParticipantDevice['microphone']
+const mountRow = (
+  parts: Partial<ParticipantDevice>,
+  webinar?: { canManage: boolean; pending?: boolean }
+) => {
+  const device: ParticipantDevice = {
+    identity: 'user_device',
+    userId: 'user',
+    isLocal: false,
+    canPublish: false,
+    position: { number: 1, count: 1 },
+    microphone,
+    ...parts
+  }
+  const row = shallowMount(ParticipantList, {
     props: {
       participant: { id: 'user', displayName: 'User' } as never,
-      ...props
+      device,
+      webinar
     },
     global: { plugins: [createPinia()] }
   })
+  return { row, device }
+}
 
 describe('ParticipantList', () => {
   it.each([
@@ -33,7 +45,7 @@ describe('ParticipantList', () => {
   ])(
     'lets a speaker change the permission from %s',
     async (canPublish, action) => {
-      const row = mountRow({ webinar: { canPublish, canManage: true } })
+      const { row } = mountRow({ canPublish }, { canManage: true })
       const button = row.get('button')
       expect(button.text()).toBe(action)
       expect(button.attributes('aria-label')).toBe(`User ${action}`)
@@ -46,10 +58,8 @@ describe('ParticipantList', () => {
   )
 
   it('cannot change the permission while it is being changed', () => {
-    const webinar = { canPublish: false, canManage: true, pending: true }
-    expect(
-      mountRow({ webinar }).get('button').attributes('disabled')
-    ).toBeDefined()
+    const { row } = mountRow({}, { canManage: true, pending: true })
+    expect(row.get('button').attributes('disabled')).toBeDefined()
   })
 
   it.each([
@@ -58,51 +68,47 @@ describe('ParticipantList', () => {
   ])(
     'tells what a change reaches for someone with %s devices',
     (count, title) => {
-      const row = mountRow({
-        device: { number: 1, count },
-        webinar: { canPublish: false, canManage: true }
-      })
+      const position = { number: 1, count }
+      const { row } = mountRow({ position }, { canManage: true })
       expect(row.get('button').attributes('title')).toBe(title)
     }
   )
 
-  it('shows listeners who can speak, but no button', () => {
-    const row = mountRow({ webinar: { canPublish: true, canManage: false } })
-    expect(row.text()).toContain('発言可')
+  it.each([
+    ['a webinar', { canManage: false }, true],
+    ['another call', undefined, false]
+  ])('tells in %s who can speak, without a button', (_, webinar, isShown) => {
+    const { row } = mountRow({ canPublish: true }, webinar)
+    expect(row.text().includes('発言可')).toBe(isShown)
     expect(row.find('button').exists()).toBe(false)
   })
 
   it.each([
-    ['with a microphone', trackInfo],
-    ['without a microphone', undefined]
-  ])('shows this device %s and no volume that does nothing', (_, trackInfo) => {
-    const row = mountRow({
-      isLocal: true,
-      trackInfo,
-      device: { number: 1, count: 2 }
-    })
-    expect(row.text()).toBe('Userこの端末')
+    ['this device', { isLocal: true }, 'この端末'],
+    ['a device without a microphone', { microphone: undefined }, '端末1']
+  ])('shows %s without a volume that does nothing', (_, parts, label) => {
+    const { row } = mountRow({ position: { number: 1, count: 2 }, ...parts })
+    expect(row.text()).toBe(`User${label}`)
     expect(row.find('input[type="range"]').exists()).toBe(false)
   })
 
   it.each([
-    ['only that device of several', { number: 2, count: 2 }, '端末2', true],
-    ['the person on one device', { number: 1, count: 1 }, '', false]
-  ])('changes the volume of %s', async (_, device, label, perDevice) => {
+    [
+      'only that device of several',
+      { number: 2, count: 2 },
+      '端末2',
+      'User (端末2) の音量 (通話中のみ)'
+    ],
+    ['the person on one device', { number: 1, count: 1 }, '', 'User の音量']
+  ])('changes the volume of %s', async (_, position, label, name) => {
     setVolume.mockClear()
-    const row = mountRow({ trackInfo, device })
+    const { row, device } = mountRow({ position })
     expect(row.text()).toBe(`User${label}`)
-    const name = row.get('input[type="range"]').attributes('aria-label')
-    expect(name).toBe(
-      perDevice ? 'User (端末2) の音量 (通話中のみ)' : 'User の音量'
-    )
+    const slider = row.get('input[type="range"]')
+    expect(slider.attributes('aria-label')).toBe(name)
 
-    await row.get('input[type="range"]').setValue('0.5')
+    await slider.setValue('0.5')
 
-    expect(setVolume).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ userId: 'user', identity: 'user_device' }),
-      0.5,
-      { perDevice }
-    )
+    expect(setVolume).toHaveBeenCalledExactlyOnceWith(device, 0.5)
   })
 })

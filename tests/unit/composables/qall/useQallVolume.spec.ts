@@ -2,6 +2,7 @@ import { reactive, shallowRef } from 'vue'
 
 import { createPinia, setActivePinia } from 'pinia'
 
+import type { ParticipantDevice } from '/@/composables/qall/useQall'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
 
 const startCall = () => ({
@@ -27,6 +28,12 @@ vi.mock('/@/store/app/userVolume', () => ({
 describe('useQallVolume', () => {
   const pc = { userId: 'user', identity: 'user_pc' }
   const phone = { userId: 'user', identity: 'user_phone' }
+  const oneOf = (count: number, target: typeof pc): ParticipantDevice => ({
+    ...target,
+    isLocal: false,
+    canPublish: false,
+    position: { number: 1, count }
+  })
 
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -39,18 +46,18 @@ describe('useQallVolume', () => {
     expect(getVolume(pc)).toBe(1)
   })
 
-  it('saves the volume per user when not per device', () => {
+  it('saves the volume of someone who joins from one device for that person', () => {
     const { getVolume, setVolume } = useQallVolume()
-    setVolume(pc, 0.5, { perDevice: false })
+    setVolume(oneOf(1, pc), 0.5)
 
     expect(userVolumes.get('user')).toBe(0.5)
     expect(getVolume(phone)).toBe(0.5)
   })
 
-  it('keeps per device volumes only for that device and only during the call', () => {
+  it('keeps the volume of one of several devices only for that device and only during the call', () => {
     const { getVolume, setVolume } = useQallVolume()
-    setVolume(pc, 0.5, { perDevice: false })
-    setVolume(phone, 1.5, { perDevice: true })
+    setVolume(oneOf(1, pc), 0.5)
+    setVolume(oneOf(2, phone), 1.5)
 
     expect(getVolume(phone)).toBe(1.5)
     expect(getVolume(pc)).toBe(0.5)
@@ -72,8 +79,8 @@ describe('useQallVolume', () => {
 
   it('drops the per device volume when the user volume is set again', () => {
     const { getVolume, setVolume } = useQallVolume()
-    setVolume(phone, 1.5, { perDevice: true })
-    setVolume(phone, 0.8, { perDevice: false })
+    setVolume(oneOf(2, phone), 1.5)
+    setVolume(oneOf(1, phone), 0.8)
 
     expect(getVolume(phone)).toBe(0.8)
   })

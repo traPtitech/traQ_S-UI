@@ -193,8 +193,8 @@ export class Microphone {
     return {
       track,
       usedFallback: connected.usedFallback,
-      suppressorFailed: canProcess && usesSuppressor && !suppressorNode,
-      noiseGateFailed: canProcess && usesNoiseGate && !noiseGateNode
+      suppressorFailed: usesSuppressor && !suppressorNode,
+      noiseGateFailed: usesNoiseGate && !noiseGateNode
     }
   }
 
@@ -362,7 +362,7 @@ export const startMicrophone = async (target: CallSession) => {
     }
     if (opened.noiseGateFailed && target.markNotified('noiseGateFailed')) {
       addInfoToast(
-        'ノイズゲートを読み込めなかったため、ノイズゲートなしでマイクを使います'
+        'ノイズゲートを使えなかったため、ノイズゲートなしでマイクを使います'
       )
     }
     // 使わなかった代わりのマイクは知らせない
