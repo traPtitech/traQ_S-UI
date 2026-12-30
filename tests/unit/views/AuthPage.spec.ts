@@ -13,16 +13,21 @@ import type { MockInstance } from 'vitest'
 import AuthenticateMainView from '/@/components/Authenticate/AuthenticateMainView.vue'
 import apis from '/@/lib/apis'
 import { telemetry } from '/@/lib/telemetry'
+import { setupWebSocket, ws } from '/@/lib/websocket'
 import router, { RouteName } from '/@/router'
-import { useMeStore } from '/@/store/domain/me'
+import { sessionInvalidated, useMeStore } from '/@/store/domain/me'
 import useLoginCheck from '/@/views/composables/useLoginCheck'
 
 vi.mock('/@/lib/telemetry', () => ({
   telemetry: { trackAppStarted: vi.fn() }
 }))
 
+const { on } = vi.hoisted(() => ({ on: vi.fn() }))
+
 vi.mock('/@/lib/websocket', () => ({
-  wsListener: { on: vi.fn() }
+  wsListener: { on },
+  ws: { disconnect: vi.fn() },
+  setupWebSocket: vi.fn()
 }))
 
 vi.mock('/@/lib/notification/notification', () => ({
@@ -90,6 +95,7 @@ describe('AuthPage', () => {
   }
 
   beforeEach(() => {
+    vi.mocked(ws.disconnect).mockClear()
     vi.mocked(telemetry.trackAppStarted).mockClear()
     getMe = vi.spyOn(apis, 'getMe').mockRejectedValue({
       isAxiosError: true,
@@ -114,7 +120,9 @@ describe('AuthPage', () => {
     })
 
     const page = mountPage()
-    await flushPromises()
+    await vi.waitFor(() =>
+      expect(page.getComponent(AuthenticateMainView).props('show')).toBe(true)
+    )
 
     expect(getMe).toHaveBeenCalledOnce()
     expect(router.currentRoute.value.name).toBe(RouteName.Login)
@@ -273,6 +281,162 @@ describe('AuthPage', () => {
     } finally {
       removeRoute()
     }
+  })
+
+  it('refreshes once after overlapping profile updates', async ({
+    onTestFinished
+  }) => {
+    const storePinia = createPinia()
+    onTestFinished(() => disposePinia(storePinia))
+    createApp(AuthRouter).use(storePinia).provide(routerKey, router)
+    on.mockClear()
+
+    const { fetchMe, detail } = useMeStore(storePinia)
+    const update = on.mock.calls.find(([type]) => type === 'USER_UPDATED')?.[1]
+    getMe.mockResolvedValue(meResponse)
+    await fetchMe()
+
+    const pending = fetchMe()
+    update({ id: me.id })
+    update({ id: me.id })
+
+    const updated = { ...me, displayName: 'Updated' }
+    getMe.mockResolvedValue({ ...meResponse, data: updated })
+
+    await pending
+    expect(getMe).toHaveBeenCalledTimes(3)
+    expect(detail.value).toEqual(updated)
+  })
+
+  it('starts a fresh profile request when login succeeds before a pending 401', async ({
+    onTestFinished
+  }) => {
+    const storePinia = createPinia()
+    onTestFinished(() => disposePinia(storePinia))
+    createApp(AuthRouter).use(storePinia).provide(routerKey, router)
+    const { login, fetchMe, detail } = useMeStore(storePinia)
+
+    const beforeLogin = Promise.withResolvers<typeof meResponse>()
+    getMe.mockReturnValueOnce(beforeLogin.promise).mockResolvedValue(meResponse)
+
+    vi.spyOn(apis, 'login').mockResolvedValue({
+      ...meResponse,
+      data: undefined
+    })
+
+    const push = vi.spyOn(router, 'push')
+
+    const previous = fetchMe(false)
+    await login({ name: me.name, password: 'password' })
+    const current = fetchMe()
+    beforeLogin.reject({ isAxiosError: true, response: { status: 401 } })
+
+    expect(await current).toEqual(me)
+    expect(await previous).toBe(sessionInvalidated)
+    expect(detail.value).toEqual(me)
+    expect(getMe).toHaveBeenCalledTimes(2)
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('keeps the session usable when logout fails', async ({
+    onTestFinished
+  }) => {
+    const storePinia = createPinia()
+    onTestFinished(() => disposePinia(storePinia))
+    createApp(AuthRouter).use(storePinia).provide(routerKey, router)
+    const { logout, fetchMe, detail } = useMeStore(storePinia)
+
+    getMe.mockResolvedValue(meResponse)
+    await fetchMe()
+
+    const request =
+      Promise.withResolvers<Awaited<ReturnType<typeof apis.logout>>>()
+    vi.spyOn(apis, 'logout').mockReturnValue(request.promise)
+    const pending = logout()
+
+    expect(await fetchMe()).toBe(sessionInvalidated)
+    expect(getMe).toHaveBeenCalledOnce()
+
+    request.reject(new Error('Logout failed'))
+    await expect(pending).rejects.toThrow('Logout failed')
+
+    expect(ws.disconnect).not.toHaveBeenCalled()
+    expect(detail.value).toEqual(me)
+    expect(await fetchMe()).toEqual(me)
+    expect(getMe).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores an old login check after logout and a new login', async ({
+    onTestFinished
+  }) => {
+    const storePinia = createPinia()
+    onTestFinished(() => disposePinia(storePinia))
+    createApp(AuthRouter).use(storePinia).provide(routerKey, router)
+    const { logout, fetchMe, detail, retrying } = useMeStore(storePinia)
+    getMe.mockResolvedValue(meResponse)
+    await fetchMe()
+
+    vi.useFakeTimers()
+    getMe.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 503 }
+    })
+    vi.spyOn(apis, 'logout').mockResolvedValue({
+      ...meResponse,
+      data: undefined
+    })
+    const replace = vi.spyOn(router, 'replace')
+
+    wrapper = mount(
+      {
+        setup() {
+          useLoginCheck()
+          return () => null
+        }
+      },
+      { global: { plugins: [storePinia], provide: { [routerKey]: router } } }
+    )
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(retrying.value).toBe(true)
+
+    await logout()
+    expect(ws.disconnect).toHaveBeenCalledOnce()
+
+    await fetchMe()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(detail.value).toEqual(me)
+    expect(replace).not.toHaveBeenCalled()
+    expect(setupWebSocket).not.toHaveBeenCalled()
+  })
+
+  it('shares retries through a prolonged outage without losing the session', async ({
+    onTestFinished
+  }) => {
+    const storePinia = createPinia()
+    onTestFinished(() => disposePinia(storePinia))
+    createApp(AuthRouter).use(storePinia).provide(routerKey, router)
+    const { fetchMe, retrying, detail } = useMeStore(storePinia)
+    const push = vi.spyOn(router, 'push')
+
+    getMe.mockResolvedValueOnce(meResponse)
+    await fetchMe()
+    vi.useFakeTimers()
+
+    getMe.mockRejectedValue({ isAxiosError: true, response: { status: 503 } })
+    const pending = Promise.all([fetchMe(), fetchMe()])
+    await vi.advanceTimersByTimeAsync(11000)
+
+    expect(retrying.value).toBe(true)
+    expect(detail.value?.id).toBe(me.id)
+    expect(getMe).toHaveBeenCalledTimes(5)
+    expect(push).not.toHaveBeenCalled()
+
+    getMe.mockResolvedValue(meResponse)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(await pending).toEqual([me, me])
+    expect(retrying.value).toBe(false)
   })
 
   it('still retries a server error during the authentication check', async () => {

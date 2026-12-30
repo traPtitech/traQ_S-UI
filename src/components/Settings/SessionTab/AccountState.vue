@@ -7,36 +7,32 @@
         :class="$style.logout"
         type="secondary"
         is-danger
-        @click="onLogoutClick"
+        :disabled="isLoggingOut"
+        @click="logout()"
       />
-      <FormButton label="全セッション破棄" is-danger @click="onSessionDelete" />
+      <FormButton
+        label="全セッション破棄"
+        is-danger
+        :disabled="isLoggingOut"
+        @click="onSessionDelete"
+      />
     </div>
   </section>
 </template>
 
 <script lang="ts" setup>
-import { useRouter } from 'vue-router'
-
 import FormButton from '/@/components/UI/FormButton.vue'
 import { useMeStore } from '/@/store/domain/me'
 
-const router = useRouter()
-const { logout } = useMeStore()
+const { logout, isLoggingOut } = useMeStore()
 
-const onLogoutClick = async () => {
-  await logout()
-  router.push('/login')
-}
-
-const onSessionDelete = async () => {
-  // TODO: セッション表示と特定のセッション破棄とかする？
+const onSessionDelete = () => {
   if (
     window.confirm(
       'ログイン中のセッションを全て破棄します。（実行するとログアウトされます）'
     )
   ) {
-    await logout({ allSession: true })
-    router.push('/login')
+    return logout({ allSession: true })
   }
 }
 </script>
