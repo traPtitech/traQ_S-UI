@@ -1,5 +1,6 @@
 <template>
   <ModalFrame
+    ref="modalFrame"
     title="通知設定"
     :subtitle="channelPathString"
     icon-name="notified-or-subscribed"
@@ -30,8 +31,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import useRestoreChannelFocus from '/@/composables/modal/useRestoreChannelFocus'
 import useChannelPath from '/@/composables/useChannelPath'
 import type { ChannelId } from '/@/types/entity-ids'
 
@@ -46,6 +48,7 @@ const props = defineProps<{
   isThread?: boolean
 }>()
 
+useRestoreChannelFocus(props.channelId, !!props.isThread)
 const { channelIdToPathString } = useChannelPath()
 const channelPathString = computed(
   () => channelIdToPathString(props.channelId, true) ?? ''
@@ -53,8 +56,10 @@ const channelPathString = computed(
 
 const modalMounted = ref(false)
 
+let timer: number
+onBeforeUnmount(() => window.clearTimeout(timer))
 onMounted(() => {
-  setTimeout(() => {
+  timer = window.setTimeout(() => {
     modalMounted.value = true
   }, 0)
 })

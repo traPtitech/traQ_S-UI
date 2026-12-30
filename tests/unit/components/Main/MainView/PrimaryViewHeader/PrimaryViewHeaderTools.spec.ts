@@ -259,6 +259,14 @@ describe('ThreadHeaderTools integration', () => {
       if (!item) throw new Error(`Missing menu item: ${label}`)
       await item.trigger('click')
     }
+    await trigger.trigger('click')
+    await wrapper.get('[role="menuitem"]').trigger('click')
+    expect(document.activeElement).toBe(trigger.element)
+    expect(pushModal).toHaveBeenCalledWith({
+      type: 'notification',
+      channelId: threadId,
+      isThread: true
+    })
     await select('スレッド内検索')
     expect(openCommandPalette).toHaveBeenCalledWith('search', {
       initialInput: `in:#${threadId} `,

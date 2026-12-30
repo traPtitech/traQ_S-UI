@@ -1,6 +1,6 @@
 <template>
-  <ModalFrame title="スレッド名を変更">
-    <div ref="content" @keydown.esc.stop="cancel">
+  <ModalFrame ref="modalFrame" title="スレッド名を変更">
+    <div @keydown.esc.stop="cancel">
       <ThreadNameEditor
         v-if="thread"
         v-model="draftName"
@@ -26,7 +26,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 
 import ThreadNameEditor from '/@/components/Main/MainView/ThreadView/ThreadNameEditor.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
@@ -34,7 +34,7 @@ import useThreadEdit, {
   getThreadNameError,
   threadSaveUnknown
 } from '/@/composables/channels/useThreadEdit'
-import { useMainViewStore } from '/@/store/ui/mainView'
+import useRestoreChannelFocus from '/@/composables/modal/useRestoreChannelFocus'
 import { useModalStore } from '/@/store/ui/modal'
 import type { ThreadChannelId } from '/@/types/entity-ids'
 
@@ -51,9 +51,7 @@ const {
   retryConfirmation
 } = useThreadEdit(() => props.channelId)
 const { currentState, shouldShowModal, popOrCloseModal } = useModalStore()
-const { primaryView } = useMainViewStore()
-const opener = document.activeElement
-const content = useTemplateRef('content')
+useRestoreChannelFocus(props.channelId, true)
 let isMounted = true
 let isClosing = false
 const draftName = ref(thread.value?.name ?? '')
@@ -66,20 +64,6 @@ const errorMessage = computed(() =>
 
 onBeforeUnmount(() => {
   isMounted = false
-  const modalContent = content.value
-  void nextTick(() => {
-    const focused = document.activeElement
-    if (
-      !currentState.value &&
-      primaryView.value.type === 'thread' &&
-      primaryView.value.channelId === props.channelId &&
-      opener instanceof HTMLElement &&
-      opener.isConnected &&
-      (focused === document.body || modalContent?.contains(focused))
-    ) {
-      opener.focus()
-    }
-  })
 })
 
 const close = async () => {

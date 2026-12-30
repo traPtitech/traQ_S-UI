@@ -171,7 +171,9 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     addChannel({ channelId: id, dmUserId: dm_user_id })
   })
   wsListener.on('CHANNEL_UPDATED', ({ id, dm_user_id }) => {
-    updateChannel({ channelId: id, dmUserId: dm_user_id })
+    void updateChannel({ channelId: id, dmUserId: dm_user_id }).catch(
+      () => undefined
+    )
   })
   wsListener.on('CHANNEL_DELETED', ({ id }) => {
     deleteChannel(id)

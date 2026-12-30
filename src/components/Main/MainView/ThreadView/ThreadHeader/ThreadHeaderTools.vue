@@ -11,7 +11,7 @@
         :is-parent-archived="isParentArchived"
         :is-archived="thread?.archived"
         :disable-edit="!canEdit || isSaving"
-        @open-notification="runMenuAction(close, openNotificationModal)"
+        @open-notification="runMenuAction(close, openNotificationModal, true)"
         @search="runMenuAction(close, openSearch)"
         @copy-link="runMenuAction(close, copyLink, true)"
         @rename="runMenuAction(close, openNameModal, true)"

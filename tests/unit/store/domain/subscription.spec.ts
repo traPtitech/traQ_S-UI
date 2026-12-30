@@ -18,7 +18,7 @@ const {
   fetchDefaults: vi.fn(),
   saveThread: vi.fn(),
   saveDefault: vi.fn(),
-  listeners: new Map<string, () => void>()
+  listeners: new Map<string, (event?: { id: string }) => void>()
 }))
 
 vi.mock('/@/lib/apis', () => ({
@@ -43,20 +43,31 @@ const channelsMap = ref(new Map<string, { force: boolean }>())
 const threadsMap = ref(new Map<string, { parentId: string }>())
 
 vi.mock('/@/store/entities/channels', () => ({
-  useChannelsStore: () => ({ channelsMap })
+  useChannelsStore: () => ({ channelsMap, dmChannelsMap: ref(new Map()) })
 }))
 
 vi.mock('/@/store/entities/threads', () => ({
-  useThreadsStore: () => ({ threadsMap })
+  useThreadsStore: () => ({ threadsMap, fetchThread: fetchDetail })
 }))
 
-vi.mock('/@/store/domain/me', () => ({ useMeStore: () => ({}) }))
+vi.mock('/@/store/domain/me', () => ({
+  useMeStore: () => ({ myId: ref('me'), detail: ref() })
+}))
 
 vi.mock('/@/store/domain/viewStates', () => ({
-  useViewStatesStore: () => ({})
+  useViewStatesStore: () => ({
+    monitoringChannels,
+    viewStatesInitialFetchPromise: Promise.resolve()
+  })
 }))
 
-vi.mock('/@/store/entities/messages', () => ({ messageMitt: { on: vi.fn() } }))
+vi.mock('/@/store/entities/messages', () => ({
+  messageMitt: {
+    on: (_: string, handler: typeof addMessage) => {
+      addMessage = handler
+    }
+  }
+}))
 
 vi.mock('/@/lib/notification/notification', () => ({
   removeNotification: vi.fn()
@@ -372,4 +383,104 @@ describe('getEffectiveSubscriptionLevel', () => {
 
     expect(store.getEffectiveSubscriptionLevel('thread')).toBeUndefined()
   })
+})
+
+const fetchDetail = vi.fn()
+const monitoringChannels = ref(new Set<string>())
+let addMessage: (event: {
+  message: {
+    id: string
+    channelId: string
+    userId: string
+    content: string
+    createdAt: string
+  }
+  isCiting: boolean
+}) => void
+const post = (id = '1', isCiting = false) =>
+  addMessage({
+    message: {
+      id,
+      channelId: 'thread',
+      userId: 'other',
+      content: 'hello',
+      createdAt: '2026-01-01T00:00:0' + id + 'Z'
+    },
+    isCiting
+  })
+
+describe('new thread messages', () => {
+  beforeEach(() => {
+    monitoringChannels.value.clear()
+    channelsMap.value = new Map([['parent', { force: false }]])
+    threadsMap.value.clear()
+    fetchDetail.mockReset()
+  })
+  const setup = () => {
+    const store = useSubscriptionStore(createPinia())
+    store.threadSubscriptionLoadState.value = 'ready'
+    store.threadSubscriptionDefaultLoadState.value = 'ready'
+    store.subscriptionMap.value.set('parent', 1)
+    return store
+  }
+
+  it.each([0, 1, 2] as const)(
+    'respects explicit level %i without metadata',
+    async level => {
+      const store = setup()
+      store.threadSubscriptionMap.value.set('thread', level)
+      post()
+      await flushPromises()
+      expect(store.unreadChannelsMap.value.has('thread')).toBe(level !== 0)
+      expect(fetchDetail).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    [-1, true],
+    [0, false],
+    [2, true]
+  ] as const)(
+    'inherits default %i or falls back to parent',
+    async (level, expected) => {
+      const store = setup()
+      store.threadSubscriptionDefaultMap.value.set('parent', level)
+      fetchDetail.mockImplementation(async () =>
+        threadsMap.value.set('thread', { parentId: 'parent' })
+      )
+      post()
+      await flushPromises()
+      expect(fetchDetail).toHaveBeenCalledWith('thread')
+      expect(store.unreadChannelsMap.value.has('thread')).toBe(expected)
+    }
+  )
+
+  it.each(['read', 'open', 'local', 'later'])(
+    'handles %s while resolving a thread',
+    async action => {
+      const store = setup()
+      const pending = Promise.withResolvers<void>()
+      fetchDetail.mockReturnValue(pending.promise)
+      post()
+      await flushPromises()
+      expect(fetchDetail).toHaveBeenCalled()
+      if (action === 'read') listeners.get('MESSAGE_READ')?.({ id: 'thread' })
+      if (action === 'open') {
+        monitoringChannels.value.add('thread')
+        monitoringChannels.value.clear()
+      }
+      if (action === 'local') void store.deleteUnreadChannelWithSend('thread')
+      post('2', true)
+      await flushPromises()
+      threadsMap.value.set('thread', { parentId: 'parent' })
+      pending.resolve()
+      await flushPromises()
+      expect(store.unreadChannelsMap.value.get('thread')).toMatchObject({
+        count: action === 'later' ? 2 : 1,
+        oldestMessageId: action === 'later' ? '1' : '2',
+        updatedAt: '2026-01-01T00:00:02Z',
+        noticeable: true
+      })
+    }
+  )
 })

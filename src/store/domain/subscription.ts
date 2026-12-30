@@ -5,7 +5,7 @@ import {
   ThreadSubscriptionDefaultLevel
 } from '@traptitech/traq'
 
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
@@ -67,6 +67,16 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     new Map<ChannelId | DMChannelId, UnreadChannelState>()
   )
 
+  // 既読化した時点で、それ以前に開始した非同期の未読判定を破棄する。
+  const pendingUnread = new Map<ChannelId, { count: number }>()
+  watch(
+    () => Array.from(viewStatesStore.monitoringChannels.value),
+    ids => {
+      for (const id of ids) pendingUnread.delete(id)
+    },
+    { flush: 'sync' }
+  )
+
   const unreadChannelsMapFetched = ref(false)
 
   const unreadChannelsMapInitialFetchPromise = useTrueChangedPromise(
@@ -76,6 +86,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   const setUnreadChannelsMap = (
     newUnreadChannelsMap: Map<ChannelId, UnreadChannelState>
   ) => {
+    pendingUnread.clear()
     unreadChannelsMap.value = newUnreadChannelsMap
     unreadChannelsMapFetched.value = true
     updateBadge(unreadChannelsMap.value)
@@ -92,7 +103,13 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
         ...oldUnreadChannel,
         count: oldUnreadChannel.count + 1,
         noticeable: oldUnreadChannel.noticeable || noticeable,
-        updatedAt: message.createdAt
+        ...(Date.parse(message.createdAt) < Date.parse(oldUnreadChannel.since)
+          ? { since: message.createdAt, oldestMessageId: message.id }
+          : {}),
+        updatedAt:
+          Date.parse(message.createdAt) > Date.parse(oldUnreadChannel.updatedAt)
+            ? message.createdAt
+            : oldUnreadChannel.updatedAt
       })
     } else {
       unreadChannelsMap.value.set(message.channelId, {
@@ -111,6 +128,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
    * 既読になったイベントを受け取ったときに利用
    */
   const deleteUnreadChannel = (channelId: ChannelId) => {
+    pendingUnread.delete(channelId)
     unreadChannelsMap.value.delete(channelId)
     updateBadge(unreadChannelsMap.value)
     removeNotification(channelId)
@@ -120,6 +138,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
    * 既読にするときに利用
    */
   const deleteUnreadChannelWithSend = async (channelId: ChannelId) => {
+    pendingUnread.delete(channelId)
     // 未読を取得していないと未読を表示できないため (また既読にできないため)
     await unreadChannelsMapInitialFetchPromise
 
@@ -166,14 +185,23 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   const isChannelSubscribed = (channelId: ChannelId) =>
     getSubscriptionLevel(channelId) !== ChannelSubscribeLevel.none
 
+  let pendingSubscriptions: Promise<void> | undefined
   const fetchSubscriptions = async ({
     ignoreCache = false
   }: { ignoreCache?: boolean } = {}) => {
     if (!ignoreCache && subscriptionMapFetched.value) return
 
-    const res = await apis.getMyChannelSubscriptions()
-    subscriptionMap.value = new Map(res.data.map(s => [s.channelId, s.level]))
-    subscriptionMapFetched.value = true
+    const request = apis.getMyChannelSubscriptions().then(({ data }) => {
+      if (request !== pendingSubscriptions) return
+      subscriptionMap.value = new Map(data.map(s => [s.channelId, s.level]))
+      subscriptionMapFetched.value = true
+    })
+    pendingSubscriptions = request
+    try {
+      await request
+    } finally {
+      if (pendingSubscriptions === request) pendingSubscriptions = undefined
+    }
   }
 
   const getSubscriptionLevel = (channelId: ChannelId) =>
@@ -399,12 +427,20 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     fetchThreadSubscriptionDefaults({ ignoreCache: true })
   })
 
-  messageMitt.on('addMessage', async ({ message, isCiting }) => {
+  const checkUnread = async (
+    message: Message,
+    isCiting: boolean,
+    isCurrent: () => boolean
+  ) => {
     // 他端末の閲覧状態の取得が完了するのを待つ
     await viewStatesStore.viewStatesInitialFetchPromise
 
     // 閲覧中のチャンネルは未読に追加しない
-    if (viewStatesStore.monitoringChannels.value.has(message.channelId)) return
+    if (
+      !isCurrent() ||
+      viewStatesStore.monitoringChannels.value.has(message.channelId)
+    )
+      return
     // 自分の投稿は未読に追加しない
     if (meStore.myId.value === message.userId) return
 
@@ -417,9 +453,39 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
       ) ||
       !!channelsStore.channelsMap.value.get(message.channelId)?.force
     const isDM = channelsStore.dmChannelsMap.value.has(message.channelId)
-    if (!noticeable && !isDM && !isChannelSubscribed(message.channelId)) return
+    const id = message.channelId
+    if (!noticeable && !isDM) {
+      if (!channelsStore.channelsMap.value.has(id)) {
+        if (!isThreadSubscriptionLoaded(id)) await fetchThreadSubscriptions()
+        if (getThreadSubscriptionLevel(id) === ThreadSubscribeLevel.inherit) {
+          if (!threadsStore.threadsMap.value.has(id))
+            await threadsStore.fetchThread(id)
+          if (threadSubscriptionDefaultLoadState.value !== 'ready')
+            await fetchThreadSubscriptionDefaults()
+        }
+      }
+      if (pendingSubscriptions && !subscriptionMapFetched.value)
+        await pendingSubscriptions
+      const level = getEffectiveSubscriptionLevel(id)
+      if (level === undefined || level === ChannelSubscribeLevel.none) return
+    }
+    if (!isCurrent() || viewStatesStore.monitoringChannels.value.has(id)) return
 
     upsertUnreadChannel(message, noticeable)
+  }
+
+  messageMitt.on('addMessage', ({ message, isCiting }) => {
+    const id = message.channelId
+    const pending = pendingUnread.get(id) ?? { count: 0 }
+    pendingUnread.set(id, pending)
+    const isCurrent = () => pendingUnread.get(id) === pending
+    pending.count++
+    void checkUnread(message, isCiting, isCurrent)
+      .catch(() => undefined)
+      .finally(() => {
+        pending.count--
+        if (!pending.count && isCurrent()) pendingUnread.delete(id)
+      })
   })
 
   return {

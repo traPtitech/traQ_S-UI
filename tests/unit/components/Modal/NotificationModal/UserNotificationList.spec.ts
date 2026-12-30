@@ -68,9 +68,9 @@ const usersMap = ref(
   ])
 )
 
-const mountList = () =>
+const mountList = (channelId = 'thread') =>
   mount(UserNotificationList, {
-    props: { channelId: 'thread' },
+    props: { channelId },
     global: { plugins: [boolAttr], stubs: { AIcon: true } }
   })
 
@@ -120,7 +120,7 @@ it('blocks editing until loaded and uses lazy user icons with keyboard access', 
   expect(toggle.attributes('aria-checked')).toBe('false')
 })
 
-it('refreshes after saving without applying a response started before the write', async () => {
+it('shares one refresh across consumers after a save and WebSocket notification', async () => {
   const wrapper = mountList()
   await flushPromises()
   const write = Promise.withResolvers<void>()
@@ -129,8 +129,7 @@ it('refreshes after saving without applying a response started before the write'
   await toggle.trigger('click')
   expect(toggle.attributes('aria-disabled')).toBe('true')
 
-  const oldRead = Promise.withResolvers<{ data: string[] }>()
-  getSubscribers.mockReturnValueOnce(oldRead.promise)
+  const sidebar = mountList()
   listeners.get('THREAD_SUBSCRIBERS_CHANGED')?.({ id: 'thread' })
   getSubscribers.mockResolvedValueOnce({ data: ['alice'] })
   write.resolve()
@@ -139,11 +138,9 @@ it('refreshes after saving without applying a response started before the write'
   expect(editSubscribers).toHaveBeenCalledExactlyOnceWith('thread', {
     on: ['alice']
   })
-  expect(getSubscribers).toHaveBeenCalledTimes(3)
+  expect(getSubscribers).toHaveBeenCalledTimes(2)
   expect(toggle.attributes('aria-checked')).toBe('true')
-  oldRead.resolve({ data: [] })
-  await flushPromises()
-  expect(toggle.attributes('aria-checked')).toBe('true')
+  expect(sidebar.get('[role="switch"]').attributes('aria-checked')).toBe('true')
 })
 
 it('holds the last known value on failure and refreshes on a parent default change', async () => {
@@ -171,4 +168,33 @@ it('holds the last known value on failure and refreshes on a parent default chan
   await wrapper.get('button').trigger('click')
   await flushPromises()
   expect(toggle.attributes('aria-checked')).toBe('false')
+})
+
+it('distinguishes forced channels from loading and resumes after force is removed', async () => {
+  const wrapper = mountList('parent')
+  await flushPromises()
+  expect(wrapper.find('[role="switch"]').exists()).toBe(true)
+  channelsMap.value.set('parent', { force: true, topic: '' })
+  await flushPromises()
+  expect(wrapper.get('[role="status"]').text()).toBe('強制通知チャンネル')
+  expect(wrapper.find('[role="switch"]').exists()).toBe(false)
+  channelsMap.value.set('parent', { force: false, topic: '' })
+  await flushPromises()
+  expect(wrapper.find('[role="switch"]').exists()).toBe(true)
+})
+
+it('joins a WebSocket echo to the shared post-save request', async () => {
+  const sidebar = mountList()
+  const modal = mountList()
+  await flushPromises()
+  const pending = Promise.withResolvers<{ data: string[] }>()
+  getSubscribers.mockReturnValueOnce(pending.promise)
+  await modal.get('[role="switch"]').trigger('click')
+  await flushPromises()
+  listeners.get('THREAD_SUBSCRIBERS_CHANGED')?.({ id: 'thread' })
+  expect(getSubscribers).toHaveBeenCalledTimes(2)
+  pending.resolve({ data: ['alice'] })
+  await flushPromises()
+  expect(sidebar.get('[role="switch"]').attributes('aria-checked')).toBe('true')
+  expect(modal.get('[role="switch"]').attributes('aria-checked')).toBe('true')
 })

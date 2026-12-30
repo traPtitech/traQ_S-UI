@@ -13,6 +13,7 @@ import { useThreadsStore } from '/@/store/entities/threads'
 vi.mock('/@/lib/apis', () => ({
   default: {
     getChannelSubscribers: vi.fn(),
+    editChannelSubscribers: vi.fn(),
     getChannel: vi.fn(),
     getChannels: vi.fn(),
     getUserDMChannel: vi.fn()
@@ -122,4 +123,23 @@ it('still reloads thread subscribers when the parent becomes forced', async () =
   await flushPromises()
   expect(getSubscribers.mock.calls).toEqual([[threadId], [threadId]])
   expect(subscribers.value).toEqual(new Set(['inherited']))
+})
+
+it('shares the post-save refresh and discards a pending pre-save response', async () => {
+  setForced(false)
+  const stale = Promise.withResolvers<AxiosResponse<string[]>>()
+  getSubscribers
+    .mockReturnValueOnce(stale.promise)
+    .mockResolvedValueOnce(response(['new']))
+  const sidebar = mountSubscribers()
+  const modal = mountSubscribers()
+  expect(getSubscribers).toHaveBeenCalledTimes(1)
+  expect(modal.loading.value).toBe(true)
+  await modal.save('new', true)
+  stale.resolve(response([]))
+  await flushPromises()
+  expect(getSubscribers).toHaveBeenCalledTimes(2)
+  expect(sidebar.subscribers.value).toEqual(new Set(['new']))
+  expect(modal.subscribers.value).toBe(sidebar.subscribers.value)
+  expect(sidebar.loading.value).toBe(false)
 })

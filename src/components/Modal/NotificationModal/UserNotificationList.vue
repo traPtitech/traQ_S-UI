@@ -1,6 +1,7 @@
 <template>
   <div :class="$style.container">
-    <div v-if="loadFailed">
+    <p v-if="isForceNotification" role="status">強制通知チャンネル</p>
+    <div v-else-if="loadFailed">
       <p role="alert">通知状態の取得に失敗しました</p>
       <FormButton type="secondary" label="再試行" compact @click="reload()" />
     </div>
@@ -20,7 +21,7 @@
         />
       </div>
     </template>
-    <p v-else-if="!loadFailed" role="status">通知状態を読み込み中…</p>
+    <p v-else-if="loading" role="status">通知状態を読み込み中…</p>
   </div>
 </template>
 
@@ -34,7 +35,6 @@ import FormButton from '/@/components/UI/FormButton.vue'
 import useChannelSubscribers from '/@/composables/subscription/useChannelSubscribers'
 import useUserList from '/@/composables/users/useUserList'
 import useTextFilter from '/@/composables/utils/useTextFilter'
-import apis from '/@/lib/apis'
 import { compareStringInsensitive } from '/@/lib/basic/string'
 import { useMeStore } from '/@/store/domain/me'
 import { useToastStore } from '/@/store/ui/toast'
@@ -45,7 +45,7 @@ import UserNotificationListItem from './UserNotificationListItem.vue'
 const props = defineProps<{ channelId: ChannelId }>()
 const { myId, detail } = useMeStore()
 const { addErrorToast } = useToastStore()
-const { subscribers, loading, loadFailed, reload } =
+const { subscribers, loading, loadFailed, reload, isForceNotification, save } =
   useChannelSubscribers(props)
 const pendingUsers = ref(new Set<UserId>())
 const canEdit = computed(() =>
@@ -97,10 +97,7 @@ const onChangeNotification = async (userId: UserId, subscribe: boolean) => {
   }
   pendingUsers.value.add(userId)
   try {
-    await apis.editChannelSubscribers(props.channelId, {
-      [subscribe ? 'on' : 'off']: [userId]
-    })
-    await reload()
+    await save(userId, subscribe)
   } catch {
     addErrorToast('通知設定の変更に失敗しました')
   } finally {
