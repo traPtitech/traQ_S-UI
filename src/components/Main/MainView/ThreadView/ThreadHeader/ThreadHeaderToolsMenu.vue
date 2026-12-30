@@ -103,7 +103,11 @@ const selectItem = (event: KeyboardEvent) => {
 const moveFocus = (event: KeyboardEvent, direction: number) => {
   const menu = event.currentTarget
   if (!(menu instanceof HTMLElement)) return
-  const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+  const items = [
+    ...menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')
+  ]
+  if (items.length === 0) return
+
   const index = items.findIndex(item => item === document.activeElement)
   items[(index + direction + items.length) % items.length]?.focus()
 }
