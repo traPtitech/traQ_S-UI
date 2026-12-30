@@ -665,6 +665,24 @@ describe('the call', () => {
     expect(played).toEqual(['qall_joined', 'qall_left'])
   })
 
+  it('lists everyone connected until they leave, with or without a track', async () => {
+    const other = { identity: 'other_device', attributes: {} }
+    const me = { identity: 'me_device', isLocal: true, canPublish: true }
+    await join('a')
+    expect(sdk.participants.value).toEqual([me])
+
+    room(0).remoteParticipants.set(other.identity, other)
+    room(0).emit(RoomEvent.ParticipantConnected, other)
+    expect(sdk.participants.value).toEqual([
+      me,
+      { identity: 'other_device', isLocal: false, canPublish: false }
+    ])
+
+    room(0).remoteParticipants.delete(other.identity)
+    room(0).emit(RoomEvent.ParticipantDisconnected, other)
+    expect(sdk.participants.value).toEqual([me])
+  })
+
   it('does not treat a sound effect as someone who joins and leaves', async () => {
     const effect = { identity: 'soundboard-1', attributes: {} }
     await join('a')
