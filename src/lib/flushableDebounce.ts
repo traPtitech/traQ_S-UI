@@ -1,47 +1,31 @@
-import { debounce } from 'throttle-debounce'
-
-import type { Invocable } from '../types/utility'
-
-type DebounceOptions = Parameters<typeof debounce>[2]
-
-const flushableDebounce = <Fn extends Invocable>(
+/** flush() は保留中の callback の戻り値をそのまま返す。 */
+const flushableDebounce = <Args extends unknown[], Result>(
   delay: number,
-  callbackImpl: Fn,
-  options?: DebounceOptions
+  callback: (...args: Args) => Result
 ) => {
-  type CallbackParams = Parameters<Fn>
-  let pendingParams: CallbackParams | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let pending: Args | undefined
 
-  const callback = (...args: CallbackParams): ReturnType<Fn> => {
-    pendingParams = null
-    return callbackImpl(...args)
-  }
-
-  const debounced = debounce(delay, callback, options)
-  type CancelOptions = Parameters<typeof debounced.cancel>
-
-  const cancel = (...options: CancelOptions) => {
-    debounced.cancel({ upcomingOnly: true, ...options })
-    pendingParams = null
+  const cancel = () => {
+    clearTimeout(timer)
+    pending = undefined
   }
 
   const flush = () => {
-    const params = pendingParams
+    if (!pending) return
 
+    const args = pending
     cancel()
-
-    if (params) return callback(...params)
+    return callback(...args)
   }
 
-  const register = (...args: CallbackParams) => {
-    pendingParams = args
-    debounced(...args)
+  const register = (...args: Args) => {
+    clearTimeout(timer)
+    pending = args
+    timer = setTimeout(flush, delay)
   }
 
-  register.cancel = cancel
-  register.flush = flush
-
-  return register
+  return Object.assign(register, { cancel, flush })
 }
 
 export default flushableDebounce
