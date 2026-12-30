@@ -3,16 +3,12 @@ import fs from 'fs/promises'
 import { Buffer } from 'node:buffer'
 import path from 'path'
 import process from 'process'
-import util from 'util'
-import zlib from 'zlib'
 
 import * as lightningcss from 'lightningcss'
 import axios from 'axios'
 import browserslist from 'browserslist'
 import { createFont, woff2 } from 'fonteditor-core'
 import postcss from 'postcss'
-
-const brotliCompress = util.promisify(zlib.brotliCompress)
 
 /**
  * このスクリプトは Windows 環境におけるフォントのジャギーを解決するために存在する
@@ -171,17 +167,6 @@ const generateFontFace = (font, filename) => {
   promises.push(
     fs.writeFile(path.join(rootPath, './fonts.css'), minifiedCss, 'utf-8')
   )
-
-  const brotliPromise = (async () => {
-    const compressed = await brotliCompress(minifiedCss, {
-      params: {
-        [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
-        [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY
-      }
-    })
-    await fs.writeFile(path.join(rootPath, './fonts.css.br'), compressed)
-  })()
-  promises.push(brotliPromise)
 
   const res = await Promise.allSettled(promises)
   res
