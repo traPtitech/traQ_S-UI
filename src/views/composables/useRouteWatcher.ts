@@ -96,21 +96,18 @@ const useRouteWatcher = () => {
       return router.replace(constructChannelPath(await getStartupChannelPath()))
     }
 
-    changePrimaryViewToChannel({
-      channelId: id,
-      entryMessageId: messageQuery.value
-    })
-
-    const pattern =
-      /^\/channels\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
-
-    if (channelsMap.value.has(id) && route.path.match(pattern)) {
-      router.replace({
+    if (channelsMap.value.has(pathOrId)) {
+      return router.replace({
         path: channelIdToLink(id) as string,
         query: route.query,
         hash: route.hash
       })
     }
+
+    changePrimaryViewToChannel({
+      channelId: id,
+      entryMessageId: messageQuery.value
+    })
 
     state.view = 'main'
   }
