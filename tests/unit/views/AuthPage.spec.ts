@@ -30,10 +30,6 @@ vi.mock('/@/lib/websocket', () => ({
   setupWebSocket: vi.fn()
 }))
 
-vi.mock('/@/lib/notification/notification', () => ({
-  deleteToken: vi.fn()
-}))
-
 vi.mock('/@/components/Authenticate/AuthenticateMainView.vue', () => ({
   default: {
     props: ['show', 'type'],

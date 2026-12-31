@@ -46,11 +46,11 @@ import { useEventListener } from '@vueuse/core'
 import { provideMainViewActivity } from '/@/composables/mainView/useMainViewActivity'
 import useNavigationController from '/@/composables/mainView/useNavigationController'
 import useSidebar from '/@/composables/mainView/useSidebar'
+import { useNotificationRegistration } from '/@/composables/useNotificationRegistration'
 import useResponsive from '/@/composables/useResponsive'
-import { connectFirebase } from '/@/lib/notification/notification'
+import { requestInitialPermission } from '/@/lib/notification/notification'
 import { useCommandPalette } from '/@/store/app/commandPalette'
 import { useStampPicker } from '/@/store/ui/stampPicker'
-import { useToastStore } from '/@/store/ui/toast'
 
 import useInitialFetch from './composables/useInitialFetch'
 import useMainViewLayout from './composables/useMainViewLayout'
@@ -131,7 +131,6 @@ const {
   isSidebarCompletelyAppeared,
   isMainViewActive
 } = useMainViewLayout(navWidth, sidebarWidth)
-const { addToast } = useToastStore()
 const { closeStampPicker } = useStampPicker()
 
 provideMainViewActivity(isMainViewActive)
@@ -152,15 +151,10 @@ const hideOuter = computed(
 )
 
 const { routeWatcherState, triggerRouteParamChange } = useRouteWatcher()
+const { requestPermission } = useNotificationRegistration()
+
 useInitialFetch(() => {
-  connectFirebase(onClick => {
-    addToast({
-      type: 'success',
-      text: 'クリックでアップデートできます',
-      timeout: 10000,
-      onClick
-    })
-  })
+  requestInitialPermission(requestPermission)
   triggerRouteParamChange()
 })
 
