@@ -11,7 +11,7 @@
       :last-loading-direction="lastLoadingDirection"
       @request-load-former="onLoadFormerMessagesRequest"
       @request-load-latter="onLoadLatterMessagesRequest"
-      @scroll-passive="handleScroll"
+      @scroll-passive="updateDistanceFromLatest"
     >
       <template
         #default="{ messageId, index, onChangeHeight, onEntryMessageLoaded }"
@@ -46,7 +46,7 @@
 <script lang="ts" setup>
 import type { Pin } from '@traptitech/traq'
 
-import { computed, nextTick, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import MessageElement from '/@/components/Main/MainView/MessageElement/MessageElement.vue'
 import MessagesScrollerSeparator from '/@/components/Main/MainView/MessagesScroller/MessagesScrollerSeparator.vue'
@@ -113,13 +113,21 @@ const farFromBottom = computed(
   () => isFarFromLatest.value || (!isLoading.value && !isReachedLatest.value)
 )
 
-const handleScroll = () => {
+const updateDistanceFromLatest = () => {
   const element = unrefElement(scrollerRef)
   if (!element) return
 
   const { scrollTop, scrollHeight, clientHeight } = element
   isFarFromLatest.value = scrollHeight - 2 * clientHeight > scrollTop
 }
+
+watch(
+  [messageIds, () => messageIds.value.length],
+  () => {
+    if (lastLoadingDirection.value === 'latter') updateDistanceFromLatest()
+  },
+  { flush: 'post' }
+)
 
 const { addErrorToast } = useToastStore()
 
@@ -143,7 +151,7 @@ const scrollToLatest = async () => {
   if (!element) return
 
   element.scrollTo({ top: element.scrollHeight })
-  handleScroll()
+  updateDistanceFromLatest()
 }
 
 defineExpose({ scrollToLatest, farFromBottom })
