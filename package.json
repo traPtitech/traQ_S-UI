@@ -51,7 +51,7 @@
     },
     "deepmerge": "$deepmerge",
     "fast-uri": "4.2.4",
-    "glob": "15.0.0",
+    "glob": "15.0.10",
     "katex": "$katex",
     "minimatch": "11.0.20",
     "qs": "6.17.2",
