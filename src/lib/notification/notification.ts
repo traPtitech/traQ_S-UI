@@ -1,3 +1,4 @@
+import type { FirebaseApp } from 'firebase/app'
 import {
   deleteToken as deleteTokenFb,
   getMessaging,
@@ -6,28 +7,20 @@ import {
 } from 'firebase/messaging'
 
 import apis from '/@/lib/apis'
-import { wait } from '/@/lib/basic/timer'
-import { isIOSApp, isPWA, isWebKit } from '/@/lib/dom/browser'
+import { isPWA, isWebKit } from '/@/lib/dom/browser'
 import router from '/@/router'
 import { useToastStore } from '/@/store/ui/toast'
 import type { NotificationClickEvent } from '/@/types/InlineNotificationReplies'
 import type { ChannelId, DMChannelId } from '/@/types/entity-ids'
 
 import type { FirebasePayloadData } from './firebase'
-import { getFirebaseApp, setupFirebaseApp } from './firebase'
+import { getFirebaseApp } from './firebase'
 import { createNotificationArgumentsCreator } from './notificationArguments'
-import type { OnCanUpdate } from './updateToast'
-import { setupUpdateToast } from './updateToast'
+import type { GetServiceWorker } from './serviceWorker'
 
 const appName = window.traQConfig.name || 'traQ'
 const ignoredChannels = window.traQConfig.inlineReplyDisableChannels ?? []
 const vapidKey = window.traQConfig.firebase?.vapidKey
-
-type ServiceWorkerMessage = ServiceWorkerNavigateMessage
-export type ServiceWorkerNavigateMessage = {
-  type: 'navigate'
-  to: string
-}
 
 const createNotificationArguments = createNotificationArgumentsCreator(
   appName,
@@ -50,91 +43,51 @@ const notify = async (
       return regist.showNotification(notificationTitle, notificationOptions)
     }
   }
-  if (Notification?.permission === 'granted') {
+  if (window.Notification?.permission === 'granted') {
     return new Notification(notificationTitle, notificationOptions)
   }
   return null
 }
 
-export const connectFirebase = async (onCanUpdate: OnCanUpdate) => {
-  if (isIOSApp(window)) {
-    // iOSはNotificationがないため、先にFCMトークンを登録する
-    const token = window.iOSToken
-    if (token && token !== 'No Token') {
-      apis.registerFCMDevice({ token })
-    }
-  }
+export const requestInitialPermission = (
+  requestPermission: () => Promise<NotificationPermission>
+) => {
+  if (window.Notification?.permission !== 'default') return
 
-  if (Notification) {
-    if (Notification.permission === 'default') {
-      // 上で Notification が存在していることを確認している
-      const permission = await (() => {
-        // WebKit ではユーザージェスチャーを起点としたポップアップのみ許可される
-        if (isWebKit() && isPWA()) {
-          const { addToast, deleteToast } = useToastStore()
-
-          return new Promise<NotificationPermission>((resolve, reject) => {
-            addToast({
-              type: 'info',
-              text: '【通知を有効にしてください】\nメッセージ受信時に通知が届くようになります。（クリックで許可）',
-              timeout: Infinity,
-              onClick: id => {
-                deleteToast(id)
-                Notification.requestPermission().then(resolve).catch(reject)
-              }
-            })
-          })
-        } else {
-          return Notification.requestPermission()
-        }
-      })()
-
-      if (permission === 'granted') {
-        notify({ title: `ようこそ${appName}へ！！` }, true)
-      } else {
-        // eslint-disable-next-line no-console
-        console.warn(`[Notification] permission ${permission}`)
+  const allow = async () => {
+    try {
+      if ((await requestPermission()) === 'granted') {
+        await notify({ title: `ようこそ${appName}へ！！` }, true)
       }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[Notification] permission request failed', error)
     }
-  } else {
-    // eslint-disable-next-line no-console
-    console.warn(`[Notification] Notification does not exists`)
   }
 
-  const firebaseApp = setupFirebaseApp()
+  // WebKit ではユーザージェスチャーを起点としたポップアップのみ許可される
+  if (isWebKit() && isPWA()) {
+    const { addToast, deleteToast } = useToastStore()
 
-  if (import.meta.env.DEV || !navigator?.serviceWorker) {
-    return
-  }
-
-  navigator.serviceWorker.addEventListener(
-    'message',
-    ({ data }: MessageEvent<ServiceWorkerMessage>) => {
-      if (data.type === 'navigate') {
-        // 同じ場所に移動しようとした際のエラーを消す
-        // eslint-disable-next-line @typescript-eslint/no-empty-function
-        router.push(data.to).catch(() => {})
+    addToast({
+      type: 'info',
+      text: '【通知を有効にしてください】\nメッセージ受信時に通知が届くようになります。（クリックで許可）',
+      timeout: Infinity,
+      onClick: id => {
+        deleteToast(id)
+        return allow()
       }
-    }
-  )
-
-  const registration = await navigator.serviceWorker.register('/sw.js', {
-    scope: '/'
-  })
-
-  setupUpdateToast(registration, onCanUpdate)
-
-  if (Notification?.permission !== 'granted') {
-    // eslint-disable-next-line no-console
-    console.warn(`[Notification] permission ${Notification?.permission}`)
+    })
     return
   }
-  if (!firebaseApp) {
-    return
-  }
+
+  void allow()
+}
+
+const setupMessaging = (firebaseApp: FirebaseApp) => {
   const messaging = getMessaging(firebaseApp)
 
-  onMessage(messaging, async payload => {
+  const unsubscribe = onMessage(messaging, async payload => {
     const data = payload.data as FirebasePayloadData | undefined
     if (!data) return
 
@@ -166,34 +119,65 @@ export const connectFirebase = async (onCanUpdate: OnCanUpdate) => {
     }
   })
 
-  const token = await Promise.race([
-    // バックエンドが FCM トークンの登録を受け付けるため、
-    // register()/onRegistered() への移行は別途行う
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    getTokenFb(messaging, {
-      vapidKey,
-      serviceWorkerRegistration: registration
-    }),
-    wait(5000)
-  ])
-  if (!token) {
-    // 何故かregistration.pushManager.subscribe(～)が終わらないことで、
-    // getTokenFbのawaitが終わらないことがある
-    // eslint-disable-next-line no-console
-    console.warn('[Notification] getToken timed out')
-    return
-  }
-  apis.registerFCMDevice({ token })
+  return { messaging, unsubscribe }
 }
 
-export const deleteToken = () => {
-  if (Notification?.permission !== 'granted') return
+export const createNotificationDevice = (
+  getWorker: GetServiceWorker | undefined
+) => {
+  if (!getWorker) return
 
   const firebaseApp = getFirebaseApp()
-  const messaging = getMessaging(firebaseApp)
-  // getTokenFb と同様、unregister()/onUnregistered() への移行は別途行う
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  deleteTokenFb(messaging)
+  if (!firebaseApp) return
+
+  let client: ReturnType<typeof setupMessaging> | undefined
+  let pendingDeletion: Promise<unknown> | undefined
+
+  const deleteToken = () => {
+    if (
+      pendingDeletion ||
+      !client ||
+      window.Notification?.permission !== 'granted'
+    ) {
+      return
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    pendingDeletion = deleteTokenFb(client.messaging)
+      .catch(error => {
+        // eslint-disable-next-line no-console
+        console.warn('[Notification] token deletion failed', error)
+      })
+      .finally(() => {
+        pendingDeletion = undefined
+      })
+  }
+
+  const getToken = async (signal: AbortSignal) => {
+    const registration = await getWorker()
+    signal.throwIfAborted()
+
+    if (pendingDeletion) {
+      await pendingDeletion
+      signal.throwIfAborted()
+    }
+
+    client ??= setupMessaging(firebaseApp)
+
+    // サーバーが FCM トークンを受け付けるため、register() への移行は別途行う
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    return getTokenFb(client.messaging, {
+      vapidKey,
+      serviceWorkerRegistration: registration
+    })
+  }
+
+  return {
+    getToken,
+    registerDevice: (token: string) => apis.registerFCMDevice({ token }),
+    deleteToken,
+    dispose: () => client?.unsubscribe()
+  }
 }
 
 export const removeNotification = async (

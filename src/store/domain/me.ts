@@ -10,7 +10,6 @@ import useIndexedDbValue from '/@/composables/storage/useIndexedDbValue'
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
 import { wait } from '/@/lib/basic/timer'
-import { deleteToken } from '/@/lib/notification/notification'
 import { telemetry } from '/@/lib/telemetry'
 import { ws, wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
@@ -37,6 +36,9 @@ const useMeStorePinia = defineStore('domain/me', () => {
 
   const restored = restore.catch(() => undefined)
   const myId = computed(() => state.detail?.id)
+
+  // IndexedDB の復元だけでは現在のセッションを確認できない
+  const authenticatedUserId = ref<UserId>()
   let hasTrackedAppStart = false
 
   const retrying = ref(false)
@@ -54,6 +56,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
 
   const login = async (credentials: PostLoginRequest) => {
     await apis.login(undefined, credentials)
+    authenticatedUserId.value = undefined
     invalidateSession()
   }
 
@@ -104,6 +107,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
       } while (refreshRequested && data)
 
       state.detail = data
+      authenticatedUserId.value = data?.id
 
       if (data && !hasTrackedAppStart) {
         hasTrackedAppStart = true
@@ -138,10 +142,10 @@ const useMeStorePinia = defineStore('domain/me', () => {
     invalidateSession()
     await apis.logout(undefined, allSession)
 
+    authenticatedUserId.value = undefined
     ws.disconnect()
     await restored
     state.detail = undefined
-    deleteToken()
 
     await router.push('/login')
   }
@@ -176,6 +180,7 @@ const useMeStorePinia = defineStore('domain/me', () => {
   return {
     ...toRefs(state),
     myId,
+    authenticatedUserId,
     retrying,
     isLoggingOut,
     fetchMe,
