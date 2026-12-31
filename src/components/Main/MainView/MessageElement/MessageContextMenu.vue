@@ -91,8 +91,8 @@ const useMessageChanger = (messageId: Ref<MessageId>) => {
   const editMessage = () => {
     editingMessageId.value = messageId.value
   }
-  const deleteMessage = async () => {
-    await deleteMessageWithConfirm()
+  const deleteMessage = () => {
+    void deleteMessageWithConfirm()
   }
   return { editMessage, deleteMessage }
 }
