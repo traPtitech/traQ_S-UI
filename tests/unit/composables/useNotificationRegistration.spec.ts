@@ -94,12 +94,15 @@ const setup = async (
     requestPermission: vi.fn(async () => (notifications.permission = 'granted'))
   }
   const showNotification = vi.fn()
+  const pushManager = { getSubscription: async () => ({}) }
+  initialWorker.pushManager ??= pushManager
+
   const worker = {
     ready: Promise.resolve({ showNotification }),
     register: vi
       .fn()
       .mockResolvedValueOnce(initialWorker)
-      .mockResolvedValue({ active: {} }),
+      .mockResolvedValue({ active: {}, pushManager }),
     addEventListener: vi.fn()
   }
 
@@ -239,6 +242,39 @@ it('通知権限が取り消されたら購読を解除し、再許可後に購�
   receive('再許可後')
   await flushPromises()
   expect(showNotification).toHaveBeenCalledOnce()
+})
+
+it('バックグラウンドで通知を拒否して再許可したら復帰時に失われた購読を再登録する', async () => {
+  const getSubscription = vi
+    .fn<() => Promise<object | null>>()
+    .mockResolvedValue({})
+  const { wrapper, notifications } = await setup('granted', {
+    active: {},
+    pushManager: { getSubscription }
+  })
+  await vi.waitFor(() =>
+    expect(wrapper.vm.registrationState).toBe('registered')
+  )
+
+  getSubscription.mockClear()
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(getSubscription).toHaveBeenCalledOnce()
+  expect(getToken).toHaveBeenCalledOnce()
+  expect(sentTokens()).toEqual(['token'])
+
+  notifications.permission = 'denied'
+  getSubscription.mockResolvedValue(null)
+  notifications.permission = 'granted'
+  getToken.mockResolvedValueOnce('new-token')
+
+  window.dispatchEvent(new Event('focus'))
+  window.dispatchEvent(new Event('online'))
+  await flushPromises()
+
+  expect(sentTokens()).toEqual(['token', 'new-token'])
+  expect(onMessage).toHaveBeenCalledOnce()
+  expect(wrapper.vm.registrationState).toBe('registered')
 })
 
 it('同じタブで再ログインするとトークンの削除完了後に再登録する', async () => {

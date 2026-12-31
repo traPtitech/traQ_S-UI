@@ -177,6 +177,11 @@ export const createNotificationDevice = (
     unsubscribeMessages = undefined
   }
 
+  const hasSubscription = async () => {
+    const registration = await getWorker()
+    return (await registration.pushManager.getSubscription()) !== null
+  }
+
   const getMessagingForDeletion = async () => {
     const registration = await getWorker()
     const subscription = await registration.pushManager.getSubscription()
@@ -244,7 +249,7 @@ export const createNotificationDevice = (
     }
   }
 
-  return { register, unsubscribe, deleteToken }
+  return { register, hasSubscription, unsubscribe, deleteToken }
 }
 
 export const removeNotification = async (

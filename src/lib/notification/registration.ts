@@ -5,6 +5,7 @@ type RegistrationState =
 
 interface NotificationDevice {
   register: (signal: AbortSignal) => Promise<void>
+  hasSubscription: () => Promise<boolean>
   unsubscribe: () => void
 }
 
@@ -70,9 +71,20 @@ export const createNotificationRegistration = (device?: NotificationDevice) => {
     }
   }
 
-  const refreshPermission = () => {
-    if (syncPermission() && registrationState.value === 'idle') {
-      return register(true)
+  const refreshPermission = async () => {
+    if (!syncPermission() || !device) return
+    if (registrationState.value === 'idle') return register(true)
+    if (registrationState.value !== 'registered' || !attempt) return
+
+    // 復帰前に権限を取り消して再許可すると、許可済みでも購読が失われている
+    const { signal } = attempt
+
+    try {
+      const subscribed = await device.hasSubscription()
+      if (!subscribed && !signal.aborted) return register(true)
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn('[Notification] failed to check subscription', error)
     }
   }
 
