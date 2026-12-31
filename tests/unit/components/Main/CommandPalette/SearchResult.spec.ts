@@ -313,6 +313,89 @@ it('repeats the current page for an unchanged submission', async () => {
   expect(searchMessages.mock.calls.map(call => call[14])).toEqual([0, 20, 20])
 })
 
+const resubmitThirdPage = async (totalHits: number) => {
+  const initial = response('initial result')
+  initial.data.totalHits = 60
+  const empty = response('empty')
+  empty.data = { hits: [], totalHits }
+  searchMessages
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValueOnce(initial)
+    .mockResolvedValueOnce(empty)
+
+  await submit('needle')
+  const results = mountResults()
+  await flushPromises()
+  for (let i = 0; i < 2; i++) {
+    await results.get('[data-direction="next"]').trigger('click')
+    await flushPromises()
+  }
+  expect(results.text()).toContain('3 / 3 ページ')
+
+  await submit('needle')
+  await flushPromises()
+  return results
+}
+
+it('keeps loading until the last remaining page is fetched after resubmission', async () => {
+  const pending = Promise.withResolvers<AxiosResponse<MessageSearchResult>>()
+  searchMessages.mockReturnValue(pending.promise)
+
+  const results = await resubmitThirdPage(40)
+
+  expect(results.text()).not.toContain('見つかりませんでした')
+  expect(useCommandPalette().searchState.value.executed).toBe(false)
+  expect(searchMessages.mock.calls.map(call => call[14])).toEqual([
+    0, 20, 40, 40, 20
+  ])
+
+  pending.resolve(response('updated page two'))
+  await flushPromises()
+
+  expect(results.text()).toContain('updated page two')
+  expect(results.text()).toContain('2 / 2 ページ')
+  expect(
+    results.get('[data-direction="previous"]').attributes('aria-hidden')
+  ).toBe('false')
+  expect(results.get('[data-direction="next"]').attributes('aria-hidden')).toBe(
+    'true'
+  )
+})
+
+it('shows no results without retrying when all hits disappear', async () => {
+  const results = await resubmitThirdPage(0)
+
+  expect(results.text()).toContain('見つかりませんでした')
+  expect(searchMessages).toHaveBeenCalledTimes(4)
+})
+
+it('ignores the clamped page if a new search has finished', async () => {
+  const pending = Promise.withResolvers<AxiosResponse<MessageSearchResult>>()
+  searchMessages.mockReturnValue(pending.promise)
+  const results = await resubmitThirdPage(40)
+
+  searchMessages.mockResolvedValueOnce(response('new result'))
+  await submit('other')
+  await flushPromises()
+  pending.resolve(response('stale result'))
+  await flushPromises()
+
+  expect(results.text()).toContain('new result')
+  expect(results.text()).not.toContain('stale result')
+  expect(results.text()).toContain('1 / 2 ページ')
+})
+
+it('shows an error if fetching the clamped page fails', async () => {
+  searchMessages.mockRejectedValue(new Error('offline'))
+
+  const results = await resubmitThirdPage(40)
+
+  expect(results.get('[role="alert"]').text()).toBe(
+    '検索に失敗しました。もう一度やり直してください'
+  )
+})
+
 it('rejects a search response that no longer matches the selected sort', async () => {
   const previous = Promise.withResolvers<AxiosResponse<MessageSearchResult>>()
   searchMessages

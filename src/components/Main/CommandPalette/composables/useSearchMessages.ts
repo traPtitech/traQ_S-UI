@@ -99,7 +99,15 @@ const useSearchMessages = () => {
             sort: request.sort
           })
         )
-        if (isCurrent() && setSearchResult(request, hits, totalHits)) {
+        if (!isCurrent()) return
+
+        const lastPage = Math.max(0, Math.ceil(totalHits / limit) - 1)
+        if (totalHits > 0 && request.page > lastPage) {
+          setSearchPage(lastPage)
+          return
+        }
+
+        if (setSearchResult(request, hits, totalHits)) {
           extendMessagesMap(hits)
         }
       } catch (error) {
