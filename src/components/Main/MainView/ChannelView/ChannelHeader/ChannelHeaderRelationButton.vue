@@ -32,12 +32,14 @@ import { computed, onMounted, reactive, ref, useId } from 'vue'
 import { useEventListener } from '@vueuse/core'
 
 import AIcon from '/@/components/UI/AIcon.vue'
+import { useCloseOnMainViewInactive } from '/@/composables/mainView/useMainViewActivity'
 import type { Point } from '/@/lib/basic/point'
+import type { ChannelId } from '/@/types/entity-ids'
 
 import ChannelHeaderRelationPopup from './ChannelHeaderRelationPopup.vue'
 
 const props = defineProps<{
-  channelId: string
+  channelId: ChannelId
 }>()
 
 const trigger = ref<HTMLElement | null>(null)
@@ -46,6 +48,10 @@ const popup = ref<InstanceType<typeof ChannelHeaderRelationPopup> | null>(null)
 const popupId = useId()
 
 const isOpen = ref(false)
+useCloseOnMainViewInactive(() => {
+  isOpen.value = false
+})
+
 const toggle = () => {
   updateTriggerPosition()
 
@@ -95,11 +101,11 @@ const focusTrigger = () => {
 
   cursor: pointer;
   overflow: hidden;
-  height: auto;
-  width: 24px;
-  padding-inline: 24px 18px;
+  display: grid;
+  align-self: stretch;
+  width: 42px;
+  padding-inline-start: 6px;
   place-items: center;
-  flex-shrink: 0;
   position: sticky;
   right: -1px;
 
@@ -122,7 +128,7 @@ const focusTrigger = () => {
   }
 
   .icon {
-    margin-top: 12px;
+    display: block;
     transition: transform 0.5s;
   }
 }

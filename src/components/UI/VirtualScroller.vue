@@ -26,7 +26,7 @@ import {
   watch
 } from 'vue'
 
-import { throttle } from 'throttle-debounce'
+import { useThrottleFn } from '@vueuse/core'
 
 const binarySearch = (arr: number[], x: number) => {
   let low = 0
@@ -153,12 +153,13 @@ const styles = reactive({
 const rootRef = ref<HTMLElement | null>(null)
 const spacerRef = ref<HTMLElement | null>(null)
 
-const handleScroll = throttle(17, (e: Event) => {
+const handleScroll = useThrottleFn((e: Event) => {
   if (!rootRef.value) return
   const el = rootRef.value
   state.scrollTop = el.scrollTop
   //TODO: load more
-})
+}, 17)
+
 const _scrollTo = (index: number) => {
   if (!rootRef.value) return
   const pageStartIndex = Math.floor(index / PAGE_SIZE)
@@ -306,7 +307,8 @@ watch(
 <style lang="scss" module>
 .root {
   height: 100%;
-  overflow-y: scroll;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .viewport {

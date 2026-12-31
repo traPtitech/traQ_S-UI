@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import { unref, watch, watchEffect } from 'vue'
+import { onScopeDispose, unref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import type { ExternalUrl, FileId, MessageId } from '/@/types/entity-ids'
@@ -62,6 +62,8 @@ const useElementRenderObserver = (
     lastBottom = bottom
     lastTop = top
   })
+  onScopeDispose(() => resizeObserver.disconnect())
+
   const stop = watchEffect(
     () => {
       if (

@@ -38,6 +38,8 @@ const removeInvisibleCharacters = makeInvisibleCharactersRemover()
   display: inline;
   word-break: break-all;
   cursor: pointer;
+
+  @include webkit-no-autospace;
 }
 .numberWrap {
   display: inline-flex;

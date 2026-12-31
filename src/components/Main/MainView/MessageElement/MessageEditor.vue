@@ -45,43 +45,45 @@
 
 <script lang="ts">
 import type { Ref } from 'vue'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, toRef } from 'vue'
 
 import type { AxiosProgressEvent } from 'axios'
 
 import useAttachments from '/@/components/Main/MainView/MessageInput/composables/useAttachments'
 import useModifierKey from '/@/components/Main/MainView/MessageInput/composables/useModifierKey'
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
 import { countLength } from '/@/lib/basic/string'
 import { getResizedFile } from '/@/lib/resize'
 import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
+import {
+  type MessageDraft,
+  useMessageEditingStateStore
+} from '/@/store/ui/messageEditingStateStore'
 import { useToastStore } from '/@/store/ui/toast'
 
 import useTextStampPickerInvoker from '../composables/useTextStampPickerInvoker'
 
-const useEditMessage = (
-  props: { messageId: string },
-  text: Ref<string>,
-  emit: (e: 'finishEditing') => void
-) => {
+const useEditMessage = (draft: MessageDraft) => {
+  const { finishEditing } = useMessageEditingStateStore()
   const { addErrorToast } = useToastStore()
   const editMessage = async () => {
-    if (countLength(text.value) > MESSAGE_MAX_LENGTH) {
+    const content = draft.text
+    if (countLength(content) > MESSAGE_MAX_LENGTH) {
       addErrorToast('メッセージが長すぎます')
       return
     }
 
     try {
-      await apis.editMessage(props.messageId, {
-        content: text.value
-      })
-      emit('finishEditing')
+      await apis.editMessage(draft.messageId, { content })
+
+      if (draft.text === content) finishEditing(draft)
     } catch {
       addErrorToast('メッセージの編集に失敗しました')
     }
   }
   const cancel = () => {
-    emit('finishEditing')
+    finishEditing(draft)
   }
   return { editMessage, cancel }
 }
@@ -99,33 +101,38 @@ const useAttachmentsEditor = (
     if (isPosting.value) return
 
     isPosting.value = true
-    const attachmentFile = await getResizedFile(file)
-    const { data } = await apis.postFile(attachmentFile, props.channelId, {
-      /**
-       * https://github.com/axios/axios#request-config
-       */
-      onUploadProgress(e: AxiosProgressEvent) {
-        if (e.total === undefined || e.total === 0) return
-        progress.value = e.loaded / e.total
-      }
-    })
 
-    const fileUrl = buildFilePathForPost(data.id)
-    text.value = text.value !== '' ? `${text.value}\n${fileUrl}` : fileUrl
-    progress.value = 0
-    isPosting.value = false
+    try {
+      const attachmentFile = await getResizedFile(file)
+
+      const { data } = await apis.postFile(attachmentFile, props.channelId, {
+        /**
+         * https://github.com/axios/axios#request-config
+         */
+        onUploadProgress(e: AxiosProgressEvent) {
+          if (e.total === undefined || e.total === 0) return
+
+          progress.value = e.loaded / e.total
+        }
+      })
+
+      const fileUrl = buildFilePathForPost(data.id)
+      text.value = text.value !== '' ? `${text.value}\n${fileUrl}` : fileUrl
+    } catch (err) {
+      addErrorToast(
+        formatResizeError(err, 'ファイルのアップロードに失敗しました')
+      )
+    } finally {
+      progress.value = 0
+      isPosting.value = false
+    }
   }
 
   const { addAttachment } = useAttachments(postAttachment)
+
   const onAddAttachments = async (files: File[]) => {
     for (const file of files) {
-      try {
-        await postAttachment(file)
-      } catch (err) {
-        addErrorToast(
-          formatResizeError(err, 'ファイルのアップロードに失敗しました')
-        )
-      }
+      await postAttachment(file)
     }
   }
 
@@ -147,18 +154,14 @@ import MessageInputUploadProgress from '/@/components/Main/MainView/MessageInput
 import FormButton from '/@/components/UI/FormButton.vue'
 
 const props = defineProps<{
-  rawContent: string
-  messageId: string
+  draft: MessageDraft
   channelId: string
 }>()
 
-const emit = defineEmits<{
-  (e: 'finishEditing'): void
-}>()
+useRetainedMessage(() => props.draft.messageId)
+const text = toRef(props.draft, 'text')
 
-const text = ref(props.rawContent)
-
-const { editMessage, cancel } = useEditMessage(props, text, emit)
+const { editMessage, cancel } = useEditMessage(props.draft)
 const { isModifierKeyPressed, onModifierKeyDown, onModifierKeyUp } =
   useModifierKey()
 

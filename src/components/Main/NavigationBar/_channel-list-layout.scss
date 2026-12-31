@@ -1,0 +1,15 @@
+@mixin channel-list-layout {
+  --channel-list-start: 8px;
+  --channel-list-end: 12px;
+
+  // WebKit では祖先に container-type を指定するとツリー開閉時にスクロール位置がずれる
+  --channel-scrollbar-width: calc(
+    var(--navigation-content-width) - var(--channel-list-start) - 100%
+  );
+  --channel-row-end: max(
+    4px,
+    var(--channel-list-end) - var(--channel-scrollbar-width, 0px)
+  );
+
+  padding-left: var(--channel-list-start);
+}

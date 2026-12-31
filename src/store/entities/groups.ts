@@ -29,16 +29,32 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
     [...userGroupsMap.value.values()].filter(group => group.type === 'grade')
   )
 
+  const teamGroups = computed(() =>
+    [...userGroupsMap.value.values()].filter(group => group.type === 'team')
+  )
+
   const getGradeGroupsByUserId = (userId: UserId) =>
     gradeGroups.value.find(userGroup =>
       userGroup.members.some(member => member.id === userId)
     )
+
+  const getTeamGroupsByUserId = (userId: UserId) =>
+    teamGroups.value.filter(userGroup =>
+      userGroup.members.some(member => member.id === userId)
+    )
+
   const getUserGroupByName = (name: string) => {
     const loweredName = name.toLowerCase()
     return [...userGroupsMap.value.values()].find(
       userGroup => userGroup?.name.toLowerCase() === loweredName
     )
   }
+
+  const setUserGroup = (userGroup: UserGroup) => {
+    userGroupsMap.value.set(userGroup.id, userGroup)
+    entityMitt.emit('setUserGroup')
+  }
+
   const deleteUserGroup = (userGroupId: UserGroupId) => {
     userGroupsMap.value.delete(userGroupId)
     entityMitt.emit('deleteUserGroup')
@@ -58,10 +74,7 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
       userGroupsMapFetched.value,
       userGroupsMapInitialFetchPromise,
       getUserGroup,
-      userGroup => {
-        userGroupsMap.value.set(userGroup.id, userGroup)
-        entityMitt.emit('setUserGroup')
-      }
+      setUserGroup
     )
     return userGroup
   }
@@ -140,10 +153,15 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
     userGroupsMap,
     userGroupsMapInitialFetchPromise,
     gradeGroups,
+    teamGroups,
     getGradeGroupsByUserId,
+    getTeamGroupsByUserId,
     getUserGroupByName,
+    setUserGroup,
+    fetchUserGroup,
     fetchUserGroups,
-    fetchUserGroupByName
+    fetchUserGroupByName,
+    userGroupsMapFetched
   }
 })
 

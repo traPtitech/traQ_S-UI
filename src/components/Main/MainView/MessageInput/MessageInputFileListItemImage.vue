@@ -16,7 +16,7 @@ defineProps<{
   @include background-primary;
   max-width: 192px;
   min-width: 48px;
-  height: 88px;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;

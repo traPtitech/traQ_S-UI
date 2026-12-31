@@ -3,8 +3,7 @@ import { ChannelSubscribeLevel } from '@traptitech/traq'
 import type { ComputedRef, WatchSource } from 'vue'
 import { computed, toValue, watch } from 'vue'
 
-import { useEventListener } from '@vueuse/core'
-import { debounce } from 'throttle-debounce'
+import { useDebounceFn, useEventListener } from '@vueuse/core'
 
 import apis from '/@/lib/apis'
 import createBeaconDispatcher from '/@/lib/beacon'
@@ -41,10 +40,13 @@ const factory = (
 
   const applyChannelSubscribeLevel = flushableDebounce(
     FLUSH_DELAY,
-    (level: ChannelSubscribeLevel) =>
-      apis
-        .setChannelSubscribeLevel(channelId, { level })
-        .catch(setChannelSubscribeLevel.rollback)
+    async (level: ChannelSubscribeLevel): Promise<void> => {
+      try {
+        await apis.setChannelSubscribeLevel(channelId, { level })
+      } catch {
+        setChannelSubscribeLevel.rollback()
+      }
+    }
   )
 
   const setChannelSubscribeLevel = createOptimisticUpdater({
@@ -65,7 +67,7 @@ const factory = (
     )
 
     fastFlush = () => {
-      applyChannelSubscribeLevel.cancel({ upcomingOnly: true })
+      applyChannelSubscribeLevel.cancel()
       return dispatch().catch(setChannelSubscribeLevel.rollback)
     }
   }
@@ -85,6 +87,8 @@ const factory = (
     currentChannelSubscription,
     changeSubscriptionLevel,
     changeToNextSubscriptionLevel,
+
+    // 購読設定の保存が完了してからキャッシュの削除を予約する。
     flush: () => applyChannelSubscribeLevel.flush()?.finally(onDispose),
     fastFlush: () => fastFlush().finally(onDispose)
   }
@@ -92,11 +96,16 @@ const factory = (
 
 const useChannelSubscriptionState = (channelIdRef: WatchSource<ChannelId>) => {
   const cache = new IterableCache<ChannelId, ChannelSubscriptionState>(
-    channelId =>
-      factory(
-        channelId,
-        debounce(CACHE_EXPIRE_TIME, () => cache.delete(channelId))
+    channelId => {
+      const expire = useDebounceFn(
+        () => cache.delete(channelId),
+        CACHE_EXPIRE_TIME
       )
+
+      return factory(channelId, () => {
+        void expire()
+      })
+    }
   )
 
   const currentState = computed(() => cache.getOrCreate(toValue(channelIdRef)))

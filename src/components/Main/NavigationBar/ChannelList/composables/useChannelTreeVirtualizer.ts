@@ -4,6 +4,8 @@ import type { ComputedRef, Ref } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useRafFn } from '@vueuse/core'
 
+import { measureRow } from '/@/lib/dom/measureRow'
+
 import { useNavigationVisibility } from '../../composables/useNavigationVisibility'
 import { createScrollCorrectionHandlers } from '../virtualizerScrollCorrection'
 import type { FlatChannelItem } from './useChannelFlatList'
@@ -22,13 +24,13 @@ const useChannelTreeVirtualizer = ({
   scrollElement,
   scrollMargin
 }: ChannelTreeVirtualizerOptions) => {
-  const scrollCorrectionHandlers = createScrollCorrectionHandlers()
+  const isVisible = useNavigationVisibility()
+  const scrollCorrectionHandlers = createScrollCorrectionHandlers(isVisible)
   const touchInteraction = useTouchScrollInteraction(
     scrollElement,
     TOUCH_SCROLL_SETTLE_DELAY_MS
   )
 
-  const isVisible = useNavigationVisibility()
   const useCachedMeasurements = ref(!isVisible.value)
   const { pause, resume } = useRafFn(
     () => {
@@ -50,6 +52,7 @@ const useChannelTreeVirtualizer = ({
       getScrollElement: () => scrollElement.value,
       initialOffset: () => scrollElement.value?.scrollTop ?? 0,
       estimateSize: () => 36,
+      measureElement: measureRow,
       useCachedMeasurements: useCachedMeasurements.value,
       useAnimationFrameWithResizeObserver: true,
       overscan: 5,

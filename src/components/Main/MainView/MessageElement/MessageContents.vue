@@ -1,5 +1,5 @@
 <template>
-  <div :class="$style.container">
+  <div :class="$style.container" :aria-busy="pending">
     <UserIcon :class="$style.userIcon" :user-id="message.userId" :size="40" />
     <MessageHeader
       :class="$style.messageHeader"
@@ -8,29 +8,32 @@
       :updated-at="message.updatedAt"
     />
     <div :class="$style.messageContents">
-      <MarkdownContent v-show="!isEditing" :content="renderedContent" />
-      <MessageEditor
-        v-if="isEditing"
-        :raw-content="message.content"
-        :message-id="messageId"
-        :channel-id="message.channelId"
-        @finish-editing="finishEditing"
+      <MarkdownContent
+        v-show="!draft"
+        :content="renderedContent"
+        :get-expanded-code-blocks="getExpandedCodeBlocks"
       />
+      <MessageEditor
+        v-if="draft"
+        :draft="draft"
+        :channel-id="message.channelId"
+      />
+
       <MessageQuoteList
-        v-if="embeddingsState.quoteMessageIds.length > 0"
+        v-if="quoteMessageIds.length > 0"
         :class="$style.messageEmbeddingsList"
         :parent-message-channel-id="message.channelId"
-        :message-ids="embeddingsState.quoteMessageIds"
+        :message-ids="quoteMessageIds"
       />
       <MessageFileList
-        v-if="embeddingsState.fileIds.length > 0"
+        v-if="fileIds.length > 0"
         :class="$style.messageEmbeddingsList"
         :channel-id="message.channelId"
-        :file-ids="embeddingsState.fileIds"
+        :file-ids="fileIds"
       />
       <MessageOgpList
-        v-if="embeddingsState.externalUrls.length > 0"
-        :external-urls="embeddingsState.externalUrls"
+        v-if="externalUrls.length > 0"
+        :external-urls="externalUrls"
       />
     </div>
   </div>
@@ -41,8 +44,7 @@ import { computed } from 'vue'
 
 import MarkdownContent from '/@/components/UI/MarkdownContent.vue'
 import UserIcon from '/@/components/UI/UserIcon.vue'
-import useEmbeddings from '/@/composables/message/useEmbeddings'
-import { useMessagesView } from '/@/store/domain/messagesView'
+import { useRenderedMessage } from '/@/composables/message/useRenderedMessage'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useMessageEditingStateStore } from '/@/store/ui/messageEditingStateStore'
 import type { MessageId } from '/@/types/entity-ids'
@@ -61,18 +63,21 @@ const { messagesMap } = useMessagesStore()
 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
 const message = computed(() => messagesMap.value.get(props.messageId)!)
 
-const { editingMessageId } = useMessageEditingStateStore()
-const isEditing = computed(() => props.messageId === editingMessageId.value)
-const finishEditing = () => {
-  editingMessageId.value = undefined
-}
-
-const { renderedContentMap } = useMessagesView()
-const renderedContent = computed(
-  () => renderedContentMap.value.get(props.messageId) ?? ''
+const { draft: editingDraft } = useMessageEditingStateStore()
+const draft = computed(() =>
+  editingDraft.value?.messageId === props.messageId
+    ? editingDraft.value
+    : undefined
 )
 
-const { embeddingsState } = useEmbeddings(props)
+const {
+  content: renderedContent,
+  getExpandedCodeBlocks,
+  pending,
+  quoteMessageIds,
+  fileIds,
+  externalUrls
+} = useRenderedMessage(props)
 </script>
 
 <style lang="scss" module>

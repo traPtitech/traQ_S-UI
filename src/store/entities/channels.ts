@@ -8,6 +8,8 @@ import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
 import { arrayToMap } from '/@/lib/basic/map'
 import { channelIdToPathString } from '/@/lib/channel'
+import type { NormalizedChannel } from '/@/lib/channelTree'
+import { rootChannelId } from '/@/lib/channelTree'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { useTrueChangedPromise } from '/@/store/utils/promise'
@@ -15,12 +17,49 @@ import type { ChannelId, DMChannelId, UserId } from '/@/types/entity-ids'
 
 import { entityMitt } from './mitt'
 
-const getChannel = createSingleflight(apis.getChannel.bind(apis))
+// TODO: traPtitech/traQ#3802 のデプロイと @traptitech/traq の型更新後に normalizeChannel と NormalizedChannel を削除する
+const normalizeChannel = (channel: Channel): NormalizedChannel => ({
+  ...channel,
+  parentId: channel.parentId ?? rootChannelId
+})
+
+const fetchChannel = async (id: ChannelId) => {
+  const { data } = await apis.getChannel(id)
+  return normalizeChannel(data)
+}
+
+const getChannel = createSingleflight(fetchChannel)
+
+const getParentChannel = async (parentId: ChannelId) => {
+  if (parentId === rootChannelId) return
+
+  // 親自身の CHANNEL_UPDATED が shared 扱いで破棄されるのを防ぐ
+  return fetchChannel(parentId)
+}
+
+const wouldCreateCycle = (
+  channel: NormalizedChannel,
+  parent: NormalizedChannel | undefined,
+  channels: ReadonlyMap<ChannelId, NormalizedChannel>
+) => {
+  const visited = new Set([channel.id])
+  let ancestor = channels.get(channel.parentId) ?? parent
+
+  while (ancestor) {
+    if (visited.has(ancestor.id)) return true
+
+    visited.add(ancestor.id)
+    ancestor = channels.get(ancestor.parentId)
+  }
+
+  return false
+}
+
 const getChannels = createSingleflight(apis.getChannels.bind(apis))
 const getUserDMChannel = createSingleflight(apis.getUserDMChannel.bind(apis))
 
 const useChannelsStorePinia = defineStore('entities/channels', () => {
-  const channelsMap = ref(new Map<ChannelId, Channel>())
+  const channelsMap = ref(new Map<ChannelId, NormalizedChannel>())
   const dmChannelsMap = ref(new Map<DMChannelId, DMChannel>())
   const bothChannelsMapFetched = ref(false)
   const bothChannelsMapInitialFetchPromise = useTrueChangedPromise(
@@ -31,9 +70,22 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     () => new Map([...dmChannelsMap.value.values()].map(c => [c.userId, c.id]))
   )
 
-  const setChannel = (channel: Channel) => {
+  const setChannel = (channel: NormalizedChannel) => {
     channelsMap.value.set(channel.id, channel)
   }
+
+  const refreshParentChildren = (parent: NormalizedChannel | undefined) => {
+    if (!parent) return
+
+    // 再取得中に親自身の更新が届くことがあるため、子一覧だけを同期する
+    const current = channelsMap.value.get(parent.id)
+    if (current) {
+      current.children = parent.children
+    } else {
+      setChannel(parent)
+    }
+  }
+
   const deleteChannel = (channelId: ChannelId) => {
     channelsMap.value.delete(channelId)
     dmChannelsMap.value.delete(channelId)
@@ -56,12 +108,14 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     }
 
     const [{ data: channels }, shared] = await getChannels(true)
-    const newChannelsMap = arrayToMap(channels.public, 'id')
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- includeDM=trueなので
-    const newDmChannelsMap = arrayToMap(channels.dm!, 'id')
+
     if (!shared) {
-      channelsMap.value = newChannelsMap
-      dmChannelsMap.value = newDmChannelsMap
+      channelsMap.value = arrayToMap(
+        channels.public.map(normalizeChannel),
+        'id'
+      )
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- includeDM=trueなので
+      dmChannelsMap.value = arrayToMap(channels.dm!, 'id')
       bothChannelsMapFetched.value = true
       entityMitt.emit('setChannels')
     }
@@ -88,21 +142,18 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
       return
     }
 
-    const [{ data: channel }, shared] = await getChannel(channelId)
+    const [channel, shared] = await getChannel(channelId)
     if (shared) return
 
-    // ルート直下でないチャンネル
-    if (channel.parentId) {
-      // 親チャンネルの`children`が不整合になるので再取得
-      const { data: parentChannel } = await apis.getChannel(channel.parentId)
-      // 注:下のsetChannelとの間にawaitがないようにする
-      setChannel(parentChannel)
-    }
+    const parent = await getParentChannel(channel.parentId)
 
+    // 親の children と子チャンネルを同時に反映する
+    refreshParentChildren(parent)
     setChannel(channel)
 
     entityMitt.emit('addChannel', channel)
   }
+
   const updateChannel = async ({
     channelId,
     dmUserId
@@ -110,7 +161,8 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     channelId: ChannelId | DMChannelId
     dmUserId?: UserId
   }) => {
-    const old = channelsMap.value.get(channelId)
+    const channels = channelsMap.value
+    const old = channels.get(channelId)
     // 元々存在していなかったものが来たら追加として処理する
     if (!old) {
       await addChannel({ channelId, dmUserId })
@@ -120,34 +172,36 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     // DMのときは変化しないはずなので処理しない
     if (dmUserId) return
 
-    const oldPath = channelIdToPathString(channelId, channelsMap.value)
+    const oldPath = channelIdToPathString(channelId, channels)
 
-    const [{ data: channel }, shared] = await getChannel(channelId)
+    const [channel, shared] = await getChannel(channelId)
     if (shared) return
 
-    // 親チャンネルが変わったときは`children`が不整合にならないように親チャンネルの情報を更新する
-    if (old.parentId !== channel.parentId) {
-      const oldParentRes = old.parentId
-        ? await getChannel(old.parentId)
-        : undefined
-      const newParentRes = channel.parentId
-        ? await getChannel(channel.parentId)
-        : undefined
+    const moved =
+      channels === channelsMap.value && old.parentId !== channel.parentId
+    const oldParent = moved ? await getParentChannel(old.parentId) : undefined
+    const newParent = moved
+      ? await getParentChannel(channel.parentId)
+      : undefined
 
-      // 注:下のsetChannelとの間にawaitがないようにする
-      if (oldParentRes) {
-        setChannel(oldParentRes[0].data)
-      }
-      if (newParentRes) {
-        setChannel(newParentRes[0].data)
+    // 一覧の再取得後に、それ以前の個別レスポンスを反映すると移動が巻き戻る
+    if (channels === channelsMap.value) {
+      if (moved && wouldCreateCycle(channel, newParent, channels)) {
+        // 親子を入れ替える移動が逆順に完了した場合は、整合した一覧で置き換える
+        await fetchChannels({ ignoreCache: true })
+      } else {
+        refreshParentChildren(oldParent)
+        refreshParentChildren(newParent)
+        setChannel(channel)
       }
     }
 
-    setChannel(channel)
+    const newChannel = channelsMap.value.get(channelId)
+    if (!newChannel) return
 
     entityMitt.emit('updateChannel', {
       oldChannel: old,
-      newChannel: channel,
+      newChannel,
       oldPath
     })
   }

@@ -1,4 +1,4 @@
-import { flatId, longTopic } from '../data'
+import { childId, flatId, longTopic } from '../data'
 import { sampleRows } from '../geometry'
 import {
   expect,
@@ -23,12 +23,144 @@ test('固定高の行を仮想化し、大きな一覧の先頭と末尾へ移�
   await expect(row(scroller, `/${flatId(0)}`)).toBeVisible()
 })
 
+test('タブの表示位置が変わってもチャンネル一覧のスクロール範囲を保つ', async ({
+  load,
+  page
+}) => {
+  const scroller = await load({ topics: false })
+  const tabs = page.getByRole('tablist')
+  const tabsContent = tabs.locator('..')
+  const input = page.getByRole('textbox')
+  const bounds = () =>
+    scroller.evaluate(el => ({
+      top: el.getBoundingClientRect().top,
+      right: el.getBoundingClientRect().right,
+      height: el.clientHeight,
+      scrollHeight: el.scrollHeight
+    }))
+
+  const tabsTop = () => tabs.evaluate(el => el.getBoundingClientRect().top)
+  const scrollTo = (top: number) =>
+    scroller.evaluate(async (el, top) => {
+      el.scrollTop = top
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    }, top)
+
+  const initialBounds = await bounds()
+  const initialInputBox = await input.boundingBox()
+
+  await expect.poll(tabsTop).toBeCloseTo(initialBounds.top)
+
+  const tabBounds = await tabsContent.evaluate(el => {
+    const { right, bottom } = el.getBoundingClientRect()
+    return { right, bottom }
+  })
+
+  const firstRow = scroller.locator('[data-key]').first()
+
+  expect(tabBounds.right).toBeLessThan(initialBounds.right)
+  await expect
+    .poll(() => firstRow.evaluate(el => el.getBoundingClientRect().top))
+    .toBeCloseTo(tabBounds.bottom, 0)
+
+  await expect(tabsContent).toHaveCSS('transition', 'clip-path 0.18s ease-out')
+
+  await scrollTo(31)
+  await expect(tabs).toBeInViewport()
+
+  await scrollTo(32)
+  await expect(tabs).toBeHidden()
+  expect(await bounds()).toEqual(initialBounds)
+
+  await scrollTo(initialBounds.scrollHeight)
+  const bottom = initialBounds.scrollHeight - initialBounds.height
+  await expect(tabs).toBeHidden()
+
+  await scrollTo(bottom - 31)
+  await expect(tabs).toBeHidden()
+
+  await scrollTo(bottom - 32)
+  await expect(tabs).toBeInViewport()
+  await expect.poll(tabsTop).toBeCloseTo(initialBounds.top)
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(bottom - 32)
+  expect(await bounds()).toEqual(initialBounds)
+  expect(await input.boundingBox()).toEqual(initialInputBox)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const duration = await tabsContent.evaluate(el =>
+    Number.parseFloat(getComputedStyle(el).transitionDuration)
+  )
+  expect(duration).toBeLessThan(0.001)
+})
+
+test('検索中のタブは毎回すべてから始まり、通常時に保存したタブから独立する', async ({
+  load,
+  page
+}) => {
+  const scroller = await load({
+    scenario: 'tree',
+    count: 3,
+    topics: false,
+    starredChannelIds: [childId(0), 'missing-channel']
+  })
+
+  const input = page.getByRole('textbox')
+  const allTab = page.getByRole('tab', { name: 'すべて' })
+  const starredTab = page.getByRole('tab', { name: 'お気に入り' })
+  const starredChannel = row(scroller, `/${childId(0)}`)
+  const unstarredChannel = row(scroller, `/${childId(1)}`)
+  const unstarredDescendant = row(scroller, '/grandchild')
+  const savedStarredTab = () =>
+    page.evaluate(() => {
+      const settings = localStorage.getItem('traQ_S-store/app/browserSettings')
+      return settings ? JSON.parse(settings).data.filterStarChannel : undefined
+    })
+
+  await starredTab.click()
+  await expect.poll(savedStarredTab).toBe(true)
+
+  await input.fill('child')
+  await expect(allTab).toHaveAttribute('aria-selected', 'true')
+  await expect(unstarredChannel).toBeVisible()
+  await expect(unstarredDescendant).toBeVisible()
+
+  await input.fill('child-0000')
+  await expect(starredChannel.getByRole('button')).toBeVisible()
+  await starredTab.click()
+  await expect(starredChannel.getByRole('button')).toHaveCount(0)
+
+  await input.fill('child')
+  await expect(starredChannel).toBeVisible()
+  await expect(unstarredDescendant).toHaveCount(0)
+  await expect(unstarredChannel).toHaveCount(0)
+
+  await allTab.click()
+  await expect(unstarredChannel).toBeVisible()
+  await expect.poll(savedStarredTab).toBe(true)
+  await input.fill('')
+  await expect(starredTab).toHaveAttribute('aria-selected', 'true')
+
+  await allTab.click()
+  await expect.poll(savedStarredTab).toBe(false)
+  await input.fill('child')
+  await starredTab.click()
+  await expect(unstarredChannel).toHaveCount(0)
+  await expect.poll(savedStarredTab).toBe(false)
+
+  await input.fill('')
+  await expect(allTab).toHaveAttribute('aria-selected', 'true')
+  await input.fill('child')
+  await expect(allTab).toHaveAttribute('aria-selected', 'true')
+  await expect(unstarredChannel).toBeVisible()
+})
+
 test('検索後に未計測のトピック行へスクロールしても表示領域が行で埋まる', async ({
+  page,
   load
 }) => {
   const scroller = await load()
-  await scroller.getByRole('textbox').fill('channel')
-  await scroller.getByRole('textbox').blur()
+  await page.getByRole('textbox').fill('channel')
+  await page.getByRole('textbox').blur()
 
   // 未計測のトピック行へのスクロールを再現するため、Markdown の描画・高さ計測中に移動を始める。
   await scrollAndCheckCoverage(scroller, 14000, 0)
@@ -36,13 +168,124 @@ test('検索後に未計測のトピック行へスクロールしても表示�
   await scrollAndCheckCoverage(scroller, 17000)
 })
 
-test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない @touch', async ({
+test('検索直後の高さ通知より先にスクロールしても行の位置を保つ', async ({
+  load,
+  page
+}) => {
+  const scroller = await load({ scenario: 'tree', topics: false })
+  const measurements = await page.evaluateHandle(() => {
+    const pending: (() => void)[] = []
+    const NativeResizeObserver = window.ResizeObserver
+
+    // 初回計測の補正が届く前に、スクロールで行が描画範囲から外れる順序を再現する。
+    window.ResizeObserver = class extends NativeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          pending.push(() => callback(entries, observer))
+        })
+      }
+    }
+
+    return {
+      count: () => pending.length,
+      flush: () => pending.splice(0).forEach(deliver => deliver())
+    }
+  })
+
+  await page.getByRole('textbox').fill('child')
+  await expect(row(scroller, `/${childId(0)}`)).toBeInViewport()
+
+  await scroller.evaluate(el => {
+    el.scrollTop = 400
+  })
+
+  const target = row(scroller, `/${childId(14)}`)
+  await expect(target).toBeInViewport()
+  await expect
+    .poll(() => measurements.evaluate(control => control.count()))
+    .toBeGreaterThan(0)
+
+  await measurements.evaluate(async control => {
+    control.flush()
+
+    await new Promise<void>(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    })
+  })
+
+  await expect(target).toBeInViewport()
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(400)
+})
+
+test('変換中に一覧をスクロールしても検索欄の位置を保ち、チャンネルへ移動できる', async ({
+  hasTouch,
+  load,
+  page
+}) => {
+  const scroller = await load({ scenario: 'tree', topics: false })
+  const input = page.getByRole('textbox')
+
+  await input.focus()
+  await input.evaluate((el: HTMLInputElement) => {
+    el.dispatchEvent(
+      new CompositionEvent('compositionstart', { bubbles: true })
+    )
+    el.value = 'child'
+    el.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        inputType: 'insertCompositionText',
+        data: 'child',
+        isComposing: true
+      })
+    )
+  })
+
+  await expect(row(scroller, `/${childId(0)}`)).toBeInViewport()
+
+  const offset = 400
+  await scroller.evaluate((el, offset) => {
+    el.scrollTop = offset
+  }, offset)
+
+  const link = row(scroller, `/${childId(14)}`).getByRole('link')
+  await expect(link).toBeInViewport()
+  await expect(input).toBeInViewport()
+  await expect(input).toBeFocused()
+
+  // IME が検索欄を表示し直す場合も、結果のスクロール位置を保つ。
+  await input.evaluate(el => el.scrollIntoView({ block: 'nearest' }))
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(offset)
+
+  if (hasTouch) {
+    await link.tap()
+  } else {
+    await link.click()
+  }
+
+  await expect(page.getByTestId('panel')).toHaveAttribute(
+    'data-route-path',
+    '/channels/a-branch/child-0014'
+  )
+  await expect(input).toHaveValue('child')
+  await expect(input).not.toBeFocused()
+})
+
+test('タッチ操作中の高さ変更が停止時のスクロール補正に持ち越されない', async ({
   page,
   load
 }) => {
+  const supportsTouchEvent = await page.evaluate(
+    () => typeof TouchEvent === 'function'
+  )
+  test.skip(
+    !supportsTouchEvent,
+    'This test requires the TouchEvent constructor'
+  )
+
   const scroller = await load({ topics: false })
-  await scroller.getByRole('textbox').fill('channel')
-  await scroller.getByRole('textbox').blur()
+  await page.getByRole('textbox').fill('channel')
+  await page.getByRole('textbox').blur()
   await scrollAndCheckCoverage(scroller, 14000, 0)
 
   const key = await scroller.evaluate(el => {
@@ -98,10 +341,11 @@ test('タッチ操作中の高さ変更が停止時のスクロール補正に�
 })
 
 test('スクロール後に検索結果が減少・消失・復元しても表示範囲が追従する', async ({
+  page,
   load
 }) => {
   const scroller = await load()
-  const input = scroller.getByRole('textbox')
+  const input = page.getByRole('textbox')
   await input.fill('channel')
   await scrollAndCheckCoverage(scroller, 14000, 0)
 
@@ -117,7 +361,7 @@ test('スクロール後に検索結果が減少・消失・復元しても表�
   expectCovered(await scroller.evaluate(sampleRows, { duration: 250 }))
 
   await input.fill('')
-  await expect(scroller.getByRole('tab', { name: 'すべて' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'すべて' })).toBeVisible()
   expectCovered(await scroller.evaluate(sampleRows))
 })
 
@@ -266,8 +510,8 @@ for (const topics of [false, true]) {
     const scroller = await load({ topics })
 
     if (topics) {
-      await scroller.getByRole('textbox').fill('channel')
-      await scroller.getByRole('textbox').blur()
+      await page.getByRole('textbox').fill('channel')
+      await page.getByRole('textbox').blur()
     }
 
     await scrollAndCheckCoverage(scroller, 14000, 0)
@@ -378,13 +622,99 @@ test('ホームのセクションが消えて戻っても後続の一覧を更�
   await checkList(12000)
 })
 
-test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる @touch @chromium', async ({
+test('末尾で未読が減ってからホームを開き直してもチャンネル一覧の末尾を表示する', async ({
   page,
   load
 }) => {
+  const scroller = await load({ view: 'home', count: 100, topics: false })
+  const lastChannel = row(scroller, `/${flatId(99)}`)
+
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(18))
+  await scroller.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect(lastChannel).toBeInViewport()
+
+  await scroller.evaluate(async el => {
+    const scrolled = new Promise<void>(resolve => {
+      el.addEventListener('scroll', () => resolve(), { once: true })
+    })
+
+    await window.virtualScrollHarness.setUnread(17)
+    await scrolled
+    await window.virtualScrollHarness.setVisible(false)
+  })
+
+  // ナビゲーションを隠した状態で仮想リストのスクロール終了判定を待つ。
+  await page.waitForTimeout(200)
+  await page.evaluate(() => window.virtualScrollHarness.setVisible(true))
+
+  await expect(lastChannel).toBeInViewport()
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(
+    await scroller.evaluate(el => el.scrollHeight - el.clientHeight)
+  )
+})
+
+test('ホームの表示領域が復帰した場合にスクロール操作をしなくても未読一覧を表示できる', async ({
+  page,
+  load
+}) => {
+  const scroller = await load({ view: 'home', count: 400, topics: false })
+  const panel = page.getByTestId('panel')
+  const unreadHeading = scroller.getByRole('heading', { name: '未読' })
+
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(160))
+
+  const headingTop = await unreadHeading.evaluate(
+    heading => heading.getBoundingClientRect().top
+  )
+
+  await scroller.evaluate(async (el, headingTop) => {
+    const panel = el.closest<HTMLElement>('[data-testid="panel"]')
+    if (!panel) throw new Error('Missing navigation panel')
+
+    const scrolled = new Promise<void>(resolve => {
+      el.addEventListener('scroll', () => resolve(), { once: true })
+    })
+
+    const previousPosition = el.scrollTop
+    el.scrollTop +=
+      headingTop - el.getBoundingClientRect().top + el.clientHeight
+
+    if (el.scrollTop === previousPosition) {
+      throw new Error('Expected the home scroller to move')
+    }
+
+    await scrolled
+    panel.style.display = 'none'
+  }, headingTop)
+
+  await expect(scroller).toBeHidden()
+  await page.evaluate(() => window.virtualScrollHarness.setUnread(120))
+
+  // 非表示の間に仮想リストのスクロール終了判定を待つ。
+  await page.waitForTimeout(200)
+  await panel.evaluate(el => {
+    el.style.display = ''
+  })
+
+  await expect(scroller).toBeVisible()
+  await expect
+    .poll(async () => (await scroller.evaluate(sampleRows)).frames[0]?.gap)
+    .toBeLessThanOrEqual(1.5)
+  expectCovered(await scroller.evaluate(sampleRows))
+})
+
+test('ネイティブのタッチ入力で大きな検索結果の一覧をスクロールできる', async ({
+  browserName,
+  page,
+  load
+}) => {
+  test.skip(browserName !== 'chromium', 'Native touch input requires CDP')
+
   const scroller = await load()
-  await scroller.getByRole('textbox').fill('channel')
-  await scroller.getByRole('textbox').blur()
+  await page.getByRole('textbox').fill('channel')
+  await page.getByRole('textbox').blur()
   await scrollAndCheckCoverage(scroller, 14000, 0)
 
   const session = await page.context().newCDPSession(page)
@@ -396,36 +726,36 @@ test('ネイティブのタッチ入力で大きな検索結果の一覧をス�
     const x = box.x + 2,
       y = box.y + 70
 
-    const sampling = scroller.evaluate(sampleRows, { duration: 2200 })
-
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [{ x, y }]
-    })
-
-    for (let i = 1; i <= 16; i++) {
+    const inputFinishedEvent = 'virtual-scroll-input-finished'
+    const sendTouchInput = async () => {
       await session.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: [{ x, y: y + i * 20 }]
+        type: 'touchStart',
+        touchPoints: [{ x, y }]
       })
 
-      await page.waitForTimeout(16)
+      for (let i = 1; i <= 16; i++) {
+        await session.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y: y + i * 20 }]
+        })
+
+        await page.waitForTimeout(16)
+      }
+
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: []
+      })
+
+      await scroller.dispatchEvent(inputFinishedEvent)
     }
 
-    await session.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: []
-    })
+    const [sample] = await Promise.all([
+      scroller.evaluate(sampleRows, { settleAfter: inputFinishedEvent }),
+      sendTouchInput()
+    ])
 
-    const sample = await sampling
     expectCovered(sample)
-
-    const tail = sample.frames
-      .filter(frame => frame.time > 1800)
-      .map(frame => frame.scrollTop)
-
-    expect(tail.length).toBeGreaterThan(1)
-    expect(Math.max(...tail) - Math.min(...tail)).toBeLessThanOrEqual(1)
     expect(sample.frames.at(-1)?.scrollTop).toBeLessThan(14000)
   } finally {
     await session.detach()

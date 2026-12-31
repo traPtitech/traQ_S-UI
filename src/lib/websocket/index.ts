@@ -16,25 +16,11 @@ export const ws = new AutoReconnectWebSocket(
   }
 )
 
-/*
- * デバッグ用
- *
- * Chromeのdev toolsでwebsocketを切れないため。
- * 1. Networkタブから`offline`にする
- * 2. `closeWs()`をconsoleで実行
- * 3. オフライン時にやりたいことをする
- * 4. Networkタブから`online`に戻す
- * 5. `reconnectWs()`をconsoleで実行
- */
 if (import.meta.env.MODE === 'development') {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ;(window as any).closeWs = () => {
-    ws.closeForDebug()
-  }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ;(window as any).reconnectWs = () => {
-    ws.reconnectForDebug()
-  }
+  Object.assign(window, {
+    closeWs: (code?: number) => ws.closeForDebug(code),
+    reconnectWs: () => ws.reconnectForDebug()
+  })
 }
 
 document.addEventListener('visibilitychange', () => {

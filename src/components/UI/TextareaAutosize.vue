@@ -19,11 +19,9 @@
 </template>
 
 <script lang="ts" setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ref } from 'vue'
 
-import { useEventListener } from '@vueuse/core'
-import autosize from 'autosize'
-
+import useTextareaAutosizeFallback from '/@/composables/dom/useTextareaAutosizeFallback'
 import useOnInput from '/@/composables/useOnInput'
 
 const modelValue = defineModel<string>({
@@ -44,49 +42,25 @@ const emit = defineEmits<{
   (e: 'focus'): void
   (e: 'blur'): void
   (e: 'paste', _val: ClipboardEvent): void
-  (e: 'autosize-updated'): void
 }>()
 
 const onInput = useOnInput(modelValue)
 
 const textareaEle = ref<HTMLTextAreaElement | null>(null)
 
+useTextareaAutosizeFallback(textareaEle, modelValue)
+
 const focus = () => {
   textareaEle.value?.focus()
 }
 
-const autosizeUpdateTextarea = async () => {
-  await nextTick()
-  if (textareaEle.value) {
-    autosize.update(textareaEle.value)
-  }
-}
-
-useEventListener(textareaEle, 'autosize:resized', () => {
-  emit('autosize-updated')
-})
-
-onMounted(() => {
-  if (textareaEle.value) {
-    autosize(textareaEle.value)
-  }
-})
-watch([modelValue], autosizeUpdateTextarea)
-onBeforeUnmount(() => {
-  if (textareaEle.value) {
-    autosize.destroy(textareaEle.value)
-  }
-})
-
-defineExpose({
-  focus,
-  autosizeUpdateTextarea,
-  textareaEle
-})
+defineExpose({ focus, textareaEle })
 </script>
 
 <style lang="scss" module>
 .textarea {
+  field-sizing: content;
   resize: none;
+  min-height: calc(v-bind('rows ?? 2') * 1lh);
 }
 </style>

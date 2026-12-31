@@ -1,4 +1,6 @@
-import type { Store, traQMarkdownIt } from '@traptitech/traq-markdown-it'
+import type { Store } from '@traptitech/traq-markdown-it'
+
+import { ref } from 'vue'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import { embeddingOrigin } from '/@/lib/apis'
@@ -8,7 +10,7 @@ import { useGroupsStore } from '/@/store/entities/groups'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 
-import { isDefined } from '../basic/array'
+import type { createMarkdownRenderer } from './traq-markdown-it'
 
 const storeProvider: Store = {
   getUser(id) {
@@ -49,60 +51,70 @@ const storeProvider: Store = {
   }
 }
 
-let md: traQMarkdownIt
-
-const autoDirectionTokenTypes = new Set([
-  'paragraph_open',
-  'heading_open',
-  'list_item_open',
-  'th_open',
-  'td_open'
-])
+let md: ReturnType<typeof createMarkdownRenderer>
+let initialization: Promise<void> | undefined
+const isReady = ref(false)
 
 const loadMd = async () => {
   if (md) return
-  const { traQMarkdownIt } = await import('./traq-markdown-it')
-  md = new traQMarkdownIt(storeProvider, [], embeddingOrigin)
-  md.md.core.ruler.after('inline', 'bidi-auto-direction', state => {
-    for (const token of state.tokens) {
-      if (autoDirectionTokenTypes.has(token.type)) {
-        token.attrSet('dir', 'auto')
-      }
-    }
-  })
+  const { createMarkdownRenderer } = await import('./traq-markdown-it')
+  md = createMarkdownRenderer(storeProvider, embeddingOrigin)
 }
 
-const waitForInitialFetch = () => {
+export const prepareMarkdown = () => {
+  if (initialization) return initialization
+
   const { usersMapInitialFetchPromise } = useUsersStore()
   const { userGroupsMapInitialFetchPromise } = useGroupsStore()
   const { bothChannelsMapInitialFetchPromise } = useChannelsStore()
   const { stampsMapInitialFetchPromise } = useStampsStore()
 
-  return Promise.all([
+  initialization = Promise.all([
     usersMapInitialFetchPromise,
     userGroupsMapInitialFetchPromise,
     bothChannelsMapInitialFetchPromise,
     stampsMapInitialFetchPromise,
     loadMd()
-  ])
+  ]).then(
+    () => {
+      isReady.value = true
+    },
+    (error: unknown) => {
+      initialization = undefined
+      throw error
+    }
+  )
+
+  return initialization
 }
 
+export const renderIfReady = (text: string) =>
+  isReady.value ? md.render(text) : undefined
+
 export const render = async (text: string) => {
-  await waitForInitialFetch()
+  await prepareMarkdown()
   return md.render(text)
 }
 
+export const renderPreview = async (text: string) => {
+  await prepareMarkdown()
+  return md.renderPreview(text)
+}
+
+export const renderInlineIfReady = (text: string) =>
+  isReady.value ? md.renderInline(text) : undefined
+
 export const renderInline = async (text: string) => {
-  await waitForInitialFetch()
+  await prepareMarkdown()
   return md.renderInline(text)
 }
 
 export const parse = async (text: string) => {
-  await waitForInitialFetch()
-  return md.md.parse(text, {})
+  await prepareMarkdown()
+  return md.parse(text)
 }
 
 export const isEmbeddedLink = async (text: string) => {
-  await waitForInitialFetch()
-  return isDefined(md.embeddingExtractor.urlToEmbeddingData(text))
+  await prepareMarkdown()
+  return md.isEmbeddedLink(text)
 }

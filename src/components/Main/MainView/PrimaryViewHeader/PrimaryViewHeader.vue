@@ -24,7 +24,8 @@ const { openNav } = useNavigationController()
 </script>
 
 <style lang="scss" module>
-$headerHeight: 80px;
+// 接続バーの表示中もメッセージ一覧の上端を固定する
+$headerHeight: max(48px, 80px - var(--connection-banner-offset, 0px));
 
 .container {
   @include background-primary;
@@ -36,12 +37,13 @@ $headerHeight: 80px;
   height: $headerHeight;
   width: 100%;
   flex: 0 0 $headerHeight;
-  padding: 16px;
+  padding: 0 16px;
   border-bottom: 2px solid $theme-ui-tertiary-default;
   contain: layout;
 }
 .icon {
   @include color-ui-primary;
+  flex-shrink: 0;
   height: 36px;
   width: 36px;
   margin-right: 8px;

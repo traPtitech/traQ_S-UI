@@ -1,4 +1,4 @@
-import { insert } from 'text-field-edit'
+import { insertTextIntoField } from 'text-field-edit'
 
 import { isDefined } from '/@/lib/basic/array'
 
@@ -29,6 +29,6 @@ export const insertText = (
     // Windowsでの\r\nを含む文字列を貼り付けた後に
     // Ctrl+Zでアンドゥすると、キャレットの位置がずれるので
     // ずれないように\nに統一しておく
-    insert(textarea, text.replaceAll('\r\n', '\n'))
+    insertTextIntoField(textarea, text.replaceAll('\r\n', '\n'))
   }
 }

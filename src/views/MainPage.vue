@@ -20,7 +20,7 @@
         :dim-inner="isSidebarCompletelyAppeared"
         :class="$style.mainViewWrapper"
         :style="styles.mainViewWrapper"
-        @click.capture="onClickMainViewFrame"
+        @click="onClickMainViewFrame"
       >
         <MainView :class="$style.mainView" />
       </MainViewFrame>
@@ -39,15 +39,18 @@
 
 <script lang="ts">
 import type { Ref } from 'vue'
-import { computed, defineAsyncComponent, reactive } from 'vue'
+import { computed, defineAsyncComponent, reactive, watch } from 'vue'
 
 import { useEventListener } from '@vueuse/core'
 
+import { provideMainViewActivity } from '/@/composables/mainView/useMainViewActivity'
 import useNavigationController from '/@/composables/mainView/useNavigationController'
+import useSidebar from '/@/composables/mainView/useSidebar'
+import { useNotificationRegistration } from '/@/composables/useNotificationRegistration'
 import useResponsive from '/@/composables/useResponsive'
-import { connectFirebase } from '/@/lib/notification/notification'
+import { requestInitialPermission } from '/@/lib/notification/notification'
 import { useCommandPalette } from '/@/store/app/commandPalette'
-import { useToastStore } from '/@/store/ui/toast'
+import { useStampPicker } from '/@/store/ui/stampPicker'
 
 import useInitialFetch from './composables/useInitialFetch'
 import useMainViewLayout from './composables/useMainViewLayout'
@@ -128,7 +131,12 @@ const {
   isSidebarCompletelyAppeared,
   isMainViewActive
 } = useMainViewLayout(navWidth, sidebarWidth)
-const { addToast } = useToastStore()
+const { closeStampPicker } = useStampPicker()
+
+provideMainViewActivity(isMainViewActive)
+watch(isMainViewActive, isActive => {
+  if (!isActive) closeStampPicker()
+})
 
 useCommandPaletteShortcutKey()
 
@@ -137,37 +145,39 @@ const shouldShowNav = computed(() => !isMobile.value || isNavAppeared.value)
 provideNavigationVisibility(shouldShowNav)
 
 const { closeNav } = useNavigationController()
+const { closeSidebar } = useSidebar()
 const hideOuter = computed(
   () => isMobile.value && isNavCompletelyAppeared.value
 )
 
 const { routeWatcherState, triggerRouteParamChange } = useRouteWatcher()
+const { requestPermission } = useNotificationRegistration()
+
 useInitialFetch(() => {
-  connectFirebase(onClick => {
-    addToast({
-      type: 'success',
-      text: 'クリックでアップデートできます',
-      timeout: 10000,
-      onClick
-    })
-  })
+  requestInitialPermission(requestPermission)
   triggerRouteParamChange()
 })
 
 const styles = useStyles(mainViewPosition, sidebarPosition)
 
-const onClickMainViewFrame = (e: MouseEvent) => {
-  if (!isMobile.value || !isNavCompletelyAppeared.value) {
-    return
+const onClickMainViewFrame = () => {
+  if (!isMobile.value) return
+
+  if (isSidebarCompletelyAppeared.value) {
+    closeSidebar()
+  } else if (isNavCompletelyAppeared.value) {
+    closeNav()
   }
-  e.stopPropagation()
-  closeNav()
 }
 
 useViewStateSender()
 </script>
 
 <style lang="scss" module>
+:root:has(.homeWrapper) {
+  overflow-y: hidden;
+}
+
 .homeWrapper {
   height: 100%;
 }
@@ -182,11 +192,14 @@ useViewStateSender()
 .navigationWrapper {
   height: 100%;
   width: fit-content;
+
   [data-is-mobile] & {
+    --mobile-navigation-width: 320px;
+
     position: absolute;
     top: 0;
     left: 0;
-    width: 320px;
+    width: var(--mobile-navigation-width);
   }
 }
 .mainViewWrapper {
