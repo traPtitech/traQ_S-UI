@@ -36,7 +36,6 @@ const useFileThumbnail = (props: { fileId: FileId; channelId?: ChannelId }) => {
     fileRawPath,
     canShow,
     fileThumbnailPath,
-    fileThumbnail,
     imageThumbnailPath,
     fileThumbnailSize,
     isAnimatedImage

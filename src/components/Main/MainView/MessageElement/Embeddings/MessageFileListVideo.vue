@@ -1,33 +1,22 @@
 <template>
-  <div
-    v-if="canShow"
-    ref="container"
-    :class="[
-      $style.container,
-      isLoaded || $style.unload,
-      (!hasPlayed || !isLoaded) && $style.thumbnail
-    ]"
-  >
+  <div v-if="canShow" :class="$style.container" :style="thumbnailStyle">
     <div :class="$style.overlay">
       <MessageFileListItemContent :file-id="fileId" is-white />
     </div>
     <video
-      ref="video"
       controls
       controlslist="nodownload"
       preload="none"
       draggable="false"
       :src="fileRawPath"
       :poster="filePosterPath"
-      @canplay="onCanPlay"
-      @play="onPlay"
     />
   </div>
   <div v-else :class="$style.error">表示できない動画です</div>
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed } from 'vue'
 
 import useFileThumbnail from '/@/composables/files/useFileThumbnail'
 import type { ChannelId, DMChannelId, FileId } from '/@/types/entity-ids'
@@ -46,28 +35,30 @@ const props = withDefaults(
 
 const {
   fileRawPath,
+  fileThumbnailSize,
   imageThumbnailPath: filePosterPath,
   canShow
 } = useFileThumbnail(props)
-const container = ref<HTMLDivElement>()
-const isLoaded = ref(false)
-const hasPlayed = ref(false)
-const onCanPlay = () => {
-  if (!container.value) return
-  isLoaded.value = true
-}
-const onPlay = () => {
-  hasPlayed.value = true
-}
+const thumbnailStyle = computed(() => {
+  const { width, height } = fileThumbnailSize.value
+  if (!width || !height) return undefined
+  return {
+    width: width + 'px',
+    '--video-aspect-ratio': 'auto ' + width + ' / ' + height
+  }
+})
 </script>
 
 <style lang="scss" module>
 .container {
   position: relative;
   overflow: hidden;
-  max-width: min(600px, 100%);
-  width: max-content;
-  height: max-content;
+  box-sizing: border-box;
+  width: 300px;
+  min-width: min(160px, 100%);
+  max-width: min(360px, 100%);
+  min-height: 96px;
+  max-height: 450px;
   border: {
     width: 2px;
     style: solid;
@@ -76,28 +67,17 @@ const onPlay = () => {
   }
   video {
     display: block;
-    width: clamp(100px, 100%, 600px);
+    width: 100%;
+    max-width: 100%;
     height: auto;
-    max-height: 450px;
+    aspect-ratio: var(--video-aspect-ratio, auto);
+    min-height: 92px;
+    max-height: 446px;
     object-fit: contain;
     margin: auto;
   }
 }
 
-.thumbnail {
-  box-sizing: border-box;
-  max-width: min(360px, 100%);
-
-  video {
-    width: 100%;
-    max-width: 360px;
-    height: auto;
-  }
-}
-
-.unload {
-  min-width: min(300px, 100%);
-}
 .overlay {
   @include background-common-overlay;
   position: absolute;

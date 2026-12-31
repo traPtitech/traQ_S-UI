@@ -48,7 +48,9 @@ const {
   video {
     display: block;
     max-width: 100%;
-    min-height: 0;
+    min-height: min(96px, 100%);
+    min-width: min(160px, 100%);
+    object-fit: contain;
   }
 }
 .header {
