@@ -7,7 +7,7 @@ import { fallbackChannelPath } from '/@/lib/config'
 import { useClipFoldersStore } from '/@/store/entities/clipFolders'
 import { useMainViewStore } from '/@/store/ui/mainView'
 
-const appName = window.traQConfig.name || 'traQ'
+const appName = `[fork preview] ${window.traQConfig.name || 'traQ'}`
 const LRM = String.fromCodePoint(0x200e)
 
 const useDocumentTitle = () => {
