@@ -50,6 +50,7 @@ import { computed, nextTick, ref, shallowRef } from 'vue'
 
 import MessageElement from '/@/components/Main/MainView/MessageElement/MessageElement.vue'
 import MessagesScrollerSeparator from '/@/components/Main/MainView/MessagesScroller/MessagesScrollerSeparator.vue'
+import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
 import MessagesScroller, {
   type MessageScrollerInstance
 } from '/@/components/Main/MainView/MessagesScroller/legacy/LegacyMessagesScroller.vue'
@@ -70,7 +71,12 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
+/** 一つのメッセージの最低の高さ (CSSに依存) */
+const MESSAGE_HEIGHT = 60
+
 const scrollerRef = shallowRef<MessageScrollerInstance>()
+const limit = useFetchLimit(scrollerRef, MESSAGE_HEIGHT)
+
 const {
   messageIds,
   isReachedEnd,
@@ -81,7 +87,7 @@ const {
   loadLatestMessages,
   onLoadFormerMessagesRequest,
   onLoadLatterMessagesRequest
-} = useChannelMessageFetcher(scrollerRef, props)
+} = useChannelMessageFetcher(props, limit)
 
 const { messagesMap } = useMessagesStore()
 

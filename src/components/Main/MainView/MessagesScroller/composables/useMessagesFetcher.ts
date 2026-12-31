@@ -13,6 +13,11 @@ import type { MessageId } from '/@/types/entity-ids'
 
 export type LoadingDirection = 'former' | 'latter' | 'around' | 'latest'
 
+export interface FetchLimit {
+  fetchLimit: Readonly<Ref<number>>
+  waitHeightResolved: Promise<void>
+}
+
 const useMessageFetcher = (
   props: { entryMessageId?: MessageId },
   /**
@@ -31,9 +36,7 @@ const useMessageFetcher = (
         isReachedLatest: Ref<boolean>,
         isReachedEnd: Ref<boolean>
       ) => Promise<MessageId[]>)
-    | undefined,
-  fetchNewMessages:
-    ((isReachedLatest: Ref<boolean>) => Promise<MessageId[]>) | undefined
+    | undefined
 ) => {
   const { fetchMessage, createMessageOwner, messagesMap } = useMessagesStore()
   const client = useQueryClient()
@@ -59,6 +62,11 @@ const useMessageFetcher = (
   const messageIds = ref<MessageId[]>([])
   const isReachedEnd = ref(false)
   const isReachedLatest = ref(false)
+  const pendingRefresh = ref<symbol>()
+  const isSynchronized = computed(
+    () => isReachedLatest.value && !pendingRefresh.value
+  )
+
   const loadCompletion = shallowRef<Promise<void>>()
   const isLoading = computed(() => loadCompletion.value !== undefined)
   const isInitialLoad = ref(false)
@@ -68,6 +76,7 @@ const useMessageFetcher = (
   let viewRevision = 0
   const resetLoadState = () => {
     viewRevision++
+    pendingRefresh.value = undefined
     loadCompletion.value = undefined
   }
 
@@ -158,25 +167,6 @@ const useMessageFetcher = (
     )
   }
 
-  const onLoadLatterMessagesRequest = async () => {
-    if (!fetchLatterMessages || isReachedLatest.value) {
-      return
-    }
-
-    await runMessageLoad(
-      async () => {
-        const newMessageIds = await fetchLatterMessages(isReachedLatest)
-        await renderMessageFromIds(newMessageIds)
-        return newMessageIds
-      },
-      newMessageIds => {
-        isInitialLoad.value = false
-        lastLoadingDirection.value = 'latter'
-        messageIds.value = [...new Set([...messageIds.value, ...newMessageIds])]
-      }
-    )
-  }
-
   const onLoadAroundMessagesRequest = async (messageId: MessageId) => {
     if (
       !fetchAroundMessages ||
@@ -210,29 +200,67 @@ const useMessageFetcher = (
     )
   }
 
-  /**
-   * 再取得が必要な場合に最新メッセージを再取得する
-   * 過去メッセージ閲覧中は何もしない
-   */
-  const loadNewMessages = async () => {
-    if (!fetchNewMessages || !isReachedLatest.value || isLoading.value) {
-      return
+  const insertNewMessage = (
+    ids: MessageId[],
+    messageId: MessageId,
+    order: 'message' | 'clip'
+  ) => {
+    if (ids.includes(messageId)) return
+
+    const message = messagesMap.value.get(messageId)
+    if (!message) return
+
+    if (order === 'message') {
+      insertMessageInOrder(ids, messagesMap.value, message)
+    } else {
+      ids.push(messageId)
     }
-
-    isReachedLatest.value = false
-
-    await runMessageLoad(
-      async () => {
-        const newMessageIds = await fetchNewMessages(isReachedLatest)
-        await renderMessageFromIds(newMessageIds)
-        return newMessageIds
-      },
-      newMessageIds => {
-        lastLoadingDirection.value = 'latter'
-        messageIds.value = [...new Set([...messageIds.value, ...newMessageIds])]
-      }
-    )
   }
+
+  const loadLatterMessages = async (mode: 'scroll' | 'refresh') => {
+    if (!fetchLatterMessages) return
+    if (mode === 'scroll' && (isReachedLatest.value || isLoading.value)) return
+
+    // 再接続後は履歴の補完を待つ間も新着が届くため、既読判定を先に保留する。
+    const request = Symbol()
+    pendingRefresh.value = request
+
+    try {
+      while (loadCompletion.value) {
+        await loadCompletion.value
+        if (pendingRefresh.value !== request) return
+      }
+
+      if (mode === 'refresh' && !isReachedLatest.value) return
+
+      await runMessageLoad(
+        async () => {
+          const ids = await fetchLatterMessages(isReachedLatest)
+          await renderMessageFromIds(ids)
+          return ids
+        },
+        newMessageIds => {
+          const ids = [...messageIds.value]
+
+          for (const id of newMessageIds) {
+            insertNewMessage(ids, id, 'message')
+          }
+
+          isInitialLoad.value = false
+          lastLoadingDirection.value = 'latter'
+          messageIds.value = ids
+        }
+      )
+    } catch (error) {
+      if (pendingRefresh.value === request) isReachedLatest.value = false
+      throw error
+    } finally {
+      if (pendingRefresh.value === request) pendingRefresh.value = undefined
+    }
+  }
+
+  const onLoadLatterMessagesRequest = () => loadLatterMessages('scroll')
+  const loadNewMessages = () => loadLatterMessages('refresh')
 
   const addNewMessage = async (
     messageId: MessageId,
@@ -241,21 +269,11 @@ const useMessageFetcher = (
     const beforeId = id.value
     await renderMessageContent(messageId)
 
-    // すでに追加済みの場合は追加しない
-    // https://github.com/traPtitech/traQ_S-UI/issues/1748
-    if (messageIds.value.includes(messageId)) return
     // チャンネルの移動などで id が変化していたら追加しない
     // https://github.com/traPtitech/traQ_S-UI/issues/4218
     if (beforeId !== id.value) return
 
-    const message = messagesMap.value.get(messageId)
-    if (!message) return
-
-    if (order === 'message') {
-      insertMessageInOrder(messageIds.value, messagesMap.value, message)
-    } else {
-      messageIds.value.push(messageId)
-    }
+    insertNewMessage(messageIds.value, messageId, order)
   }
 
   const init = () => {
@@ -271,6 +289,7 @@ const useMessageFetcher = (
     messageIds,
     isReachedEnd,
     isReachedLatest,
+    isSynchronized,
     isLoading,
     isInitialLoad,
     lastLoadingDirection,

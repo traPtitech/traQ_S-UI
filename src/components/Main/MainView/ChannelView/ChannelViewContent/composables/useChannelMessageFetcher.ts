@@ -1,102 +1,98 @@
 import type { Message } from '@traptitech/traq'
 
-import type { Ref, ShallowRef } from 'vue'
+import type { Ref } from 'vue'
 import {
   computed,
   onActivated,
+  onDeactivated,
   onMounted,
   onScopeDispose,
   ref,
   watch
 } from 'vue'
 
-import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
-import useMessageFetcher from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
-import type { MessageScrollerInstance } from '/@/components/Main/MainView/MessagesScroller/legacy/LegacyMessagesScroller.vue'
+import useMessageFetcher, {
+  type FetchLimit
+} from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
 import { useTimelineReadState } from '/@/composables/message/useTimelineReadState'
 import useMittListener from '/@/composables/utils/useMittListener'
 import apis from '/@/lib/apis'
-import { compareDateString } from '/@/lib/basic/date'
+import { timestampMicros } from '/@/lib/basic/date'
 import { wsListener } from '/@/lib/websocket'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
-/** 一つのメッセージの最低の高さ (CSSに依存) */
-const MESSAGE_HEIGHT = 60
+interface PendingLatestLoad {
+  receivedMessages: Message[]
+  deletedIds: Set<MessageId>
+}
 
 interface GetMessagesParams {
   channelId: string
   limit?: number
   offset?: number
-  since?: Date
-  until?: Date
+  since?: string
+  until?: string
   inclusive?: boolean
   order?: 'asc' | 'desc'
 }
 
 const useChannelMessageFetcher = (
-  scrollerRef: ShallowRef<MessageScrollerInstance | undefined>,
   props: {
     channelId: ChannelId
     entryMessageId?: MessageId
-  }
+  },
+  { fetchLimit, waitHeightResolved }: FetchLimit
 ) => {
-  const { extendMessagesMap } = useMessagesStore()
+  const { extendMessagesMap, messagesMap } = useMessagesStore()
   const { unreadChannelsMapFetched } = useSubscriptionStore()
-  const { fetchLimit, waitHeightResolved } = useFetchLimit(
-    scrollerRef,
-    MESSAGE_HEIGHT
-  )
-  const loadedMessageLatestDate = ref<Date>()
-  const loadedMessageOldestDate = ref<Date>()
+  const loadedMessageLatestDate = ref<string>()
+  const loadedMessageOldestDate = ref<string>()
 
-  // 最新ページの取得結果と合流できるよう、最新ページの取得・反映を待つ間に届いた新着投稿を保持
-  let pendingLiveMessages: Message[] | undefined
+  let pendingLatestLoad: PendingLatestLoad | undefined
 
   const updateDates = (messagesAsc: Message[]) => {
-    if (messagesAsc.length <= 0) return
-
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    const firstMessage = messagesAsc[0]!
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    const lastMessage = messagesAsc.at(-1)!
-
-    const firstMessageDate = new Date(firstMessage.createdAt)
-    const lastMessageDate = new Date(lastMessage.createdAt)
-
-    const oldDate =
-      firstMessageDate < lastMessageDate ? firstMessageDate : lastMessageDate
-    const newDate =
-      firstMessageDate < lastMessageDate ? lastMessageDate : firstMessageDate
+    const oldest = messagesAsc[0]?.createdAt
+    const latest = messagesAsc.at(-1)?.createdAt
+    if (!oldest || !latest) return
 
     if (
       !loadedMessageOldestDate.value ||
-      oldDate < loadedMessageOldestDate.value
+      timestampMicros(oldest) < timestampMicros(loadedMessageOldestDate.value)
     ) {
-      loadedMessageOldestDate.value = oldDate
+      loadedMessageOldestDate.value = oldest
     }
+
     if (
       !loadedMessageLatestDate.value ||
-      loadedMessageLatestDate.value < newDate
+      timestampMicros(latest) > timestampMicros(loadedMessageLatestDate.value)
     ) {
-      loadedMessageLatestDate.value = newDate
+      loadedMessageLatestDate.value = latest
     }
   }
 
-  const fetchMessagesByChannelId = async (params: GetMessagesParams) => {
+  const fetchMessagesByChannelId = async (
+    params: GetMessagesParams,
+    deletedIds?: ReadonlySet<MessageId>
+  ) => {
     const res = await apis.getMessages(
       params.channelId,
       params.limit,
       params.offset,
-      params.since?.toISOString(),
-      params.until?.toISOString(),
+      params.since,
+      params.until,
       params.inclusive,
       params.order
     )
-    extendMessagesMap(res.data)
+
+    const messages = deletedIds
+      ? res.data.filter(message => !deletedIds.has(message.id))
+      : res.data
+    extendMessagesMap(messages)
+
     return {
-      messages: res.data,
+      messages,
       hasMore: res.headers['x-traq-more'] === 'true'
     }
   }
@@ -122,7 +118,7 @@ const useChannelMessageFetcher = (
 
   const fetchLatterMessages = async (
     isReachedLatest: Ref<boolean>
-  ): Promise<ChannelId[]> => {
+  ): Promise<MessageId[]> => {
     await waitHeightResolved
     const { messages: messagesAsc, hasMore } = await fetchMessagesByChannelId({
       channelId: props.channelId,
@@ -131,9 +127,7 @@ const useChannelMessageFetcher = (
       since: loadedMessageLatestDate.value
     })
 
-    if (!hasMore) {
-      isReachedLatest.value = true
-    }
+    isReachedLatest.value = !hasMore
 
     updateDates(messagesAsc)
 
@@ -145,7 +139,7 @@ const useChannelMessageFetcher = (
     isReachedLatest: Ref<boolean>,
     isReachedEnd: Ref<boolean>
   ) => {
-    const date = new Date(entryMessage.createdAt)
+    const date = entryMessage.createdAt
     loadedMessageLatestDate.value = date
     loadedMessageOldestDate.value = date
 
@@ -159,65 +153,46 @@ const useChannelMessageFetcher = (
     ]
   }
 
-  // 直近のメッセージを取得し作成日時昇順で並べ替えて返す
-  const fetchNewMessages = async (isReachedLatest: Ref<boolean>) => {
-    await waitHeightResolved
-    const { messages: messagesDesc, hasMore } = await fetchMessagesByChannelId({
-      channelId: props.channelId,
-      limit: fetchLimit.value,
-      order: 'desc',
-      since: loadedMessageLatestDate.value
-    })
-
-    if (!hasMore) {
-      isReachedLatest.value = true
-    }
-
-    const messagesAsc = messagesDesc.toReversed()
-    updateDates(messagesAsc)
-
-    return messagesAsc.map(message => message.id)
-  }
-
   const messagesFetcher = useMessageFetcher(
     props,
     computed(() => `ch:${props.channelId}`),
     fetchFormerMessages,
     fetchLatterMessages,
-    fetchAroundMessages,
-    fetchNewMessages
+    fetchAroundMessages
   )
 
   const loadLatestMessages = async () => {
-    if (pendingLiveMessages) return false
+    if (pendingLatestLoad) return false
 
     const channelId = props.channelId
     const wasReachedLatest = messagesFetcher.isReachedLatest.value
-    const receivedMessages: Message[] = []
-    pendingLiveMessages = receivedMessages
+    const load: PendingLatestLoad = {
+      receivedMessages: [],
+      deletedIds: new Set()
+    }
+    pendingLatestLoad = load
 
     try {
       let pendingLoad = messagesFetcher.waitForMessageLoad()
 
       while (pendingLoad) {
         await pendingLoad
-        if (pendingLiveMessages !== receivedMessages) return false
+        if (pendingLatestLoad !== load) return false
 
         pendingLoad = messagesFetcher.waitForMessageLoad()
       }
 
-      if (wasReachedLatest && messagesFetcher.isReachedLatest.value) return true
+      if (wasReachedLatest && messagesFetcher.isSynchronized.value) return true
 
       return await messagesFetcher.runMessageLoad(
         async () => {
           await waitHeightResolved
 
           const { messages: messagesDesc, hasMore } =
-            await fetchMessagesByChannelId({
-              channelId,
-              limit: fetchLimit.value,
-              order: 'desc'
-            })
+            await fetchMessagesByChannelId(
+              { channelId, limit: fetchLimit.value, order: 'desc' },
+              load.deletedIds
+            )
 
           const messages = messagesDesc.toReversed()
           const ids = messages.map(message => message.id)
@@ -231,19 +206,27 @@ const useChannelMessageFetcher = (
           updateDates(messages)
 
           messagesFetcher.lastLoadingDirection.value = 'latest'
-          messagesFetcher.messageIds.value = ids
+          // 描画準備中に削除された投稿を一覧に戻さない。
+          messagesFetcher.messageIds.value = ids.filter(id =>
+            messagesMap.value.has(id)
+          )
           messagesFetcher.isReachedEnd.value = !hasMore
           messagesFetcher.isReachedLatest.value = true
 
           const latestDate = messages.at(-1)?.createdAt
           const loadedIds = new Set(ids)
 
-          for (const message of receivedMessages) {
-            if (loadedIds.has(message.id)) continue
+          for (const message of load.receivedMessages) {
+            if (
+              loadedIds.has(message.id) ||
+              !messagesMap.value.has(message.id)
+            ) {
+              continue
+            }
 
             if (
               !latestDate ||
-              compareDateString(message.createdAt, latestDate) >= 0
+              timestampMicros(message.createdAt) >= timestampMicros(latestDate)
             ) {
               messagesFetcher.addNewMessage(message.id, 'message')
             }
@@ -251,18 +234,18 @@ const useChannelMessageFetcher = (
         }
       )
     } finally {
-      if (pendingLiveMessages === receivedMessages) {
-        pendingLiveMessages = undefined
+      if (pendingLatestLoad === load) {
+        pendingLatestLoad = undefined
       }
     }
   }
 
   onScopeDispose(() => {
-    pendingLiveMessages = undefined
+    pendingLatestLoad = undefined
   })
 
   const reset = () => {
-    pendingLiveMessages = undefined
+    pendingLatestLoad = undefined
     messagesFetcher.reset()
     loadedMessageOldestDate.value = undefined
     loadedMessageLatestDate.value = undefined
@@ -299,12 +282,14 @@ const useChannelMessageFetcher = (
 
   useMittListener(messageMitt, 'addMessage', ({ message }) => {
     if (props.channelId !== message.channelId) return
-    pendingLiveMessages?.push(message)
+    pendingLatestLoad?.receivedMessages.push(message)
     if (!messagesFetcher.isReachedLatest.value) return
 
     messagesFetcher.addNewMessage(message.id, 'message')
   })
   useMittListener(messageMitt, 'deleteMessage', messageId => {
+    pendingLatestLoad?.deletedIds.add(messageId)
+
     const index = messagesFetcher.messageIds.value.indexOf(messageId)
     if (index === -1) return
     messagesFetcher.messageIds.value.splice(index, 1)
@@ -315,7 +300,7 @@ const useChannelMessageFetcher = (
 
   const { firstUnreadId } = useTimelineReadState(props.channelId, () => {
     if (
-      !messagesFetcher.isReachedLatest.value ||
+      !messagesFetcher.isSynchronized.value ||
       !unreadChannelsMapFetched.value
     ) {
       return { type: 'unknown' }
@@ -328,8 +313,15 @@ const useChannelMessageFetcher = (
     return { type: 'empty' }
   })
 
+  let deactivated = false
+
+  onDeactivated(() => {
+    deactivated = true
+  })
+
   onActivated(() => {
-    messagesFetcher.loadNewMessages()
+    if (deactivated) void messagesFetcher.loadNewMessages()
+    deactivated = false
   })
 
   return {
