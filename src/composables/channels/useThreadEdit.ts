@@ -1,6 +1,6 @@
 import { type PatchThreadRequest, UserPermission } from '@traptitech/traq'
 
-import { computed, toValue } from 'vue'
+import { computed, ref, toValue } from 'vue'
 import type { MaybeRefOrGetter } from 'vue'
 
 import { isAxiosError } from 'axios'
@@ -10,7 +10,7 @@ import { useChannelsStore } from '/@/store/entities/channels'
 import { useThreadsStore } from '/@/store/entities/threads'
 import type { ThreadChannelId } from '/@/types/entity-ids'
 
-export const getThreadNameError = (error: unknown) =>
+const getThreadNameError = (error: unknown) =>
   isAxiosError(error) && error.response?.status === 409
     ? 'この名前はすでに使われています'
     : '名前の保存に失敗しました。もう一度お試しください'
@@ -55,7 +55,29 @@ const useThreadEdit = (threadId: MaybeRefOrGetter<ThreadChannelId>) => {
     return saveThread(toValue(threadId), patch)
   }
 
+  const nameError = ref<string | null>(null)
+  const saveName = async (
+    name: string,
+    onStart?: () => void
+  ): Promise<'saved' | 'unchanged' | 'skipped' | 'unknown' | 'failed'> => {
+    if (name.length === 0 || !canEdit.value || isSaving.value) return 'skipped'
+    if (name === thread.value?.name) return 'unchanged'
+
+    nameError.value = null
+    onStart?.()
+    try {
+      const result = await save({ name })
+      if (result === 'unknown') nameError.value = threadSaveUnknown
+      return result
+    } catch (error) {
+      nameError.value = getThreadNameError(error)
+      return 'failed'
+    }
+  }
+
   return {
+    nameError,
+    saveName,
     thread,
     hasEditPermission,
     isParentArchived,

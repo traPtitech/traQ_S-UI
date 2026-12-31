@@ -166,6 +166,24 @@ test('cancels without a request and keeps the draft after a failed save', async 
   )
 })
 
+test.each([
+  [
+    { isAxiosError: true, response: { status: 409 } },
+    'この名前はすでに使われています'
+  ],
+  [new Error('offline'), '変更結果を確認できませんでした']
+] as const)('keeps the draft and reports %s', async (error, message) => {
+  vi.mocked(apis.editThread).mockRejectedValueOnce(error)
+  const wrapper = mountSidebar()
+  await beginEditing(wrapper, '変更後')
+
+  await button(wrapper, '保存').trigger('click')
+  await flushPromises()
+
+  expect(wrapper.get('[role="alert"]').text()).toBe(message)
+  expect(wrapper.get('textarea').element.value).toBe('変更後')
+})
+
 test('ends editing without a request when saving the current name', async () => {
   const wrapper = mountSidebar()
   await beginEditing(wrapper, '元の名前')

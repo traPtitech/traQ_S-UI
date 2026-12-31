@@ -10,7 +10,7 @@
         :is-saving="isSaving"
         :disabled="!canEdit"
         :error-message="errorMessage"
-        @save="saveName"
+        @save="onSaveName"
         @cancel="cancel"
       />
       <p v-else role="alert">スレッドを取得できませんでした</p>
@@ -30,10 +30,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 
 import ThreadNameEditor from '/@/components/Main/MainView/ThreadView/ThreadNameEditor.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
-import useThreadEdit, {
-  getThreadNameError,
-  threadSaveUnknown
-} from '/@/composables/channels/useThreadEdit'
+import useThreadEdit from '/@/composables/channels/useThreadEdit'
 import useRestoreChannelFocus from '/@/composables/modal/useRestoreChannelFocus'
 import { useModalStore } from '/@/store/ui/modal'
 import type { ThreadChannelId } from '/@/types/entity-ids'
@@ -46,7 +43,8 @@ const {
   isParentArchived,
   canEdit,
   isSaving,
-  save,
+  saveName,
+  nameError,
   confirmation,
   retryConfirmation
 } = useThreadEdit(() => props.channelId)
@@ -55,11 +53,10 @@ useRestoreChannelFocus(props.channelId, true)
 let isMounted = true
 let isClosing = false
 const draftName = ref(thread.value?.name ?? '')
-const saveError = ref<string | null>(null)
 const errorMessage = computed(() =>
   isParentArchived.value
     ? '親チャンネルがアーカイブされているため、変更できません'
-    : saveError.value
+    : nameError.value
 )
 
 onBeforeUnmount(() => {
@@ -88,20 +85,9 @@ const cancel = () => {
   if (!isSaving.value) void close()
 }
 
-const saveName = async (name: string) => {
-  if (name.length === 0 || !canEdit.value || isSaving.value) return
-  if (name === thread.value?.name) {
-    cancel()
-    return
-  }
-  saveError.value = null
-  try {
-    const result = await save({ name })
-    if (result === 'saved') void close()
-    if (result === 'unknown') saveError.value = threadSaveUnknown
-  } catch (error) {
-    saveError.value = getThreadNameError(error)
-  }
+const onSaveName = async (name: string) => {
+  const result = await saveName(name)
+  if (result === 'saved' || result === 'unchanged') void close()
 }
 </script>
 

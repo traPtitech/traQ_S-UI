@@ -14,9 +14,9 @@ vi.mock('/@/composables/channels/useThreadEdit', () => ({
     isSaving: ref(false),
     confirmation: ref(undefined),
     retryConfirmation: vi.fn(),
-    save
-  }),
-  getThreadNameError: () => '名前の保存に失敗しました'
+    nameError: ref(null),
+    saveName
+  })
 }))
 vi.mock('/@/store/ui/modal', () => ({
   useModalStore: () => ({ currentState, shouldShowModal, popOrCloseModal })
@@ -26,7 +26,7 @@ vi.mock('/@/store/ui/mainView', () => ({
 }))
 
 const threadId = 'thread'
-const save = vi.fn<(patch: { name: string }) => Promise<'saved'>>()
+const saveName = vi.fn<(name: string) => Promise<'saved' | 'unchanged'>>()
 const popOrCloseModal = vi.fn<() => Promise<void>>()
 const currentState = ref<ModalState>()
 const shouldShowModal = ref(true)
@@ -49,7 +49,7 @@ beforeEach(() => {
     entryId: 'first'
   }
   shouldShowModal.value = true
-  save.mockReset().mockResolvedValue('saved')
+  saveName.mockReset().mockResolvedValue('saved')
   popOrCloseModal.mockReset().mockResolvedValue(undefined)
 })
 enableAutoUnmount(afterEach)
@@ -58,11 +58,11 @@ it.each(['notification', 'thread-name'] as const)(
   'does not close a replacement %s modal after an earlier save finishes',
   async type => {
     const pending = Promise.withResolvers<'saved'>()
-    save.mockReturnValueOnce(pending.promise)
+    saveName.mockReturnValueOnce(pending.promise)
     const previous = mountModal()
     await previous.get('textarea').setValue('新しい名前')
     await previous.get('[aria-label="保存"]').trigger('click')
-    expect(save).toHaveBeenCalledExactlyOnceWith({ name: '新しい名前' })
+    expect(saveName).toHaveBeenCalledExactlyOnceWith('新しい名前')
 
     currentState.value =
       type === 'notification'
@@ -74,14 +74,17 @@ it.each(['notification', 'thread-name'] as const)(
   }
 )
 
-it('closes the current entry without saving an unchanged name', async () => {
+it('closes the current entry when the name is unchanged', async () => {
+  saveName.mockResolvedValueOnce('unchanged')
   const wrapper = mountModal()
   expect(wrapper.get('button[data-type="tertiary"]').text()).toBe('キャンセル')
   expect(wrapper.get('[aria-label="保存"]').attributes('data-type')).toBe(
     'primary'
   )
   await wrapper.get('[aria-label="保存"]').trigger('click')
-  expect(save).not.toHaveBeenCalled()
+  await flushPromises()
+
+  expect(saveName).toHaveBeenCalledExactlyOnceWith('元の名前')
   expect(popOrCloseModal).toHaveBeenCalledOnce()
 })
 

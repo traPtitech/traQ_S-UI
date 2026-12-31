@@ -11,7 +11,7 @@
         :disabled="!canEdit"
         @edit="startEditing"
         @cancel="cancelEditing"
-        @save="saveName"
+        @save="onSaveName"
       />
     </SidebarContentContainer>
     <ChannelInformationSidebarViewers
@@ -75,7 +75,6 @@ import useChannelBots from '/@/components/Main/MainView/ChannelView/ChannelSideb
 import SidebarContentContainer from '/@/components/Main/MainView/PrimaryViewSidebar/SidebarContentContainer.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 import useThreadEdit, {
-  getThreadNameError,
   threadArchiveError,
   threadSaveUnknown
 } from '/@/composables/channels/useThreadEdit'
@@ -101,8 +100,16 @@ const isViewersDetailOpen = defineModel<boolean>('isViewersDetailOpen', {
 })
 const emit = defineEmits<{ moveToPinned: []; moveToEvents: [] }>()
 const { activeUsersMap } = useUsersStore()
-const { thread, hasEditPermission, isParentArchived, canEdit, isSaving, save } =
-  useThreadEdit(() => props.channelId)
+const {
+  thread,
+  hasEditPermission,
+  isParentArchived,
+  canEdit,
+  isSaving,
+  save,
+  saveName,
+  nameError
+} = useThreadEdit(() => props.channelId)
 const { subscribers, loading, loadFailed } = useChannelSubscribers(props)
 const memberIds = computed(() =>
   [...(subscribers.value ?? [])].filter(id => activeUsersMap.value.has(id))
@@ -111,7 +118,6 @@ const botIds = useChannelBots(props)
 const isEditing = ref(false)
 const draftName = ref('')
 const savingArchive = ref(false)
-const nameError = ref<string | null>(null)
 const archiveError = ref<string | null>(null)
 
 const startEditing = () => {
@@ -126,20 +132,12 @@ const cancelEditing = () => {
   nameError.value = null
   draftName.value = thread.value?.name ?? ''
 }
-const saveName = async (name: string) => {
-  if (name.length === 0 || !canEdit.value || isSaving.value) return
-  if (name === thread.value?.name) {
-    cancelEditing()
-    return
-  }
-  nameError.value = archiveError.value = null
-  try {
-    const result = await save({ name })
-    if (result === 'saved') isEditing.value = false
-    if (result === 'unknown') nameError.value = threadSaveUnknown
-  } catch (error) {
-    nameError.value = getThreadNameError(error)
-  }
+const onSaveName = async (name: string) => {
+  const result = await saveName(name, () => {
+    archiveError.value = null
+  })
+  if (result === 'unchanged') cancelEditing()
+  if (result === 'saved') isEditing.value = false
 }
 const toggleArchive = async () => {
   if (!thread.value || !canEdit.value || isSaving.value || isEditing.value)
