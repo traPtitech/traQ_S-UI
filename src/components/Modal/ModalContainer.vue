@@ -17,10 +17,25 @@
             ? currentState.id
             : undefined
         "
-        :key="currentState.type === 'user' ? currentState.id : undefined"
+        :key="
+          currentState.type === 'user'
+            ? currentState.id
+            : currentState.type === 'thread-name'
+              ? currentState.entryId
+              : undefined
+        "
+        :entry-id="
+          currentState.type === 'thread-name' ? currentState.entryId : undefined
+        "
         :channel-id="
-          currentState.type === 'notification'
+          currentState.type === 'notification' ||
+          currentState.type === 'thread-name'
             ? currentState.channelId
+            : undefined
+        "
+        :is-thread="
+          currentState.type === 'notification'
+            ? currentState.isThread
             : undefined
         "
         :parent-channel-id="
@@ -82,6 +97,7 @@ import StampCreateModal from './StampCreateModal/StampCreateModal.vue'
 import StampEditModal from './StampEditModal/StampEditModal.vue'
 import StampImageEditModal from './StampImageEditModal/StampImageEditModal.vue'
 import TagModal from './TagModal/TagModal.vue'
+import ThreadNameModal from './ThreadNameModal.vue'
 import UserModal from './UserModal/UserModal.vue'
 
 const { shouldShowModal, currentState } = useModalStore()
@@ -89,6 +105,7 @@ const { shouldShowModal, currentState } = useModalStore()
 const components = {
   user: UserModal,
   notification: NotificationModal,
+  'thread-name': ThreadNameModal,
   tag: TagModal,
   group: GroupModal,
   'channel-create': ChannelCreateModal,

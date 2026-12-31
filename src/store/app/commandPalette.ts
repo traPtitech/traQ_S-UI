@@ -1,22 +1,34 @@
 import type { Message } from '@traptitech/traq'
 
-import { computed, ref, toRefs, triggerRef } from 'vue'
+import { computed, ref, shallowRef, toRefs } from 'vue'
 
+import { dequal } from 'dequal'
 import { promisifyRequest } from 'idb-keyval'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import useQueryParser from '/@/composables/searchMessage/useQueryParser'
 import useIndexedDbValue from '/@/composables/storage/useIndexedDbValue'
 import { isObjectAndHasKey } from '/@/lib/basic/object'
-import type { SearchMessageSortKey } from '/@/lib/searchMessage/queryParser'
+import type {
+  SearchMessageQueryObject,
+  SearchMessageSortKey
+} from '/@/lib/searchMessage/queryParser'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { getVuexData } from '/@/store/utils/migrateFromVuex'
 
 type CommandPaletteMode = 'command' | 'search'
+type SearchSubmissionStatus =
+  'idle' | 'parsing' | 'ready' | 'no-current-channel' | 'error'
+
+export type SearchRequest = {
+  query: SearchMessageQueryObject
+  sort: SearchMessageSortKey
+  page: number
+}
 
 type SearchState = {
   /**
-   * 検索を実行したかどうか
+   * 現在のページの検索結果を取得できたかどうか
    */
   executed: boolean
 
@@ -51,6 +63,7 @@ export type CommandPaletteFocusTarget = 'input' | 'palette'
 type OpenCommandPaletteOptions = {
   initialInput?: string
   focusTarget?: CommandPaletteFocusTarget
+  resetSearch?: boolean
 }
 
 type CommandPalettePresentation = {
@@ -64,8 +77,9 @@ const useCommandPalettePinia = defineStore('app/commandPalette', () => {
   /** パレットの表示状態とフォーカス先 */
   const presentation = ref<CommandPalettePresentation>()
 
-  /** 決定された入力内容 */
-  const query = ref('')
+  const submissionStatus = ref<SearchSubmissionStatus>('idle')
+  const settledQuery = shallowRef<SearchMessageQueryObject>()
+  let latestSubmission = 0
 
   /** 現在入力中の文字列 */
   const currentInput = ref('')
@@ -80,6 +94,14 @@ const useCommandPalettePinia = defineStore('app/commandPalette', () => {
     searchResult: [],
     currentPage: 0,
     currentSortKey: 'createdAt'
+  })
+  const searchRequest = computed<SearchRequest | undefined>(() => {
+    if (submissionStatus.value !== 'ready' || !settledQuery.value) return
+    return {
+      query: settledQuery.value,
+      sort: searchState.value.currentSortKey,
+      page: searchState.value.currentPage
+    }
   })
 
   const initialValue: IndexedDBState = { searchHistories: [] }
@@ -108,6 +130,9 @@ const useCommandPalettePinia = defineStore('app/commandPalette', () => {
     newMode: CommandPaletteMode,
     options?: OpenCommandPaletteOptions
   ) => {
+    if (options?.resetSearch) {
+      clearSearch()
+    }
     if (options?.initialInput !== undefined) {
       currentInput.value = options.initialInput
     }
@@ -124,11 +149,32 @@ const useCommandPalettePinia = defineStore('app/commandPalette', () => {
     () => presentation.value?.mode !== undefined
   )
 
-  const settleQuery = async () => {
-    const { normalizedQuery } = await parseQuery(currentInput.value)
-    currentInput.value = normalizedQuery
-    query.value = normalizedQuery
-    triggerRef(query)
+  const submitSearch = async () => {
+    const input = currentInput.value
+    if (!input.trim()) {
+      clearSearch()
+      return
+    }
+    const submission = ++latestSubmission
+    submissionStatus.value = 'parsing'
+    clearResults()
+    try {
+      const parsed = await parseQuery(input)
+      if (submission !== latestSubmission) return
+      if (!parsed) {
+        submissionStatus.value = 'no-current-channel'
+        return
+      }
+
+      const { normalizedQuery, queryObject } = parsed
+      if (currentInput.value === input) currentInput.value = normalizedQuery
+      if (!dequal(settledQuery.value, queryObject)) resetPage()
+      settledQuery.value = queryObject
+      addSearchHistory(normalizedQuery)
+      submissionStatus.value = 'ready'
+    } catch {
+      if (submission === latestSubmission) submissionStatus.value = 'error'
+    }
   }
 
   const addSearchHistory = (newHistory: string) => {
@@ -146,37 +192,66 @@ const useCommandPalettePinia = defineStore('app/commandPalette', () => {
   }
 
   const setSearchResult = (
-    executed: boolean,
+    request: SearchRequest,
     messages: Message[],
     totalCount: number
   ) => {
-    searchState.value.executed = executed
+    if (request !== searchRequest.value) return false
+    searchState.value.executed = true
     searchState.value.searchResult = messages
     searchState.value.totalCount = totalCount
+    return true
   }
 
-  const resetPaging = () => {
+  const clearResults = () => {
     searchState.value.executed = false
     searchState.value.searchResult = []
     searchState.value.totalCount = 0
+  }
+
+  const resetPage = () => {
     searchState.value.currentPage = 0
+    currentScrollTop.value = 0
+  }
+
+  const clearSearch = () => {
+    latestSubmission++
+    submissionStatus.value = 'idle'
+    settledQuery.value = undefined
+    clearResults()
+    resetPage()
+  }
+
+  const setSearchSort = (sort: SearchMessageSortKey) => {
+    if (sort === searchState.value.currentSortKey) return
+    searchState.value.currentSortKey = sort
+    clearResults()
+    resetPage()
+  }
+
+  const setSearchPage = (page: number) => {
+    if (page === searchState.value.currentPage) return
+    searchState.value.currentPage = page
+    clearResults()
+    currentScrollTop.value = 0
   }
 
   return {
     ...toRefs(state),
     presentation,
-    query,
+    submissionStatus,
+    searchRequest,
     currentInput,
     currentScrollTop,
     searchState,
     isCommandPaletteShown,
-    settleQuery,
-    addSearchHistory,
+    submitSearch,
     removeSearchHistory,
     openCommandPalette,
     closeCommandPalette,
     setSearchResult,
-    resetPaging
+    setSearchSort,
+    setSearchPage
   }
 })
 

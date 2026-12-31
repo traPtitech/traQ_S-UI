@@ -10,7 +10,7 @@
         ref="editButtonRef"
         type="button"
         aria-label="スレッド名を変更"
-        :disabled="isSaving"
+        :disabled="isSaving || disabled"
         :class="$style.editButton"
         @click="emit('edit')"
       >
@@ -23,7 +23,7 @@
         ref="inputRef"
         v-model="modelValue"
         rows="1"
-        :readonly="isSaving"
+        :readonly="isSaving || disabled"
         :aria-invalid="errorMessage !== null"
         :aria-describedby="errorMessage !== null ? errorId : undefined"
         :class="$style.input"
@@ -36,11 +36,11 @@
       >
         {{ errorMessage }}
       </p>
-      <div :class="$style.actions">
+      <div :class="[$style.actions, { [$style.inlineActions]: !inModal }]">
         <FormButton
           label="キャンセル"
           compact
-          type="secondary"
+          type="tertiary"
           :disabled="isSaving"
           @click.prevent="cancel"
         />
@@ -49,7 +49,7 @@
           compact
           aria-label="保存"
           :loading="isSaving"
-          :disabled="modelValue.length === 0"
+          :disabled="disabled || modelValue.length === 0"
           @click.prevent="save"
         />
       </div>
@@ -73,8 +73,10 @@ const props = withDefaults(
     isSaving: boolean
     errorMessage: string | null
     canEdit?: boolean
+    disabled?: boolean
+    inModal?: boolean
   }>(),
-  { canEdit: true }
+  { canEdit: true, disabled: false }
 )
 
 const modelValue = defineModel<string>({ required: true })
@@ -100,7 +102,7 @@ watch(
 )
 
 const save = () => {
-  if (!props.isSaving) emit('save', modelValue.value)
+  if (!props.isSaving && !props.disabled) emit('save', modelValue.value)
 }
 const cancel = () => {
   if (!props.isSaving) emit('cancel')
@@ -166,10 +168,11 @@ const cancel = () => {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
-  > button {
-    flex: 1 1 auto;
-  }
+  margin-block-start: 8px;
+  gap: 8px 16px;
+}
+.inlineActions > button {
+  flex: 1 1 auto;
 }
 .error {
   color: $theme-accent-error-default;

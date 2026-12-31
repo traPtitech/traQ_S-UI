@@ -44,7 +44,7 @@ const focus = () => {
 }
 defineExpose({ focus })
 
-const { presentation, currentInput, settleQuery, closeCommandPalette } =
+const { presentation, currentInput, submitSearch, closeCommandPalette } =
   useCommandPalette()
 
 const onEsc = () => {
@@ -56,7 +56,7 @@ const onEnter = () => {
     // exec command
   }
   if (presentation.value?.mode === 'search') {
-    settleQuery()
+    submitSearch()
   }
 }
 

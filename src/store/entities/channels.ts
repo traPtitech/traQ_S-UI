@@ -121,15 +121,16 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
       return
     }
 
+    const threadsStore = useThreadsStore()
+    if (threadsStore.threadsMap.value.has(channelId)) {
+      await threadsStore.updateThread(channelId)
+      return
+    }
+
     const [{ data: channel }, shared] = await getChannel(channelId)
     if (shared) return
 
-    if (isThreadChannel(channel)) {
-      const threadsStore = useThreadsStore()
-      if (!threadsStore.threadsMap.value.has(channelId)) return
-      threadsStore.setThread(channel)
-      return
-    }
+    if (isThreadChannel(channel)) return
 
     // スレッドではないことを確認してから追加として処理する
     if (!old) {
@@ -170,7 +171,9 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     addChannel({ channelId: id, dmUserId: dm_user_id })
   })
   wsListener.on('CHANNEL_UPDATED', ({ id, dm_user_id }) => {
-    updateChannel({ channelId: id, dmUserId: dm_user_id })
+    void updateChannel({ channelId: id, dmUserId: dm_user_id }).catch(
+      () => undefined
+    )
   })
   wsListener.on('CHANNEL_DELETED', ({ id }) => {
     deleteChannel(id)

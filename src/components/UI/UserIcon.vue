@@ -5,6 +5,13 @@
     :style="styles.container"
     @click="onClick"
   >
+    <img
+      v-if="lazy && iconUrl"
+      :class="$style.image"
+      :src="iconUrl"
+      alt=""
+      loading="lazy"
+    />
     <div v-if="hasNotification" :class="$style.indicator">
       <NotificationIndicator :size="indicatorSize" />
     </div>
@@ -34,6 +41,7 @@ const props = withDefaults(
     preventModal?: boolean
     hasNotification?: boolean
     isInactive?: boolean
+    lazy?: boolean
   }>(),
   {
     size: 36,
@@ -62,13 +70,15 @@ const user = computed(() =>
 const userIconFileId = computed(
   () => user.value?.iconFileId ?? props.fallbackIconFileId ?? ''
 )
+const iconUrl = computed(() =>
+  userIconFileId.value ? buildUserIconPath(userIconFileId.value) : undefined
+)
 const styles = reactive({
   container: computed(() => ({
     width: `${props.size}px`,
     height: `${props.size}px`,
-    backgroundImage: userIconFileId.value
-      ? `url(${buildUserIconPath(userIconFileId.value)})`
-      : undefined
+    backgroundImage:
+      props.lazy || !iconUrl.value ? undefined : `url(${iconUrl.value})`
   }))
 })
 
@@ -103,6 +113,13 @@ const onClick = (event: MouseEvent) => {
   &[role='button'] {
     cursor: pointer;
   }
+}
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
 }
 .indicator {
   position: absolute;

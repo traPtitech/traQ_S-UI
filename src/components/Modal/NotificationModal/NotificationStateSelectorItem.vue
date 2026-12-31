@@ -1,13 +1,19 @@
 <template>
-  <div :class="$style.container" :aria-selected="isSelected">
+  <button
+    type="button"
+    :class="$style.container"
+    :aria-pressed="isSelected"
+    :aria-disabled="disabled || undefined"
+    @click="onClick"
+  >
     <AIcon :class="$style.icon" :name="info.icon" />
     <span :class="$style.title">{{ info.title }}</span>
     <span :class="$style.description">{{ info.description }}</span>
-  </div>
+  </button>
 </template>
 
 <script lang="ts" setup>
-import { ChannelSubscribeLevel } from '@traptitech/traq'
+import { ChannelSubscribeLevel, ThreadSubscribeLevel } from '@traptitech/traq'
 
 import { computed } from 'vue'
 
@@ -15,11 +21,13 @@ import AIcon from '/@/components/UI/AIcon.vue'
 
 const props = withDefaults(
   defineProps<{
-    subscriptionLevel: ChannelSubscribeLevel
+    subscriptionLevel: ThreadSubscribeLevel
     isSelected?: boolean
+    disabled?: boolean
   }>(),
   {
-    isSelected: false
+    isSelected: false,
+    disabled: false
   }
 )
 type SubscribeLevelInfo = {
@@ -28,6 +36,12 @@ type SubscribeLevelInfo = {
   icon: string
 }
 const subscribeLevelInfoMap = {
+  [ThreadSubscribeLevel.inherit]: {
+    title: '継承',
+    description:
+      '親チャンネルで指定したスレッド用の通知設定を使用します。親チャンネルにスレッド用の通知設定が無い場合は、親チャンネル自体の通知設定を使用します。',
+    icon: 'notified-or-subscribed'
+  },
   [ChannelSubscribeLevel.notified]: {
     title: '通知オン',
     description: '新規メッセージの通知を送信します',
@@ -44,9 +58,13 @@ const subscribeLevelInfoMap = {
     description: '未読の管理・通知を行いません',
     icon: 'not-subscribed'
   }
-} satisfies Record<ChannelSubscribeLevel, SubscribeLevelInfo>
+} satisfies Record<ThreadSubscribeLevel, SubscribeLevelInfo>
 
 const info = computed(() => subscribeLevelInfoMap[props.subscriptionLevel])
+const emit = defineEmits<{ click: [] }>()
+const onClick = () => {
+  if (!props.disabled) emit('click')
+}
 </script>
 
 <style lang="scss" module>
@@ -59,14 +77,21 @@ const info = computed(() => subscribeLevelInfoMap[props.subscriptionLevel])
     24px 1fr;
   column-gap: 16px;
   width: 100%;
+  text-align: left;
   user-select: none;
   cursor: pointer;
 
-  &:hover {
+  &[aria-pressed='false']:not([aria-disabled]):hover {
     @include color-ui-primary;
   }
-  &[aria-selected='true'] {
+  &:focus-visible {
+    outline: 2px solid $theme-accent-focus-default;
+  }
+  &[aria-pressed='true'] {
     @include color-accent-primary;
+  }
+  &[aria-disabled] {
+    cursor: default;
   }
 }
 .icon {

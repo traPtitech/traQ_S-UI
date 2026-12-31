@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, watch } from 'vue'
 
+import type { SearchRequest } from '/@/store/app/commandPalette'
 import { useCommandPalette } from '/@/store/app/commandPalette'
 import type { MessageId } from '/@/types/entity-ids'
 
@@ -8,34 +9,31 @@ import useOnAllRendered from './useOnAllRendered'
 
 const useKeepScrollPosition = (
   ele: Ref<HTMLElement | null>,
-  list: Ref<MessageId[]>
+  list: Ref<MessageId[]>,
+  request: Ref<SearchRequest | undefined>
 ) => {
   const { currentScrollTop } = useCommandPalette()
   const { didRender, onAllRendered } = useOnAllRendered(list)
-  const isNoRestore = ref(false)
-  const noRestore = () => {
-    isNoRestore.value = true
-  }
+  let renderedRequest: SearchRequest | undefined
+  watch(ele, element => {
+    if (element) renderedRequest = request.value
+  })
 
   // 開くときにマークダウンが描画しおえたらスクロール位置を適用
   onAllRendered(() => {
-    if (ele.value) {
+    if (ele.value && renderedRequest === request.value) {
       ele.value.scrollTop = currentScrollTop.value
     }
   })
 
   // 閉じるときにスクロール位置を保持
   onBeforeUnmount(() => {
-    if (ele.value) {
-      if (isNoRestore.value) {
-        currentScrollTop.value = 0
-        return
-      }
+    if (ele.value && renderedRequest === request.value) {
       currentScrollTop.value = ele.value.scrollTop
     }
   })
 
-  return { didRender, noRestore }
+  return { didRender }
 }
 
 export default useKeepScrollPosition
