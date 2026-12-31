@@ -79,10 +79,10 @@ import type { MaybePromise } from '/@/types/utility'
 
 const useMessageChanger = (messageId: Ref<MessageId>) => {
   const { execWithToast } = useExecWithToast()
-  const { editingMessageId } = useMessageEditingStateStore()
+  const { startEditing } = useMessageEditingStateStore()
 
   const editMessage = () => {
-    editingMessageId.value = messageId.value
+    startEditing(messageId.value)
   }
   const deleteMessage = () => {
     if (!confirm('本当にメッセージを削除しますか？')) return
