@@ -53,40 +53,12 @@ import useAttachments from '/@/components/Main/MainView/MessageInput/composables
 import useModifierKey from '/@/components/Main/MainView/MessageInput/composables/useModifierKey'
 import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
-import { countLength } from '/@/lib/basic/string'
 import { getResizedFile } from '/@/lib/resize'
-import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
-import {
-  type MessageDraft,
-  useMessageEditingStateStore
-} from '/@/store/ui/messageEditingStateStore'
+import type { MessageDraft } from '/@/store/ui/messageEditingStateStore'
 import { useToastStore } from '/@/store/ui/toast'
 
 import useTextStampPickerInvoker from '../composables/useTextStampPickerInvoker'
-
-const useEditMessage = (draft: MessageDraft) => {
-  const { finishEditing } = useMessageEditingStateStore()
-  const { addErrorToast } = useToastStore()
-  const editMessage = async () => {
-    const content = draft.text
-    if (countLength(content) > MESSAGE_MAX_LENGTH) {
-      addErrorToast('メッセージが長すぎます')
-      return
-    }
-
-    try {
-      await apis.editMessage(draft.messageId, { content })
-
-      if (draft.text === content) finishEditing(draft)
-    } catch {
-      addErrorToast('メッセージの編集に失敗しました')
-    }
-  }
-  const cancel = () => {
-    finishEditing(draft)
-  }
-  return { editMessage, cancel }
-}
+import useEditMessage from './composables/useEditMessage'
 
 const useAttachmentsEditor = (
   props: { channelId: string },
@@ -161,7 +133,6 @@ const props = defineProps<{
 useRetainedMessage(() => props.draft.messageId)
 const text = toRef(props.draft, 'text')
 
-const { editMessage, cancel } = useEditMessage(props.draft)
 const { isModifierKeyPressed, onModifierKeyDown, onModifierKeyUp } =
   useModifierKey()
 
@@ -183,6 +154,8 @@ const {
   addAttachment,
   onAddAttachments
 } = useAttachmentsEditor(props, text)
+
+const { editMessage, cancel } = useEditMessage(props.draft, isPostingAttachment)
 
 onMounted(() => {
   textareaRef.value?.focus()
