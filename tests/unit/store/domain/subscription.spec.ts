@@ -40,10 +40,15 @@ vi.mock('/@/lib/websocket', () => ({
 }))
 
 const channelsMap = ref(new Map<string, { force: boolean }>())
+let bothChannelsMapInitialFetchPromise = Promise.resolve()
 const threadsMap = ref(new Map<string, { parentId: string }>())
 
 vi.mock('/@/store/entities/channels', () => ({
-  useChannelsStore: () => ({ channelsMap, dmChannelsMap: ref(new Map()) })
+  useChannelsStore: () => ({
+    channelsMap,
+    dmChannelsMap: ref(new Map()),
+    bothChannelsMapInitialFetchPromise
+  })
 }))
 
 vi.mock('/@/store/entities/threads', () => ({
@@ -397,17 +402,54 @@ let addMessage: (event: {
   }
   isCiting: boolean
 }) => void
-const post = (id = '1', isCiting = false) =>
+const post = (id = '1', isCiting = false, channelId = 'thread') =>
   addMessage({
     message: {
       id,
-      channelId: 'thread',
+      channelId,
       userId: 'other',
       content: 'hello',
       createdAt: '2026-01-01T00:00:0' + id + 'Z'
     },
     isCiting
   })
+
+it('waits for the initial channel list before classifying new messages', async () => {
+  const pending = Promise.withResolvers<void>()
+  bothChannelsMapInitialFetchPromise = pending.promise
+  onTestFinished(() => {
+    bothChannelsMapInitialFetchPromise = Promise.resolve()
+  })
+  channelsMap.value.clear()
+  fetchThreads.mockClear()
+  fetchDetail.mockClear()
+  const store = useSubscriptionStore(createPinia())
+  store.subscriptionMap.value.set('general', 1)
+
+  post('1', false, 'general')
+  post('2', false, 'forced')
+  await flushPromises()
+
+  expect(store.unreadChannelsMap.value.size).toBe(0)
+  expect(fetchThreads).not.toHaveBeenCalled()
+  expect(fetchDetail).not.toHaveBeenCalled()
+
+  channelsMap.value.set('general', { force: false })
+  channelsMap.value.set('forced', { force: true })
+  pending.resolve()
+  await flushPromises()
+
+  expect(store.unreadChannelsMap.value.get('general')).toMatchObject({
+    count: 1,
+    noticeable: false
+  })
+  expect(store.unreadChannelsMap.value.get('forced')).toMatchObject({
+    count: 1,
+    noticeable: true
+  })
+  expect(fetchThreads).not.toHaveBeenCalled()
+  expect(fetchDetail).not.toHaveBeenCalled()
+})
 
 describe('new thread messages', () => {
   beforeEach(() => {

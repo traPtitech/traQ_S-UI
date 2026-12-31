@@ -432,8 +432,11 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     isCiting: boolean,
     isCurrent: () => boolean
   ) => {
-    // 他端末の閲覧状態の取得が完了するのを待つ
-    await viewStatesStore.viewStatesInitialFetchPromise
+    // 閲覧状態とチャンネル・DM 一覧の初期取得を待つ
+    await Promise.all([
+      viewStatesStore.viewStatesInitialFetchPromise,
+      channelsStore.bothChannelsMapInitialFetchPromise
+    ])
 
     // 閲覧中のチャンネルは未読に追加しない
     if (
