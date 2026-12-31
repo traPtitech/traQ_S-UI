@@ -9,7 +9,9 @@ $ bun run gen-fonts
 
 `bun ci` は `bun.lock` に記録されたバージョンをインストールし、依存関係の解決に変更が必要な場合はエラーになります。依存関係を変更するときは `bun add` / `bun remove` を使い、`package.json` と `bun.lock` を一緒にコミットしてください。
 
-`bunfig.toml` で `bun run` の実行環境を Bun に統一しています。依存関係のインストール時はライフサイクルスクリプトを無効化し、外部パッケージは npm レジストリの配布物に限定しています。`vue-slider-component` の型定義と `@vue/content-mapper` の起動コマンドは `patches/` で調整しています。
+`bunfig.toml` で `bun run` の実行環境を Bun に統一しています。依存関係のインストール時はライフサイクルスクリプトを無効化し、外部パッケージは npm レジストリの配布物に限定しています。
+
+`patches/` には `vue-slider-component` の型定義と、Vue の型チェックを Bun で動かすための修正があります。`@vue/content-mapper` は単一プロセスで変換し、Linux と macOS では TypeScript 7 のパーサーとの通信に Bun の `socket-fd` を使います。
 
 エディタには Vue (Official) の導入を推奨しています。
 
