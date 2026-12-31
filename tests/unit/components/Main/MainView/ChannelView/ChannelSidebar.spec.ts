@@ -319,7 +319,7 @@ test('updates the open list on thread creation, rename, archive and unarchive', 
   getChannel.mockResolvedValue({
     data: createThreadDetail({ ...created, parentId: 'general' })
   })
-  wsListener.emit('THREAD_CREATED', { id: created.id })
+  wsListener.emit('THREAD_CREATED', { ...created, parentChannelId: 'general' })
   await flushPromises()
   expect(sidebar.text()).toMatch(/アクティブ\s*\(2\)/)
   expect(sidebar.text()).toContain(created.name)
@@ -328,7 +328,7 @@ test('updates the open list on thread creation, rename, archive and unarchive', 
   getChannel.mockResolvedValue({
     data: createThreadDetail({ ...renamed, parentId: 'general' })
   })
-  wsListener.emit('THREAD_UPDATED', { id: renamed.id })
+  wsListener.emit('THREAD_UPDATED', { ...renamed, parentChannelId: 'general' })
   await flushPromises()
   expect(sidebar.text()).toContain(renamed.name)
   expect(sidebar.text()).not.toContain(created.name)
@@ -344,7 +344,7 @@ test('updates the open list on thread creation, rename, archive and unarchive', 
       archived: true
     })
   })
-  wsListener.emit('THREAD_UPDATED', { id: renamed.id })
+  wsListener.emit('THREAD_UPDATED', { ...renamed, parentChannelId: 'general' })
   await flushPromises()
   expect(search.element.value).toBe('話題')
   expect(sidebar.text()).toMatch(/アクティブ\s*\(0\)/)
@@ -360,7 +360,7 @@ test('updates the open list on thread creation, rename, archive and unarchive', 
   getChannel.mockResolvedValue({
     data: createThreadDetail({ ...renamed, parentId: 'general' })
   })
-  wsListener.emit('THREAD_UPDATED', { id: renamed.id })
+  wsListener.emit('THREAD_UPDATED', { ...renamed, parentChannelId: 'general' })
   await flushPromises()
   expect(sidebar.text()).toMatch(/アーカイブ済み\s*\(0\)/)
   await archiveToggle.trigger('click')
@@ -380,8 +380,8 @@ test('pauses synchronization while the page is inactive and reloads on return', 
   await flushPromises()
 
   await sidebar.setProps({ onChannelPage: false })
-  wsListener.emit('THREAD_CREATED', { id: created.id })
-  wsListener.emit('THREAD_UPDATED', { id: previous.id })
+  wsListener.emit('THREAD_CREATED', { ...created, parentChannelId: 'general' })
+  wsListener.emit('THREAD_UPDATED', { ...previous, parentChannelId: 'general' })
   wsListener.emit('reconnect')
   await flushPromises()
   expect(getThreads).toHaveBeenCalledTimes(1)

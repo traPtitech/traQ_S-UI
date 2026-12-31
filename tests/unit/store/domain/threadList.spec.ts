@@ -162,7 +162,7 @@ test('applies changes received during pagination in order and preserves the crea
       name: 'updated'
     })
   })
-  wsListener.emit('THREAD_UPDATED', { id: 'thread-1' })
+  wsListener.emit('THREAD_UPDATED', thread(1))
   wsListener.emit('CHANNEL_DELETED', { id: 'thread-0' })
   last.resolve({ data: [] })
   await flushPromises()
@@ -180,7 +180,7 @@ test('prepends the new thread with its creator and keeps it first on refresh', a
   getChannel.mockResolvedValue({
     data: createThreadDetail({ ...created, parentId: 'channel' })
   })
-  wsListener.emit('THREAD_CREATED', { id: created.id })
+  wsListener.emit('THREAD_CREATED', created)
   await flushPromises()
 
   expect(listState().threads).toEqual([created, thread(0)])
@@ -198,18 +198,16 @@ test('ignores unrelated changes and late results from a previous session', async
   getThreads.mockResolvedValue({ data: [thread(0)] })
   const { listState, restart } = startList()
   await flushPromises()
-  getChannel.mockResolvedValueOnce({
-    data: createThreadDetail({ ...thread(1), parentId: 'other' })
-  })
-  wsListener.emit('THREAD_CREATED', { id: 'thread-1' })
-  wsListener.emit('THREAD_UPDATED', { id: 'thread-2' })
+  wsListener.emit('THREAD_CREATED', thread(1, 'other'))
+  wsListener.emit('THREAD_UPDATED', thread(0, 'other'))
+  wsListener.emit('THREAD_UPDATED', thread(2))
   await flushPromises()
-  expect(getChannel).toHaveBeenCalledTimes(1)
+  expect(getChannel).not.toHaveBeenCalled()
   expect(listState().threads).toEqual([thread(0)])
 
   const late = Promise.withResolvers<unknown>()
   getChannel.mockReturnValueOnce(late.promise)
-  wsListener.emit('THREAD_UPDATED', { id: 'thread-0' })
+  wsListener.emit('THREAD_UPDATED', thread(0))
   await flushPromises()
   restart()
   late.resolve({
@@ -227,7 +225,7 @@ test('retains the list on failure and continues processing subsequent changes', 
   getThreads.mockResolvedValue({ data: [thread(0)] })
   const { listState } = startList()
   getChannel.mockRejectedValueOnce(new Error('offline'))
-  wsListener.emit('THREAD_UPDATED', { id: 'thread-0' })
+  wsListener.emit('THREAD_UPDATED', thread(0))
   await flushPromises()
   expect(listState()).toMatchObject({ failed: true, threads: [thread(0)] })
   wsListener.emit('CHANNEL_DELETED', { id: 'thread-0' })

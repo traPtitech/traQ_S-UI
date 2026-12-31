@@ -14,6 +14,7 @@ import type {
   StampId,
   StampPaletteId,
   TagId,
+  ThreadChannelId,
   UserGroupId,
   UserId
 } from '/@/types/entity-ids'
@@ -123,8 +124,14 @@ type ThreadEvent = {
   THREAD_UPDATED: ThreadUpdatedEvent
 }
 
-export type ThreadCreatedEvent = ChannelIdBody
-export type ThreadUpdatedEvent = ChannelIdBody
+interface ThreadEventBody {
+  id: ThreadChannelId
+  parentChannelId: ChannelId
+  parentMessageId: MessageId
+}
+
+export type ThreadCreatedEvent = ThreadEventBody
+export type ThreadUpdatedEvent = ThreadEventBody
 
 /*
  * Message
