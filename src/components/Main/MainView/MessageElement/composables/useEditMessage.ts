@@ -3,49 +3,55 @@ import type { Ref } from 'vue'
 import apis from '/@/lib/apis'
 import { countLength } from '/@/lib/basic/string'
 import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
+import {
+  type MessageDraft,
+  useMessageEditingStateStore
+} from '/@/store/ui/messageEditingStateStore'
 import { useToastStore } from '/@/store/ui/toast'
 
 import useDeleteMessage from './useDeleteMessage'
 
 const useEditMessage = (
-  props: { messageId: string },
-  text: Ref<string>,
-  emit: (e: 'finishEditing') => void,
-  isPostingAttachment?: Ref<boolean>
+  draft: MessageDraft,
+  isPostingAttachment: Ref<boolean>
 ) => {
+  const { finishEditing } = useMessageEditingStateStore()
   const { addErrorToast } = useToastStore()
-  const { deleteMessage } = useDeleteMessage(props.messageId, {
+  const { deleteMessage } = useDeleteMessage(draft.messageId, {
     confirmText: 'メッセージを削除しますか？',
     errorText: 'メッセージの削除に失敗しました'
   })
 
   const editMessage = async () => {
     // 添付ファイルのアップロード中は送信・削除しない
-    if (isPostingAttachment?.value) return
+    if (isPostingAttachment.value) return
 
-    // 空文字列での編集は削除として扱うため、先に確認する
-    if (text.value.trim() === '') {
-      if (await deleteMessage()) emit('finishEditing')
+    const content = draft.text
+    if (content.trim() === '') {
+      if (await deleteMessage()) finishEditing(draft)
+
       return
     }
 
-    if (countLength(text.value) > MESSAGE_MAX_LENGTH) {
+    if (countLength(content) > MESSAGE_MAX_LENGTH) {
       addErrorToast('メッセージが長すぎます')
+
       return
     }
 
     try {
-      await apis.editMessage(props.messageId, {
-        content: text.value
-      })
-      emit('finishEditing')
+      await apis.editMessage(draft.messageId, { content })
+
+      if (draft.text === content) finishEditing(draft)
     } catch {
       addErrorToast('メッセージの編集に失敗しました')
     }
   }
+
   const cancel = () => {
-    emit('finishEditing')
+    finishEditing(draft)
   }
+
   return { editMessage, cancel }
 }
 

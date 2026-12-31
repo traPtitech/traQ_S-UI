@@ -78,7 +78,7 @@ import type { MaybePromise } from '/@/types/utility'
 import useDeleteMessage from './composables/useDeleteMessage'
 
 const useMessageChanger = (messageId: Ref<MessageId>) => {
-  const { editingMessageId } = useMessageEditingStateStore()
+  const { startEditing } = useMessageEditingStateStore()
   const { deleteMessage: deleteMessageWithConfirm } = useDeleteMessage(
     messageId,
     {
@@ -89,11 +89,13 @@ const useMessageChanger = (messageId: Ref<MessageId>) => {
   )
 
   const editMessage = () => {
-    editingMessageId.value = messageId.value
+    startEditing(messageId.value)
   }
+
   const deleteMessage = () => {
     void deleteMessageWithConfirm()
   }
+
   return { editMessage, deleteMessage }
 }
 

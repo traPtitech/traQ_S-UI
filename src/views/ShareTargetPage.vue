@@ -26,7 +26,7 @@ useLoginCheck()
 .container {
   @include background-secondary;
   width: 100vw;
-  height: 100vh;
+  height: 100%;
   display: flex;
   overflow: auto;
   scrollbar-gutter: stable;

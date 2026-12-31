@@ -118,10 +118,11 @@ const { editedTheme, isChanged, applyTheme } = useEditedThemes(
   align-items: flex-start;
   align-self: stretch;
   border-radius: 4px;
-  border: solid 2px transparent;
-  padding: 4px;
+  padding: 6px;
+
   &:focus-within {
-    border-color: $theme-accent-focus-default;
+    outline: solid 2px $theme-accent-focus-default;
+    outline-offset: -2px;
   }
 }
 .buttonContainer {

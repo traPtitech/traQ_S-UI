@@ -11,7 +11,7 @@ const deployedTelemetry = {
 }
 
 const macSafariUserAgent =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Safari/605.1.15'
 
 describe('telemetry', () => {
   let telemetry: typeof ActivityTelemetry
@@ -67,7 +67,7 @@ describe('telemetry', () => {
       standalone: true,
       expected: {
         browser_name: 'Edge',
-        browser_major_version: '131',
+        browser_version: '131.0',
         os_name: 'Windows',
         launch_mode: 'pwa'
       }
@@ -79,7 +79,7 @@ describe('telemetry', () => {
       standalone: false,
       expected: {
         browser_name: 'Safari',
-        browser_major_version: '26',
+        browser_version: '26.2',
         os_name: 'macOS or iOS/iPadOS',
         launch_mode: 'browser'
       }
@@ -91,7 +91,7 @@ describe('telemetry', () => {
       standalone: false,
       expected: {
         browser_name: 'Mobile Safari',
-        browser_major_version: '26',
+        browser_version: '26.0',
         os_name: 'iOS',
         launch_mode: 'browser'
       }
@@ -103,8 +103,20 @@ describe('telemetry', () => {
       standalone: false,
       expected: {
         browser_name: 'Safari',
-        browser_major_version: '26',
+        browser_version: '26.2',
         os_name: 'Mac OS',
+        launch_mode: 'browser'
+      }
+    },
+    {
+      name: 'Firefox with only a major version',
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:131.0) Gecko/20100101 Firefox/131',
+      standalone: false,
+      expected: {
+        browser_name: 'Firefox',
+        browser_version: '131',
+        os_name: 'Windows',
         launch_mode: 'browser'
       }
     },

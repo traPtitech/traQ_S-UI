@@ -11,7 +11,7 @@
       :last-loading-direction="lastLoadingDirection"
       @request-load-former="onLoadFormerMessagesRequest"
       @request-load-latter="onLoadLatterMessagesRequest"
-      @scroll-passive="handleScroll"
+      @scroll-passive="updateDistanceFromLatest"
     >
       <template
         #default="{ messageId, index, onChangeHeight, onEntryMessageLoaded }"
@@ -46,10 +46,11 @@
 <script lang="ts" setup>
 import type { Pin } from '@traptitech/traq'
 
-import { computed, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import MessageElement from '/@/components/Main/MainView/MessageElement/MessageElement.vue'
 import MessagesScrollerSeparator from '/@/components/Main/MainView/MessagesScroller/MessagesScrollerSeparator.vue'
+import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
 import MessagesScroller, {
   type MessageScrollerInstance
 } from '/@/components/Main/MainView/MessagesScroller/legacy/LegacyMessagesScroller.vue'
@@ -58,6 +59,7 @@ import { getFullDayString } from '/@/lib/basic/date'
 import { unrefElement } from '/@/lib/dom/unrefElement'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useMessagesStore } from '/@/store/entities/messages'
+import { useToastStore } from '/@/store/ui/toast'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
 import useChannelMessageFetcher from '../../ChannelView/ChannelViewContent/composables/useChannelMessageFetcher'
@@ -69,7 +71,12 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
+/** 一つのメッセージの最低の高さ (CSSに依存) */
+const MESSAGE_HEIGHT = 60
+
 const scrollerRef = shallowRef<MessageScrollerInstance>()
+const limit = useFetchLimit(scrollerRef, MESSAGE_HEIGHT)
+
 const {
   messageIds,
   isReachedEnd,
@@ -77,9 +84,10 @@ const {
   isLoading,
   lastLoadingDirection,
   firstUnreadId: firstUnreadMessageId,
+  loadLatestMessages,
   onLoadFormerMessagesRequest,
   onLoadLatterMessagesRequest
-} = useChannelMessageFetcher(scrollerRef, props)
+} = useChannelMessageFetcher(props, limit)
 
 const { messagesMap } = useMessagesStore()
 
@@ -100,23 +108,53 @@ const messagePinnedUserMap = computed(
   () => new Map(props.pinnedMessages?.map(pin => [pin.message.id, pin.userId]))
 )
 
-const showToNewMessageButton = ref(false)
-const scrollToLatest = () => {
-  const element = unrefElement(scrollerRef)
-  if (element) element.scrollTo({ top: element.scrollHeight })
-}
+const isFarFromLatest = ref(false)
+const farFromBottom = computed(
+  () => isFarFromLatest.value || (!isLoading.value && !isReachedLatest.value)
+)
 
-const handleScroll = () => {
+const updateDistanceFromLatest = () => {
   const element = unrefElement(scrollerRef)
-  if (!element || isLoading.value) return
+  if (!element) return
+
   const { scrollTop, scrollHeight, clientHeight } = element
-  showToNewMessageButton.value = scrollHeight - 2 * clientHeight > scrollTop
-  if (!isReachedLatest.value) {
-    showToNewMessageButton.value = true
-  }
+  isFarFromLatest.value = scrollHeight - 2 * clientHeight > scrollTop
 }
 
-defineExpose({ scrollToLatest, farFromBottom: showToNewMessageButton })
+watch(
+  [messageIds, () => messageIds.value.length],
+  () => {
+    if (lastLoadingDirection.value === 'latter') updateDistanceFromLatest()
+  },
+  { flush: 'post' }
+)
+
+const { addErrorToast } = useToastStore()
+
+const scrollToLatest = async () => {
+  const channelId = props.channelId
+
+  try {
+    if (!(await loadLatestMessages())) return
+  } catch {
+    if (props.channelId === channelId && scrollerRef.value) {
+      addErrorToast('最新メッセージを取得できませんでした')
+    }
+
+    return
+  }
+
+  await nextTick()
+  if (props.channelId !== channelId) return
+
+  const element = unrefElement(scrollerRef)
+  if (!element) return
+
+  element.scrollTo({ top: element.scrollHeight })
+  updateDistanceFromLatest()
+}
+
+defineExpose({ scrollToLatest, farFromBottom })
 </script>
 
 <style lang="scss" module>

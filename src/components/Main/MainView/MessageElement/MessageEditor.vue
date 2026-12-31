@@ -45,7 +45,7 @@
 
 <script lang="ts">
 import type { Ref } from 'vue'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, toRef } from 'vue'
 
 import type { AxiosProgressEvent } from 'axios'
 
@@ -54,6 +54,7 @@ import useModifierKey from '/@/components/Main/MainView/MessageInput/composables
 import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
 import { getResizedFile } from '/@/lib/resize'
+import type { MessageDraft } from '/@/store/ui/messageEditingStateStore'
 import { useToastStore } from '/@/store/ui/toast'
 
 import useTextStampPickerInvoker from '../composables/useTextStampPickerInvoker'
@@ -125,17 +126,12 @@ import MessageInputUploadProgress from '/@/components/Main/MainView/MessageInput
 import FormButton from '/@/components/UI/FormButton.vue'
 
 const props = defineProps<{
-  rawContent: string
-  messageId: string
+  draft: MessageDraft
   channelId: string
 }>()
 
-const emit = defineEmits<{
-  (e: 'finishEditing'): void
-}>()
-
-useRetainedMessage(() => props.messageId)
-const text = ref(props.rawContent)
+useRetainedMessage(() => props.draft.messageId)
+const text = toRef(props.draft, 'text')
 
 const { isModifierKeyPressed, onModifierKeyDown, onModifierKeyUp } =
   useModifierKey()
@@ -159,12 +155,7 @@ const {
   onAddAttachments
 } = useAttachmentsEditor(props, text)
 
-const { editMessage, cancel } = useEditMessage(
-  props,
-  text,
-  emit,
-  isPostingAttachment
-)
+const { editMessage, cancel } = useEditMessage(props.draft, isPostingAttachment)
 
 onMounted(() => {
   textareaRef.value?.focus()

@@ -394,10 +394,12 @@ const addCameraTrack = async (
       addErrorToast('映像が取得できませんでした')
       return
     }
+
+    const processor =
+      backgroundType && backgroundType !== 'original'
+        ? new VirtualBackgroundProcessor(virtualBackgroundAssetsPath)
+        : undefined
     let backgroundImageSrc: MediaStream | undefined
-    const processor = new VirtualBackgroundProcessor(
-      virtualBackgroundAssetsPath
-    )
     let options = {}
 
     if (backgroundType === 'blur') {
@@ -452,17 +454,20 @@ const addCameraTrack = async (
         backgroundImage: canvas
       }
     }
-    const processedTrack = await processor.startProcessing(track, options)
+    const processedTrack = processor
+      ? await processor.startProcessing(track, options)
+      : track
     const localTrack = new LocalVideoTrack(processedTrack)
     await room.value?.localParticipant
       .publishTrack(localTrack, { simulcast: true })
       .catch(() => {
         addErrorToast('カメラの共有に失敗しました')
         track.stop()
-        processor.stopProcessing()
+        processor?.stopProcessing()
         return
       })
-    if (localTrack.sid) {
+
+    if (processor && localTrack.sid) {
       cameraProcessorMap.value.set(localTrack.sid, {
         processor,
         track,

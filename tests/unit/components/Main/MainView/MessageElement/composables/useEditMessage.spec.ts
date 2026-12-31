@@ -18,26 +18,29 @@ vi.mock('/@/lib/apis', () => ({
   }
 }))
 
+const finishEditing = vi.fn()
+
+vi.mock('/@/store/ui/messageEditingStateStore', () => ({
+  useMessageEditingStateStore: () => ({ finishEditing })
+}))
+
 const messageId = 'message-id'
 
 const setup = (initialText: string, isPostingAttachment = false) => {
   createTestingPinia()
-  const text = ref(initialText)
-  const postingAttachment = ref(isPostingAttachment)
-  const emit = vi.fn()
+  const draft = { messageId, text: initialText }
   const { editMessage, cancel } = useEditMessage(
-    { messageId },
-    text,
-    emit,
-    postingAttachment
+    draft,
+    ref(isPostingAttachment)
   )
   const { addErrorToast } = useToastStore()
-  return { text, emit, editMessage, cancel, addErrorToast, postingAttachment }
+
+  return { draft, editMessage, cancel, addErrorToast }
 }
 
 describe('useEditMessage', () => {
   beforeEach(() => {
-    vi.restoreAllMocks()
+    finishEditing.mockClear()
     mockEditMessage.mockReset().mockResolvedValue(undefined)
     mockDeleteMessage.mockReset().mockResolvedValue(undefined)
     vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
@@ -48,7 +51,7 @@ describe('useEditMessage', () => {
   })
 
   it('edits the message without asking for confirmation when the text is not empty', async () => {
-    const { emit, editMessage } = setup('edited text')
+    const { draft, editMessage } = setup('edited text')
 
     await editMessage()
 
@@ -57,11 +60,11 @@ describe('useEditMessage', () => {
       content: 'edited text'
     })
     expect(mockDeleteMessage).not.toHaveBeenCalled()
-    expect(emit).toHaveBeenCalledWith('finishEditing')
+    expect(finishEditing).toHaveBeenCalledWith(draft)
   })
 
   it('asks for confirmation and deletes the message when the text is empty', async () => {
-    const { emit, editMessage } = setup('')
+    const { draft, editMessage } = setup('')
     vi.mocked(confirm).mockReturnValue(true)
 
     await editMessage()
@@ -69,54 +72,54 @@ describe('useEditMessage', () => {
     expect(confirm).toHaveBeenCalledWith('メッセージを削除しますか？')
     expect(mockDeleteMessage).toHaveBeenCalledWith(messageId)
     expect(mockEditMessage).not.toHaveBeenCalled()
-    expect(emit).toHaveBeenCalledWith('finishEditing')
+    expect(finishEditing).toHaveBeenCalledWith(draft)
   })
 
   it('treats whitespace-only text as empty and asks for confirmation', async () => {
-    const { emit, editMessage } = setup('   ')
+    const { draft, editMessage } = setup('   ')
 
     await editMessage()
 
     expect(confirm).toHaveBeenCalled()
     expect(mockDeleteMessage).toHaveBeenCalledWith(messageId)
     expect(mockEditMessage).not.toHaveBeenCalled()
-    expect(emit).toHaveBeenCalledWith('finishEditing')
+    expect(finishEditing).toHaveBeenCalledWith(draft)
   })
 
   it('asks for confirmation before the length limit when the text is whitespace-only and too long', async () => {
-    const { emit, editMessage } = setup(' '.repeat(MESSAGE_MAX_LENGTH + 1))
+    const { draft, editMessage } = setup(' '.repeat(MESSAGE_MAX_LENGTH + 1))
 
     await editMessage()
 
     expect(confirm).toHaveBeenCalledWith('メッセージを削除しますか？')
     expect(mockDeleteMessage).toHaveBeenCalledWith(messageId)
     expect(mockEditMessage).not.toHaveBeenCalled()
-    expect(emit).toHaveBeenCalledWith('finishEditing')
+    expect(finishEditing).toHaveBeenCalledWith(draft)
   })
 
   it('does nothing while an attachment is being uploaded', async () => {
-    const { emit, editMessage } = setup('', true)
+    const { editMessage } = setup('', true)
 
     await editMessage()
 
     expect(confirm).not.toHaveBeenCalled()
     expect(mockEditMessage).not.toHaveBeenCalled()
     expect(mockDeleteMessage).not.toHaveBeenCalled()
-    expect(emit).not.toHaveBeenCalled()
+    expect(finishEditing).not.toHaveBeenCalled()
   })
 
   it('does nothing for a non-empty edit while an attachment is being uploaded', async () => {
-    const { emit, editMessage } = setup('edited text', true)
+    const { editMessage } = setup('edited text', true)
 
     await editMessage()
 
     expect(mockEditMessage).not.toHaveBeenCalled()
     expect(mockDeleteMessage).not.toHaveBeenCalled()
-    expect(emit).not.toHaveBeenCalled()
+    expect(finishEditing).not.toHaveBeenCalled()
   })
 
   it('does nothing when the deletion confirmation is cancelled', async () => {
-    const { emit, editMessage } = setup('')
+    const { editMessage } = setup('')
     vi.mocked(confirm).mockReturnValue(false)
 
     await editMessage()
@@ -124,21 +127,21 @@ describe('useEditMessage', () => {
     expect(confirm).toHaveBeenCalledWith('メッセージを削除しますか？')
     expect(mockDeleteMessage).not.toHaveBeenCalled()
     expect(mockEditMessage).not.toHaveBeenCalled()
-    expect(emit).not.toHaveBeenCalled()
+    expect(finishEditing).not.toHaveBeenCalled()
   })
 
   it('shows an error toast when the deletion fails', async () => {
-    const { emit, editMessage, addErrorToast } = setup('')
+    const { editMessage, addErrorToast } = setup('')
     mockDeleteMessage.mockRejectedValue(new Error('failed'))
 
     await editMessage()
 
-    expect(emit).not.toHaveBeenCalled()
+    expect(finishEditing).not.toHaveBeenCalled()
     expect(addErrorToast).toHaveBeenCalledWith('メッセージの削除に失敗しました')
   })
 
   it('shows a length error and does not call the API when the text is too long', async () => {
-    const { emit, editMessage, addErrorToast } = setup(
+    const { editMessage, addErrorToast } = setup(
       'a'.repeat(MESSAGE_MAX_LENGTH + 1)
     )
 
@@ -147,26 +150,26 @@ describe('useEditMessage', () => {
     expect(confirm).not.toHaveBeenCalled()
     expect(mockEditMessage).not.toHaveBeenCalled()
     expect(mockDeleteMessage).not.toHaveBeenCalled()
-    expect(emit).not.toHaveBeenCalled()
+    expect(finishEditing).not.toHaveBeenCalled()
     expect(addErrorToast).toHaveBeenCalledWith('メッセージが長すぎます')
   })
 
   it('shows an error toast when editing fails', async () => {
-    const { emit, editMessage, addErrorToast } = setup('edited text')
+    const { editMessage, addErrorToast } = setup('edited text')
     mockEditMessage.mockRejectedValue(new Error('failed'))
 
     await editMessage()
 
-    expect(emit).not.toHaveBeenCalled()
+    expect(finishEditing).not.toHaveBeenCalled()
     expect(addErrorToast).toHaveBeenCalledWith('メッセージの編集に失敗しました')
   })
 
-  it('emits finishEditing on cancel without calling the API', () => {
-    const { emit, cancel } = setup('edited text')
+  it('finishes editing on cancel without calling the API', () => {
+    const { draft, cancel } = setup('edited text')
 
     cancel()
 
-    expect(emit).toHaveBeenCalledWith('finishEditing')
+    expect(finishEditing).toHaveBeenCalledWith(draft)
     expect(mockEditMessage).not.toHaveBeenCalled()
     expect(mockDeleteMessage).not.toHaveBeenCalled()
   })
