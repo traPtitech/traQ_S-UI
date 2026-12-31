@@ -7,10 +7,14 @@ import type { ChannelId } from '/@/types/entity-ids'
 export const rootChannelId = nilUuid
 export type RootChannelId = typeof rootChannelId
 
+export type NormalizedChannel = Channel & { parentId: ChannelId }
+
 export type ChannelLike = Pick<
-  Channel,
+  NormalizedChannel,
   'id' | 'name' | 'parentId' | 'children' | 'archived'
 >
+
+type ChannelTreeSource = Omit<ChannelLike, 'parentId'>
 
 export interface ChannelTreeNode {
   id: ChannelId
@@ -42,8 +46,8 @@ const channelNameSortFunction = (
 }
 
 export const constructTree = (
-  channel: ChannelLike,
-  channelEntities: Map<ChannelId, ChannelLike>,
+  channel: ChannelTreeSource,
+  channelEntities: ReadonlyMap<ChannelId, ChannelTreeSource>,
   subscribedChannels?: Set<ChannelId>,
   shouldSort = true
 ): ChannelTreeNode | undefined => {
@@ -107,18 +111,21 @@ export const constructTree = (
   }
 }
 
+export const createRootChannel = (
+  children: ChannelId[]
+): ChannelTreeSource => ({
+  id: rootChannelId,
+  name: '',
+  archived: false,
+  children
+})
+
 export const constructTreeFromIds = (
   channelIds: ChannelId[],
-  channelEntities: Map<ChannelId, ChannelLike>
+  channelEntities: ReadonlyMap<ChannelId, ChannelTreeSource>
 ) => {
   const treeWithDummyRoot = constructTree(
-    {
-      id: '',
-      name: '',
-      parentId: null,
-      archived: false,
-      children: channelIds
-    },
+    createRootChannel(channelIds),
     channelEntities,
     undefined,
     false

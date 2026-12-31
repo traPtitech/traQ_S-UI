@@ -1,4 +1,3 @@
-import type { RouteName } from '/@/router'
 import type {
   ChannelId,
   FileId,
@@ -56,9 +55,6 @@ export type ModalState =
 interface BaseModalState {
   /** モーダル種別 */
   type: ModalStateType
-
-  /** モーダルがルートに紐づいているか (例: ファイルモーダル) */
-  relatedRoute?: RouteName
 }
 
 interface UserModalState extends BaseModalState {
@@ -75,7 +71,6 @@ interface NotificationModalState extends BaseModalState {
 interface FileModalState extends BaseModalState {
   type: 'file'
   id: FileId
-  relatedRoute: RouteName.File
 }
 
 interface GroupModalState extends BaseModalState {

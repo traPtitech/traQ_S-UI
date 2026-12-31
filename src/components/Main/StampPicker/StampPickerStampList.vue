@@ -1,11 +1,13 @@
 <template>
   <div ref="targetRef" :class="$style.frame" @scroll.passive="onScroll">
+    <div ref="cellSizeRef" :class="$style.cellSizeProbe" aria-hidden="true" />
     <div :style="containerStyle">
-      <div :class="$style.panel" :style="panelStyle">
+      <div :style="panelStyle">
         <StampPickerStampListItem
           v-for="{ stamp, key } in stampsWithAnimationKey"
           :key="stamp.id"
           :stamp="stamp"
+          :size="stampSize"
           :pressed-animation-key="key"
           @input-stamp="onInputStamp"
           @hover-stamp="onHoverStamp"
@@ -24,6 +26,7 @@ import type { StampId } from '/@/types/entity-ids'
 
 import StampPickerStampListItem from './StampPickerStampListItem.vue'
 import useStampListVirtualScroll from './composables/useStampListVirtualScroll'
+import { stampSize } from './stampSize'
 
 const props = defineProps<{
   stamps: readonly Stamp[]
@@ -36,9 +39,11 @@ const emit = defineEmits<{
 }>()
 
 const targetRef = shallowRef<HTMLElement | null>(null)
+const cellSizeRef = shallowRef<HTMLElement | null>(null)
 const { onScroll, showStartIndex, showEndIndex, containerStyle, panelStyle } =
   useStampListVirtualScroll(
     targetRef,
+    cellSizeRef,
     computed(() => props.stamps.length)
   )
 
@@ -59,14 +64,17 @@ const onHoverStamp = (id: StampId) => {
 
 <style lang="scss" module>
 .frame {
+  position: relative;
   height: 100%;
-  overflow-y: scroll;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
   backface-visibility: hidden;
   contain: content;
 }
 
-.panel {
-  display: grid;
-  grid-template-columns: repeat(10, min-content);
+.cellSizeProbe {
+  position: absolute;
+  width: var(--stamp-size);
+  visibility: hidden;
 }
 </style>

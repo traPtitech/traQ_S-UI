@@ -21,7 +21,6 @@
       @focus="onFocus"
       @blur="onBlur"
       @paste="onPaste"
-      @autosize-updated="updateShowIsInputTextareaExpandButtonVisibility"
     />
     <div :class="$style.over" />
     <DropdownSuggester
@@ -37,6 +36,8 @@
 
 <script lang="ts" setup>
 import { computed, nextTick, shallowRef, watch } from 'vue'
+
+import { useResizeObserver } from '@vueuse/core'
 
 import TextareaAutosize from '/@/components/UI/TextareaAutosize.vue'
 import useInsertText from '/@/composables/dom/useInsertText'
@@ -84,7 +85,6 @@ const emit = defineEmits<{
   (e: 'postMessage'): void
   (e: 'modifierKeyDown'): void
   (e: 'modifierKeyUp'): void
-  (e: 'autosize-updated'): void
 }>()
 
 const firefoxFlag = isFirefox()
@@ -96,7 +96,7 @@ const textareaRef = computed(
   () => textareaAutosizeRef.value?.textareaEle ?? undefined
 )
 
-defineExpose({ textareaRef, textareaAutosizeRef })
+defineExpose({ textareaRef })
 
 const { insertText } = useInsertText(textareaRef)
 const { onPaste } = usePaste(emit, insertText)
@@ -179,13 +179,13 @@ const updateShowIsInputTextareaExpandButtonVisibility = () => {
   })
 }
 
-watch(modelValue, updateShowIsInputTextareaExpandButtonVisibility, {
-  immediate: true
-})
+watch(
+  [modelValue, textAreaAutoSizeMaxHeightShrunk],
+  updateShowIsInputTextareaExpandButtonVisibility,
+  { immediate: true }
+)
 
-watch(textAreaAutoSizeMaxHeight, () => {
-  textareaAutosizeRef.value?.autosizeUpdateTextarea()
-})
+useResizeObserver(textareaRef, updateShowIsInputTextareaExpandButtonVisibility)
 </script>
 
 <style lang="scss" module>
@@ -230,11 +230,11 @@ $vertical-padding: 8px;
       white-space: nowrap;
     }
 
-    // autosizeで直接スタイルが当てられているため上書きするために!importantをつける
     // overflow: clipは、Chromeではカーソル移動によるスクロールを無効化できるが、
     // Firefoxでデザインが崩れるようになってしまうので、今のところはつけない
     overflow: hidden !important;
     // overflow: clip !important;
+    field-sizing: fixed;
     height: unset !important;
   }
 }

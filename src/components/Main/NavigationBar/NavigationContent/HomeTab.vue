@@ -103,7 +103,7 @@ import { useMeStore } from '/@/store/domain/me'
 import { useChannelsStore } from '/@/store/entities/channels'
 import type { ChannelId } from '/@/types/entity-ids'
 
-import ChannelTree from '../ChannelList/ChannelTreeWithFeatureFlag.vue'
+import ChannelTree from '../ChannelList/ChannelTree.vue'
 import useScrollMargins from './composables/useScrollMargins'
 
 const toNode = (
@@ -173,12 +173,17 @@ const scrollMargins = useScrollMargins({
 </script>
 
 <style lang="scss" module>
+@use '../channel-list-layout' as *;
+
 .container {
+  @include channel-list-layout;
+
   height: 100%;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 0 0 24px 8px;
+  padding-bottom: 24px;
 }
+
 .titleSection {
   padding-top: 24px;
 }

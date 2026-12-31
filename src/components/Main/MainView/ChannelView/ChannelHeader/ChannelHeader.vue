@@ -28,33 +28,23 @@ defineProps<{
 </script>
 
 <style lang="scss" module>
-.container {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 100%;
-  padding: 16px;
-}
 .header {
-  display: flex;
+  $scrollbar-space: 8px;
+
+  // 関連チャンネルボタンの背景より下にスクロールバーを通す
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  align-content: start;
   align-items: center;
-  overflow-x: auto;
-  overflow-y: hidden;
-  margin-bottom: -6px;
+  min-block-size: calc(1lh + $scrollbar-space);
+  margin-block-end: -$scrollbar-space;
+  overflow: auto hidden;
 }
 .topic {
   margin-left: 16px;
   [data-is-mobile] & {
     margin-left: 12px;
   }
-}
-.headerContainer {
-  display: flex;
-}
-.navigationButton {
-  display: flex;
-  align-items: center;
-  margin-right: 8px;
 }
 </style>

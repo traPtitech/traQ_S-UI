@@ -21,7 +21,7 @@
 <script lang="ts" setup>
 import { computed, ref, shallowRef } from 'vue'
 
-import { throttle } from 'throttle-debounce'
+import { useThrottleFn } from '@vueuse/core'
 
 import useHover from '/@/composables/dom/useHover'
 
@@ -36,7 +36,7 @@ const playedPercentage = computed(() =>
   props.duration === 0 ? 0 : (currentTime.value / props.duration) * 100
 )
 const waveformStyle = computed(() => {
-  const value = `url(${props.waveformPath})`
+  const value = `url("${props.waveformPath}")`
   return {
     '-webkit-mask-image': value,
     'mask-image': value
@@ -53,11 +53,12 @@ const waveformWrapperStyle = computed(() => {
 const selectingPosition = ref<number>()
 const waveformEle = shallowRef<HTMLDivElement>()
 const { isHovered, onMouseEnter, onMouseLeave: onMouseLeaveHover } = useHover()
-const onMouseMove = throttle(100, (e: MouseEvent) => {
+const onMouseMove = useThrottleFn((e: MouseEvent) => {
   if (!waveformEle.value || !isHovered.value) return
   const left = e.pageX - waveformEle.value.getBoundingClientRect().left
   selectingPosition.value = left
-})
+}, 100)
+
 const onMouseLeave = () => {
   onMouseLeaveHover()
   selectingPosition.value = undefined

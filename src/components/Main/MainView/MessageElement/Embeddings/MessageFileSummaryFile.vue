@@ -1,12 +1,12 @@
 <template>
-  <RouterLink :to="fileLink" :class="$style.container" @click.stop>
+  <a :href="fileLink" :class="$style.container" @click.stop="onFileLinkClick">
     <FileTypeIcon
       :type="fileType"
       :size="24"
       :is-animated-image="isAnimatedImage"
     />
     <div dir="ltr">{{ fileMeta?.name ?? 'unknown' }}</div>
-  </RouterLink>
+  </a>
 </template>
 
 <script lang="ts" setup>
@@ -18,7 +18,8 @@ const props = defineProps<{
   fileId: FileId
 }>()
 
-const { fileType, fileMeta, fileLink, isAnimatedImage } = useFileMeta(props)
+const { fileType, fileMeta, fileLink, onFileLinkClick, isAnimatedImage } =
+  useFileMeta(props)
 </script>
 
 <style lang="scss" module>

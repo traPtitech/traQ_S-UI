@@ -20,8 +20,11 @@ const defaultOptions: Options = {
 
 interface EventMap {
   message: CustomEvent<unknown>
+  disconnect: CustomEvent<number | undefined>
   reconnect: Event
+  reset: Event
 }
+
 type TypedEventListener<T extends keyof EventMap> = (ev: EventMap[T]) => void
 
 export default class AutoReconnectWebSocket {
@@ -35,10 +38,9 @@ export default class AutoReconnectWebSocket {
   private readonly options: Readonly<Options>
 
   private readonly replayArgs = new Map<WebSocketCommand, readonly string[]>()
-  private isInitialConnectionEstablished = false
-  private reconnecting = false
+  private reconnecting?: symbol
 
-  private mockFail = false
+  private debugCloseCode?: number
 
   constructor(
     url: string,
@@ -77,8 +79,9 @@ export default class AutoReconnectWebSocket {
     if (
       socket?.readyState !== WebSocket.OPEN ||
       this.heartbeatTimeout !== undefined
-    )
+    ) {
       return
+    }
 
     socket.send('ping')
     this.heartbeatTimeout = setTimeout(() => {
@@ -138,7 +141,7 @@ export default class AutoReconnectWebSocket {
             return
           }
 
-          if (this.isInitialConnectionEstablished) {
+          if (this.reconnecting) {
             this.eventTarget.dispatchEvent(new Event('reconnect'))
           }
 
@@ -168,12 +171,12 @@ export default class AutoReconnectWebSocket {
 
       socket.addEventListener(
         'close',
-        () => {
+        event => {
           finish()
           if (this.socket !== socket) return
 
           this.stopHeartbeat()
-          this.reconnect()
+          this.reconnect(this.debugCloseCode ?? event.code)
         },
         { once: true }
       )
@@ -199,40 +202,60 @@ export default class AutoReconnectWebSocket {
     )
   }
 
+  disconnect() {
+    this.reconnecting = undefined
+    this.debugCloseCode = undefined
+    this.stopHeartbeat()
+    this.replayArgs.clear()
+
+    const socket = this.socket
+    this.socket = undefined
+    socket?.close()
+    this.eventTarget.dispatchEvent(new Event('reset'))
+  }
+
   async connect() {
     if (this.reconnecting || this.isOpenOrConnecting) return
 
     await this.setupSocket()
-    this.isInitialConnectionEstablished = true
   }
 
-  private async reconnect() {
+  private async reconnect(code?: number) {
     if (this.reconnecting) return
-    this.reconnecting = true
+
+    const attempt = Symbol()
+    this.reconnecting = attempt
+
+    this.eventTarget.dispatchEvent(
+      new CustomEvent('disconnect', { detail: code })
+    )
 
     let count = 0
-    while (!this.isOpen) {
+
+    while (this.reconnecting === attempt && !this.isOpen) {
       const delay = this.getReconnectDelay(count)
       count++
       await wait(delay)
 
+      if (this.reconnecting !== attempt) return
       if (this.isOpen) break
 
-      if (!this.mockFail) {
+      if (this.debugCloseCode === undefined) {
         await this.setupSocket()
       }
     }
 
-    this.reconnecting = false
+    if (this.reconnecting === attempt) this.reconnecting = undefined
   }
 
-  closeForDebug() {
-    this.mockFail = true
+  closeForDebug(code = 1006) {
+    // WebSocket.close() で 1012 は送信できないため、受信側で切断理由を差し替える
+    this.debugCloseCode = code
     this.socket?.close()
   }
 
   reconnectForDebug() {
-    this.mockFail = false
+    this.debugCloseCode = undefined
     this.connect()
   }
 }

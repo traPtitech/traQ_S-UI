@@ -1,67 +1,70 @@
 <template>
-  <teleport v-if="isStampPickerShown" to="#stamp-picker-popup">
+  <teleport v-if="position" to="#stamp-picker-popup">
     <keep-alive>
-      <StampPicker :style="style" :class="$style.positionAbsolute" />
+      <StampPicker
+        :class="$style.picker"
+        :data-alignment="alignment"
+        :style="{
+          '--anchor-x': `${position.x}px`,
+          '--anchor-y': `${position.y}px`,
+          '--scrollbar-width': `${scrollbarWidth}px`
+        }"
+      />
     </keep-alive>
   </teleport>
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { ref, watch } from 'vue'
 
+import { getScrollbarWidth } from '/@/lib/dom/scrollbar'
 import { useStampPicker } from '/@/store/ui/stampPicker'
 
 import StampPicker from './StampPicker.vue'
 
 const { position, alignment, isStampPickerShown } = useStampPicker()
-const style = computed(() => {
-  if (!position.value) return {}
-  const height = 320
-  const width = 340
-  const margin = 16
-  if (alignment.value === 'top-left') {
-    return {
-      top: `min(calc(100% - ${height + margin}px), ${position.value.y}px)`,
-      left: `min(calc(100% - ${width}px), ${position.value.x}px)`
-    }
-  }
+const scrollbarWidth = ref(0)
 
-  const left = `min(${Math.max(
-    position.value.x,
-    width + margin
-  )}px, calc(100vw - ${margin}px))`
-  if (alignment.value === 'top-right') {
-    return {
-      top: `min(calc(100% - ${height + margin}px), ${position.value.y}px)`,
-      left,
-      transform: 'translateX(-100%)'
-    }
-  }
-  if (alignment.value === 'bottom-left') {
-    return {
-      bottom: `min(calc(100% - ${height + margin}px), calc(100% - ${
-        position.value.y
-      }px))`,
-      left: `min(calc(100% - ${width}px), ${position.value.x}px)`
-    }
-  }
-  if (alignment.value === 'bottom-right') {
-    return {
-      bottom: `min(calc(100% - ${height + margin}px), calc(100% - ${
-        position.value.y
-      }px))`,
-      left,
-      transform: 'translateX(-100%)'
-    }
-  }
-  throw new Error(`Unexpected alignment value: ${alignment.value}`)
-})
+watch(
+  isStampPickerShown,
+  shown => {
+    if (shown) scrollbarWidth.value = getScrollbarWidth()
+  },
+  { immediate: true }
+)
 </script>
 
 <style lang="scss" module>
-.positionAbsolute {
+.picker {
+  --margin: 16px;
+
   position: fixed;
   z-index: $z-index-stamp-picker;
   contain: var(--contain-strict);
+
+  &[data-alignment^='top'] {
+    top: min(var(--anchor-y), 100% - var(--picker-height) - var(--margin));
+  }
+
+  &[data-alignment^='bottom'] {
+    bottom: min(
+      100% - var(--anchor-y),
+      100% - var(--picker-height) - var(--margin)
+    );
+  }
+
+  &[data-alignment$='left'] {
+    left: clamp(0px, var(--anchor-x), 100% - var(--picker-width));
+  }
+
+  &[data-alignment$='right'] {
+    --edge: min(var(--margin), (100% - var(--picker-width)) / 2);
+
+    left: clamp(
+      var(--edge),
+      var(--anchor-x) - var(--picker-width),
+      100% - var(--picker-width) - var(--edge)
+    );
+  }
 }
 </style>

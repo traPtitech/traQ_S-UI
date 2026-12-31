@@ -63,14 +63,26 @@
 <script lang="ts" setup>
 import { computed, toRef, useTemplateRef } from 'vue'
 
+import type { ChannelTreeNode } from '/@/lib/channelTree'
+
 import ChannelElement from './ChannelElement.vue'
 import ChannelTreeAnimation from './ChannelTreeAnimation.vue'
-import type { VirtualChannelTreeProps } from './channelTreeProps'
 import useChannelFlatList from './composables/useChannelFlatList'
 import useChannelTreeAnimation from './composables/useChannelTreeAnimation'
 import useChannelTreeVirtualizer from './composables/useChannelTreeVirtualizer'
 
-const props = withDefaults(defineProps<VirtualChannelTreeProps>(), {
+interface ChannelTreeProps {
+  channels: readonly ChannelTreeNode[]
+  scrollElement: HTMLElement | null
+  scrollMargin?: number
+  showShortenedPath?: boolean
+  showTopic?: boolean
+  showChildTopic?: boolean
+  showStar?: boolean
+  showNotified?: boolean
+}
+
+const props = withDefaults(defineProps<ChannelTreeProps>(), {
   scrollMargin: 0,
   showShortenedPath: false,
   showTopic: false,

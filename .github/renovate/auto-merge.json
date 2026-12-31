@@ -1,0 +1,35 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "automerge": false,
+  "platformAutomerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["patch"],
+      "automerge": true
+    },
+    {
+      "description": "Keep unattended updates on dedicated branches, separate from reviewed updates",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchPackageNames": [
+        "@types/**",
+        "@eslint/js",
+        "@stylistic/eslint-plugin",
+        "@trivago/prettier-plugin-sort-imports",
+        "@typescript-eslint/eslint-plugin",
+        "@typescript-eslint/parser",
+        "eslint",
+        "eslint-config-prettier",
+        "eslint-plugin-unused-imports",
+        "eslint-plugin-vue",
+        "prettier"
+      ],
+      "matchCurrentVersion": "/^[1-9]\\d*\\.\\d+\\.\\d+$/",
+      "matchUpdateTypes": ["minor", "patch"],
+      "additionalBranchPrefix": "unattended/",
+      "automerge": true
+    }
+  ]
+}
