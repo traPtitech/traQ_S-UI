@@ -4,8 +4,8 @@ type RegistrationState =
   'stopped' | 'idle' | 'registering' | 'slow' | 'failed' | 'registered'
 
 interface NotificationDevice {
-  getToken: (signal: AbortSignal) => Promise<string>
-  registerDevice: (token: string) => Promise<unknown>
+  register: (signal: AbortSignal) => Promise<void>
+  unsubscribe: () => void
 }
 
 export const createNotificationRegistration = (device?: NotificationDevice) => {
@@ -15,9 +15,14 @@ export const createNotificationRegistration = (device?: NotificationDevice) => {
   let attempt: AbortController | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  const reset = (state: 'stopped' | 'idle' | 'registering') => {
+  const cancelAttempt = () => {
     attempt?.abort()
     clearTimeout(timer)
+  }
+
+  const reset = (state: 'stopped' | 'idle') => {
+    cancelAttempt()
+    device?.unsubscribe()
     registrationState.value = state
   }
 
@@ -34,7 +39,8 @@ export const createNotificationRegistration = (device?: NotificationDevice) => {
       return
     }
 
-    reset('registering')
+    cancelAttempt()
+    registrationState.value = 'registering'
     attempt = new AbortController()
     const { signal } = attempt
 
@@ -44,16 +50,13 @@ export const createNotificationRegistration = (device?: NotificationDevice) => {
     }, 15000)
 
     try {
-      const token = await device.getToken(signal)
+      await device.register(signal)
       if (signal.aborted || !syncPermission()) return
-
-      await device.registerDevice(token)
-      if (signal.aborted) return
 
       clearTimeout(timer)
       registrationState.value = 'registered'
     } catch (error) {
-      if (signal.aborted) return
+      if (signal.aborted || !syncPermission()) return
 
       clearTimeout(timer)
       registrationState.value = 'failed'

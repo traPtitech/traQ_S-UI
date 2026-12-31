@@ -1,5 +1,6 @@
-import type { FirebaseApp } from 'firebase/app'
+import { isAxiosError } from 'axios'
 import {
+  type Messaging,
   deleteToken as deleteTokenFb,
   getMessaging,
   getToken as getTokenFb,
@@ -7,6 +8,7 @@ import {
 } from 'firebase/messaging'
 
 import apis from '/@/lib/apis'
+import { createSingleflight } from '/@/lib/basic/async'
 import { isPWA, isWebKit } from '/@/lib/dom/browser'
 import router from '/@/router'
 import { useToastStore } from '/@/store/ui/toast'
@@ -29,7 +31,8 @@ const createNotificationArguments = createNotificationArgumentsCreator(
 
 const notify = async (
   options: Partial<FirebasePayloadData>,
-  withoutInput = false
+  withoutInput = false,
+  signal?: AbortSignal
 ) => {
   const [notificationTitle, notificationOptions] = createNotificationArguments(
     options,
@@ -38,6 +41,8 @@ const notify = async (
 
   if (navigator.serviceWorker) {
     const regist = await navigator.serviceWorker.ready
+    if (signal?.aborted || window.Notification?.permission !== 'granted') return
+
     // mac SafariだとshowNotificationが存在しない
     if (regist.showNotification) {
       return regist.showNotification(notificationTitle, notificationOptions)
@@ -84,43 +89,76 @@ export const requestInitialPermission = (
   void allow()
 }
 
-const setupMessaging = (firebaseApp: FirebaseApp) => {
-  const messaging = getMessaging(firebaseApp)
+const showMessage = async (data: FirebasePayloadData, signal: AbortSignal) => {
+  const notification = await notify(data, false, signal)
+  if (!notification || signal.aborted) return
 
-  const unsubscribe = onMessage(messaging, async payload => {
-    const data = payload.data as FirebasePayloadData | undefined
-    if (!data) return
+  notification.onclick = (_event: Event) => {
+    if (signal.aborted) return
 
-    const notification = await notify(data)
-    if (!notification) return
-
-    notification.onclick = (_event: Event) => {
-      const event = _event as NotificationClickEvent
-      if (event.reply) {
-        const channelID = data.tag?.slice('c:'.length)
-        if (channelID) {
-          apis.postMessage(channelID, {
-            content: event.reply,
-            embed: true
-          })
-        } else {
-          // eslint-disable-next-line no-console
-          console.error('[Notification] reply channel id was missing')
-        }
-        return
+    const event = _event as NotificationClickEvent
+    if (event.reply) {
+      const channelID = data.tag?.slice('c:'.length)
+      if (channelID) {
+        apis.postMessage(channelID, {
+          content: event.reply,
+          embed: true
+        })
+      } else {
+        // eslint-disable-next-line no-console
+        console.error('[Notification] reply channel id was missing')
       }
-      window.focus()
-
-      if (data.path) {
-        // 同じ場所に移動しようとした際のエラーを消す
-        // eslint-disable-next-line @typescript-eslint/no-empty-function
-        router.push(data.path).catch(() => {})
-      }
+      return
     }
+    window.focus()
+
+    if (data.path) {
+      // 同じ場所に移動しようとした際のエラーを消す
+      // eslint-disable-next-line @typescript-eslint/no-empty-function
+      router.push(data.path).catch(() => {})
+    }
+  }
+}
+
+const subscribeToMessages = (messaging: Messaging) => {
+  const controller = new AbortController()
+  const { signal } = controller
+
+  const unsubscribe = onMessage(messaging, payload => {
+    const data = payload.data as FirebasePayloadData | undefined
+    if (
+      !data ||
+      signal.aborted ||
+      window.Notification?.permission !== 'granted'
+    ) {
+      return
+    }
+
+    void showMessage(data, signal).catch(error => {
+      // eslint-disable-next-line no-console
+      console.warn('[Notification] failed to show message', error)
+    })
   })
 
-  return { messaging, unsubscribe }
+  return () => {
+    controller.abort()
+    unsubscribe()
+  }
 }
+
+const isTokenConflict = (error: unknown) =>
+  isAxiosError<{ message?: string }>(error) &&
+  error.response?.status === 400 &&
+  error.response.data?.message ===
+    'the Token has already been associated with other user'
+
+const getDeviceToken = (
+  messaging: Messaging,
+  registration: ServiceWorkerRegistration
+) =>
+  // サーバーが FCM トークンを受け付けるため、register() への移行は別途行う
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  getTokenFb(messaging, { vapidKey, serviceWorkerRegistration: registration })
 
 export const createNotificationDevice = (
   getWorker: GetServiceWorker | undefined
@@ -130,54 +168,83 @@ export const createNotificationDevice = (
   const firebaseApp = getFirebaseApp()
   if (!firebaseApp) return
 
-  let client: ReturnType<typeof setupMessaging> | undefined
-  let pendingDeletion: Promise<unknown> | undefined
+  let messaging: Messaging | undefined
+  let unsubscribeMessages: (() => void) | undefined
+  let tokenDeletionRequired = false
 
-  const deleteToken = () => {
-    if (
-      pendingDeletion ||
-      !client ||
-      window.Notification?.permission !== 'granted'
-    ) {
-      return
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    pendingDeletion = deleteTokenFb(client.messaging)
-      .catch(error => {
-        // eslint-disable-next-line no-console
-        console.warn('[Notification] token deletion failed', error)
-      })
-      .finally(() => {
-        pendingDeletion = undefined
-      })
+  const unsubscribe = () => {
+    unsubscribeMessages?.()
+    unsubscribeMessages = undefined
   }
 
-  const getToken = async (signal: AbortSignal) => {
+  const getMessagingForDeletion = async () => {
     const registration = await getWorker()
-    signal.throwIfAborted()
+    const subscription = await registration.pushManager.getSubscription()
+    if (!subscription || window.Notification?.permission !== 'granted') return
 
-    if (pendingDeletion) {
-      await pendingDeletion
-      signal.throwIfAborted()
+    // deleteToken は Worker を指定できないため、既存の購読に限り getToken で /sw.js を紐付ける
+    const previousMessaging = getMessaging(firebaseApp)
+    await getDeviceToken(previousMessaging, registration)
+    return previousMessaging
+  }
+
+  // 削除に失敗しても、再登録前に同じトークンの削除を再試行する
+  const deletePreviousToken = createSingleflight(async () => {
+    const previousMessaging = messaging ?? (await getMessagingForDeletion())
+
+    if (previousMessaging) {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await deleteTokenFb(previousMessaging)
     }
 
-    client ??= setupMessaging(firebaseApp)
+    tokenDeletionRequired = false
+  })
 
-    // サーバーが FCM トークンを受け付けるため、register() への移行は別途行う
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    return getTokenFb(client.messaging, {
-      vapidKey,
-      serviceWorkerRegistration: registration
+  const deleteToken = () => {
+    if (window.Notification?.permission !== 'granted') return
+
+    tokenDeletionRequired = true
+    void deletePreviousToken().catch(error => {
+      // eslint-disable-next-line no-console
+      console.warn('[Notification] token deletion failed', error)
     })
   }
 
-  return {
-    getToken,
-    registerDevice: (token: string) => apis.registerFCMDevice({ token }),
-    deleteToken,
-    dispose: () => client?.unsubscribe()
+  const register = async (
+    signal: AbortSignal,
+    retryOnConflict = true
+  ): Promise<void> => {
+    const registration = await getWorker()
+    signal.throwIfAborted()
+
+    if (tokenDeletionRequired) {
+      await deletePreviousToken()
+      signal.throwIfAborted()
+    }
+
+    if (window.Notification?.permission !== 'granted') return
+    messaging ??= getMessaging(firebaseApp)
+    unsubscribeMessages ??= subscribeToMessages(messaging)
+
+    const token = await getDeviceToken(messaging, registration)
+    signal.throwIfAborted()
+    if (window.Notification?.permission !== 'granted') return
+
+    try {
+      await apis.registerFCMDevice({ token }, { signal })
+    } catch (error) {
+      // 再読み込みや外部認証を挟むと、前のユーザーのトークンが残ることがある
+      if (signal.aborted || !isTokenConflict(error)) throw error
+
+      unsubscribe()
+      tokenDeletionRequired = true
+
+      if (!retryOnConflict) throw error
+      return register(signal, false)
+    }
   }
+
+  return { register, unsubscribe, deleteToken }
 }
 
 export const removeNotification = async (

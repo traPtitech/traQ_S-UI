@@ -18,77 +18,77 @@ describe('notification registration', () => {
       requestPermission: async () => (notifications.permission = 'granted')
     }
     vi.stubGlobal('Notification', notifications)
-    const send = vi.fn()
-
+    const register = vi.fn()
     const registration = createNotificationRegistration({
-      getToken: async () => 'token',
-      registerDevice: send
+      register,
+      unsubscribe: vi.fn()
     })
 
     await registration.start()
-    expect(send).not.toHaveBeenCalled()
+    expect(register).not.toHaveBeenCalled()
 
     await registration.requestPermission()
     await vi.advanceTimersByTimeAsync(0)
-    expect(send).toHaveBeenCalledWith('token')
+    expect(register).toHaveBeenCalledOnce()
     expect(registration.registrationState.value).toBe('registered')
   })
 
   it('取得が遅くても復帰時に重複登録せず、完了を待つ', async () => {
-    const token = Promise.withResolvers<string>()
-    const fetchToken = vi.fn(() => token.promise)
-    const send = vi.fn()
+    const request = Promise.withResolvers<void>()
+    const register = vi.fn(() => request.promise)
     const registration = createNotificationRegistration({
-      getToken: fetchToken,
-      registerDevice: send
+      register,
+      unsubscribe: vi.fn()
     })
     const pending = registration.start()
 
     await vi.advanceTimersByTimeAsync(16000)
     expect(registration.registrationState.value).toBe('slow')
     await registration.refreshPermission()
-    expect(fetchToken).toHaveBeenCalledTimes(1)
+    expect(register).toHaveBeenCalledOnce()
 
-    token.resolve('late')
+    request.resolve()
     await pending
-    expect(send).toHaveBeenCalledWith('late')
     expect(registration.registrationState.value).toBe('registered')
   })
 
   it('登録の失敗後に一度だけ自動で再試行し、手動でも復旧できる', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const send = vi.fn().mockRejectedValue(new Error('offline'))
-
+    const register = vi.fn().mockRejectedValue(new Error('offline'))
     const registration = createNotificationRegistration({
-      getToken: async () => 'token',
-      registerDevice: send
+      register,
+      unsubscribe: vi.fn()
     })
 
     await registration.start()
     await vi.advanceTimersByTimeAsync(30000)
-    expect(send).toHaveBeenCalledTimes(2)
+    expect(register).toHaveBeenCalledTimes(2)
     expect(registration.registrationState.value).toBe('failed')
 
-    send.mockResolvedValue(undefined)
+    register.mockResolvedValue(undefined)
     await registration.retryRegistration()
     expect(registration.registrationState.value).toBe('registered')
   })
 
-  it('ログアウト後に取得したトークンを送信しない', async () => {
-    const token = Promise.withResolvers<string>()
-    const send = vi.fn()
+  it('停止時に登録を中断し、遅れて完了しても停止状態を維持する', async () => {
+    const request = Promise.withResolvers<void>()
+    const register = vi.fn<(signal: AbortSignal) => Promise<void>>(
+      () => request.promise
+    )
     const registration = createNotificationRegistration({
-      getToken: () => token.promise,
-      registerDevice: send
+      register,
+      unsubscribe: vi.fn()
     })
     const pending = registration.start()
+
     registration.stop()
+    expect(register.mock.calls[0]?.[0].aborted).toBe(true)
     await registration.refreshPermission()
     await registration.retryRegistration()
-    expect(registration.registrationState.value).toBe('stopped')
+    expect(register).toHaveBeenCalledOnce()
 
-    token.resolve('obsolete')
+    request.resolve()
     await pending
-    expect(send).not.toHaveBeenCalled()
+    expect(registration.registrationState.value).toBe('stopped')
   })
 })

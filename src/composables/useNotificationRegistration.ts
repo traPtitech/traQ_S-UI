@@ -1,4 +1,4 @@
-import { type InjectionKey, inject, onScopeDispose, provide, watch } from 'vue'
+import { type InjectionKey, inject, provide, watch } from 'vue'
 
 import { useEventListener } from '@vueuse/core'
 
@@ -16,7 +16,7 @@ const registrationKey: InjectionKey<NotificationRegistration> = Symbol(
 )
 
 export const provideNotificationRegistration = () => {
-  const { authenticatedUserId, isLoggingOut } = useMeStore()
+  const { authenticatedUserId } = useMeStore()
   const { addToast } = useToastStore()
 
   const getWorker = setupServiceWorker(onClick => {
@@ -32,8 +32,6 @@ export const provideNotificationRegistration = () => {
   const registration = createNotificationRegistration(device)
   provide(registrationKey, registration)
 
-  if (device) onScopeDispose(device.dispose)
-
   useEventListener(window, 'focus', registration.resume)
   useEventListener(window, 'online', registration.resume)
   useEventListener(document, 'visibilitychange', () => {
@@ -42,11 +40,9 @@ export const provideNotificationRegistration = () => {
 
   watch(
     authenticatedUserId,
-    (userId, _, onCleanup) => {
-      if (!userId) {
-        if (isLoggingOut.value) device?.deleteToken()
-        return
-      }
+    (userId, previousUserId, onCleanup) => {
+      if (previousUserId) device?.deleteToken()
+      if (!userId) return
 
       onCleanup(registration.stop)
       void registration.start()

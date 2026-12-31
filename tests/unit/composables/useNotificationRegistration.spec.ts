@@ -16,7 +16,13 @@ import SettingsPage from '/@/views/SettingsPage.vue'
 const { getMe, registerFCMDevice, getToken, deleteToken, onMessage } =
   vi.hoisted(() => ({
     getMe: vi.fn(),
-    registerFCMDevice: vi.fn(),
+    registerFCMDevice:
+      vi.fn<
+        (
+          body: { token: string },
+          options: { signal: AbortSignal }
+        ) => Promise<void>
+      >(),
     getToken: vi.fn(),
     deleteToken: vi.fn(),
     onMessage: vi.fn()
@@ -45,6 +51,22 @@ vi.mock('/@/components/Settings/MobileSetting.vue', () => ({
   default: { template: '<slot />' }
 }))
 
+const sentTokens = () =>
+  registerFCMDevice.mock.calls.map(([body]) => body.token)
+
+const tokenConflict = {
+  isAxiosError: true,
+  response: {
+    status: 400,
+    data: { message: 'the Token has already been associated with other user' }
+  }
+}
+
+const receive = (title: string) => {
+  const listener = onMessage.mock.lastCall?.[1]
+  listener({ data: { title, tag: 'c:1' } })
+}
+
 const App = defineComponent({
   setup() {
     const { registrationState } = provideNotificationRegistration()
@@ -64,13 +86,16 @@ const setup = async (
   initialWorker: {
     active?: object
     installing?: EventTarget
+    pushManager?: { getSubscription: () => Promise<object | null> }
   } = { active: {} }
 ) => {
   const notifications = {
     permission,
     requestPermission: vi.fn(async () => (notifications.permission = 'granted'))
   }
+  const showNotification = vi.fn()
   const worker = {
+    ready: Promise.resolve({ showNotification }),
     register: vi
       .fn()
       .mockResolvedValueOnce(initialWorker)
@@ -113,7 +138,7 @@ const setup = async (
   })
 
   const store = useMeStore(pinia)
-  return { wrapper, store, router, worker, notifications }
+  return { wrapper, store, router, worker, notifications, showNotification }
 }
 
 beforeEach(() => {
@@ -139,7 +164,7 @@ it('設定画面を直接開いて許可するとメイン画面に移動する�
   await wrapper.get('button').trigger('click')
   await flushPromises()
 
-  expect(registerFCMDevice).toHaveBeenCalledExactlyOnceWith({ token: 'token' })
+  expect(sentTokens()).toEqual(['token'])
   expect(wrapper.vm.registrationState).toBe('registered')
 })
 
@@ -156,7 +181,64 @@ it('ブラウザ設定を開き直すと復帰イベントなしでも最新の�
   await flushPromises()
 
   expect(wrapper.get(toggle).attributes('aria-checked')).toBe('true')
-  expect(registerFCMDevice).toHaveBeenCalledExactlyOnceWith({ token: 'token' })
+  expect(sentTokens()).toEqual(['token'])
+})
+
+it('トークン取得中も端末登録中も通知を受信した時点で表示する', async () => {
+  const token = Promise.withResolvers<string>()
+  const registration = Promise.withResolvers<void>()
+  getToken.mockReturnValueOnce(token.promise)
+  registerFCMDevice.mockReturnValueOnce(registration.promise)
+
+  const { showNotification } = await setup('granted')
+  await vi.waitFor(() => expect(getToken).toHaveBeenCalledOnce())
+  receive('取得中')
+  await flushPromises()
+  expect(showNotification).toHaveBeenCalledWith('取得中', expect.anything())
+
+  token.resolve('token')
+  await flushPromises()
+  expect(sentTokens()).toEqual(['token'])
+
+  receive('登録中')
+  await flushPromises()
+  expect(showNotification).toHaveBeenCalledWith('登録中', expect.anything())
+
+  registration.resolve()
+  await flushPromises()
+  receive('登録後')
+  await flushPromises()
+  expect(showNotification.mock.calls.map(([title]) => title)).toEqual([
+    '取得中',
+    '登録中',
+    '登録後'
+  ])
+})
+
+it('通知権限が取り消されたら購読を解除し、再許可後に購読を再開する', async () => {
+  const unsubscribe = vi.fn()
+  onMessage.mockReturnValueOnce(unsubscribe)
+  const registration = Promise.withResolvers<void>()
+  registerFCMDevice.mockReturnValueOnce(registration.promise)
+  const { notifications, showNotification, wrapper } = await setup('granted')
+  await vi.waitFor(() => expect(registerFCMDevice).toHaveBeenCalledOnce())
+
+  notifications.permission = 'denied'
+  window.dispatchEvent(new Event('focus'))
+  registration.resolve()
+  await flushPromises()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(wrapper.vm.registrationState).toBe('idle')
+
+  notifications.permission = 'granted'
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(wrapper.vm.registrationState).toBe('registered')
+  expect(onMessage).toHaveBeenCalledTimes(2)
+
+  receive('再許可後')
+  await flushPromises()
+  expect(showNotification).toHaveBeenCalledOnce()
 })
 
 it('同じタブで再ログインするとトークンの削除完了後に再登録する', async () => {
@@ -185,11 +267,139 @@ it('同じタブで再ログインするとトークンの削除完了後に再�
   deletion.resolve(true)
   await flushPromises()
 
-  expect(registerFCMDevice).toHaveBeenCalledTimes(2)
-  expect(registerFCMDevice).toHaveBeenLastCalledWith({ token: 'new-token' })
-  expect(onMessage).toHaveBeenCalledOnce()
+  expect(sentTokens()).toEqual(['token', 'new-token'])
+  expect(onMessage).toHaveBeenCalledTimes(2)
   expect(worker.register).toHaveBeenCalledOnce()
   expect(worker.addEventListener).toHaveBeenCalledOnce()
+})
+
+it('セッション失効時に購読を解除し、別ユーザーの登録開始時に購読を再開する', async () => {
+  const unsubscribe = vi.fn()
+  onMessage.mockReturnValueOnce(unsubscribe)
+  const { store, wrapper } = await setup('granted')
+  await vi.waitFor(() => expect(onMessage).toHaveBeenCalledOnce())
+
+  getMe.mockRejectedValueOnce({ isAxiosError: true, response: { status: 401 } })
+  await store.fetchMe(false)
+
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(deleteToken).toHaveBeenCalledOnce()
+
+  const registration = Promise.withResolvers<void>()
+  registerFCMDevice.mockReturnValueOnce(registration.promise)
+  getToken.mockResolvedValueOnce('new-token')
+  getMe.mockResolvedValue({ data: { id: 'other' } })
+  await store.login({ name: 'other', password: 'pass' })
+  await store.fetchMe()
+  await flushPromises()
+
+  expect(sentTokens()).toEqual(['token', 'new-token'])
+  expect(onMessage).toHaveBeenCalledTimes(2)
+
+  registration.resolve()
+  await flushPromises()
+  expect(onMessage).toHaveBeenCalledTimes(2)
+  expect(wrapper.vm.registrationState).toBe('registered')
+})
+
+it('起動時に別ユーザーのトークンが残っていれば削除して再取得する', async () => {
+  const unsubscribe = vi.fn()
+  onMessage.mockReturnValueOnce(unsubscribe)
+  const deletion = Promise.withResolvers<boolean>()
+  deleteToken.mockReturnValueOnce(deletion.promise)
+  getToken.mockResolvedValueOnce('old-token').mockResolvedValueOnce('new-token')
+  registerFCMDevice.mockRejectedValueOnce(tokenConflict)
+
+  const { wrapper, showNotification } = await setup('granted')
+  await vi.waitFor(() => expect(deleteToken).toHaveBeenCalledOnce())
+  expect(getToken).toHaveBeenCalledOnce()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+
+  receive('競合検出後')
+  deletion.resolve(true)
+  await flushPromises()
+  expect(sentTokens()).toEqual(['old-token', 'new-token'])
+  expect(onMessage).toHaveBeenCalledTimes(2)
+  expect(showNotification).not.toHaveBeenCalled()
+  expect(wrapper.vm.registrationState).toBe('registered')
+})
+
+it('再取得したトークンも競合した場合は購読を解除して登録失敗とする', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  onTestFinished(() => warn.mockRestore())
+  registerFCMDevice
+    .mockRejectedValueOnce(tokenConflict)
+    .mockRejectedValueOnce(tokenConflict)
+
+  const { wrapper, showNotification } = await setup('granted')
+  await vi.waitFor(() => expect(wrapper.vm.registrationState).toBe('failed'))
+
+  receive('再競合後')
+  await flushPromises()
+  expect(registerFCMDevice).toHaveBeenCalledTimes(2)
+  expect(showNotification).not.toHaveBeenCalled()
+})
+
+it('トークン競合以外の登録失敗時も通知を表示し、再試行時に購読を維持する', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  onTestFinished(() => warn.mockRestore())
+  registerFCMDevice.mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status: 400, data: { message: 'invalid token' } }
+  })
+
+  const { wrapper, showNotification } = await setup('granted')
+  await vi.waitFor(() => expect(wrapper.vm.registrationState).toBe('failed'))
+  receive('登録失敗中')
+  await flushPromises()
+  expect(deleteToken).not.toHaveBeenCalled()
+  expect(showNotification).toHaveBeenCalledWith('登録失敗中', expect.anything())
+
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.vm.registrationState).toBe('registered')
+  expect(onMessage).toHaveBeenCalledOnce()
+  expect(showNotification).toHaveBeenCalledOnce()
+})
+
+it('ログアウト時に削除できなかったトークンを別ユーザーの登録前に削除する', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  onTestFinished(() => warn.mockRestore())
+  const { store, router, wrapper } = await setup('granted')
+  await vi.waitFor(() => expect(registerFCMDevice).toHaveBeenCalledOnce())
+
+  deleteToken.mockRejectedValue(new Error('offline'))
+  await store.logout()
+  await flushPromises()
+  expect(deleteToken).toHaveBeenCalledOnce()
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+
+  getMe.mockResolvedValue({ data: { id: 'other' } })
+  await store.login({ name: 'other', password: 'pass' })
+  await router.replace('/settings/browser')
+  await flushPromises()
+
+  expect(wrapper.vm.registrationState).toBe('failed')
+  expect(deleteToken).toHaveBeenCalledTimes(2)
+
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(deleteToken).toHaveBeenCalledTimes(3)
+  expect(getToken).toHaveBeenCalledOnce()
+  expect(registerFCMDevice).toHaveBeenCalledOnce()
+
+  deleteToken.mockResolvedValue(true)
+  getToken.mockResolvedValueOnce('new-token')
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+
+  expect(deleteToken).toHaveBeenCalledTimes(4)
+  expect(sentTokens()).toEqual(['token', 'new-token'])
+  expect(wrapper.vm.registrationState).toBe('registered')
 })
 
 it('認証の確認中はキャッシュのユーザー情報があっても登録を開始しない', async () => {
@@ -223,8 +433,30 @@ it('認証が切れた後は取得中のトークンを送信せず復帰時に�
   await flushPromises()
 
   expect(getToken).toHaveBeenCalledOnce()
-  expect(deleteToken).not.toHaveBeenCalled()
+  expect(deleteToken).toHaveBeenCalledOnce()
   expect(registerFCMDevice).not.toHaveBeenCalled()
+  expect(wrapper.vm.registrationState).toBe('stopped')
+})
+
+it('端末登録中に認証が切れたら購読を解除し、遅れて成功しても購読を再開しない', async () => {
+  const unsubscribe = vi.fn()
+  onMessage.mockReturnValueOnce(unsubscribe)
+  const registration = Promise.withResolvers<void>()
+  registerFCMDevice.mockReturnValueOnce(registration.promise)
+  const { store, wrapper, showNotification } = await setup('granted')
+  await vi.waitFor(() => expect(registerFCMDevice).toHaveBeenCalledOnce())
+
+  getMe.mockRejectedValueOnce({ isAxiosError: true, response: { status: 401 } })
+  await store.fetchMe(false)
+  expect(registerFCMDevice.mock.calls[0]?.[1].signal.aborted).toBe(true)
+
+  registration.resolve()
+  await flushPromises()
+  receive('失効後')
+  await flushPromises()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+  expect(onMessage).toHaveBeenCalledOnce()
+  expect(showNotification).not.toHaveBeenCalled()
   expect(wrapper.vm.registrationState).toBe('stopped')
 })
 
@@ -243,7 +475,7 @@ it('設定画面でブラウザの許可変更を検知し、オンライン復�
 
   window.dispatchEvent(new Event('online'))
   await flushPromises()
-  expect(registerFCMDevice).toHaveBeenCalledExactlyOnceWith({ token: 'token' })
+  expect(sentTokens()).toEqual(['token'])
   expect(wrapper.vm.registrationState).toBe('registered')
 })
 
@@ -283,7 +515,7 @@ it('初回インストールに失敗したら再試行で Worker を登録し�
   await flushPromises()
 
   expect(worker.register).toHaveBeenCalledTimes(2)
-  expect(registerFCMDevice).toHaveBeenCalledExactlyOnceWith({ token: 'token' })
+  expect(sentTokens()).toEqual(['token'])
   expect(wrapper.vm.registrationState).toBe('registered')
 })
 
@@ -329,9 +561,76 @@ it('更新版がインストール中でも既存の active な Worker を利用
   )
 })
 
-it('Worker の有効化を待つ間にログアウトするとトークン取得を開始しない', async () => {
+it('Worker の準備中にログアウトしたら、有効化後に以前のトークンを削除する', async () => {
   const installing = Object.assign(new EventTarget(), { state: 'installing' })
-  const { wrapper, store } = await setup('granted', { installing })
+  const registration = {
+    installing,
+    pushManager: { getSubscription: async () => ({}) }
+  }
+  const { wrapper, store } = await setup('granted', registration)
+  await vi.waitFor(() =>
+    expect(wrapper.vm.registrationState).toBe('registering')
+  )
+
+  await store.logout()
+  expect(deleteToken).not.toHaveBeenCalled()
+
+  installing.state = 'activated'
+  installing.dispatchEvent(new Event('statechange'))
+  await flushPromises()
+
+  expect(getToken).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ serviceWorkerRegistration: registration })
+  )
+  expect(deleteToken).toHaveBeenCalledExactlyOnceWith(
+    getToken.mock.calls[0]?.[0]
+  )
+  expect(onMessage).not.toHaveBeenCalled()
+  expect(sentTokens()).toEqual([])
+  expect(wrapper.vm.registrationState).toBe('stopped')
+})
+
+it('Worker の準備中に再ログインしても以前のトークンの削除を待って登録する', async () => {
+  const installing = Object.assign(new EventTarget(), { state: 'installing' })
+  const deletion = Promise.withResolvers<boolean>()
+  deleteToken.mockReturnValueOnce(deletion.promise)
+  getToken.mockResolvedValueOnce('old-token').mockResolvedValueOnce('new-token')
+  const { wrapper, store } = await setup('granted', {
+    installing,
+    pushManager: { getSubscription: async () => ({}) }
+  })
+  await vi.waitFor(() =>
+    expect(wrapper.vm.registrationState).toBe('registering')
+  )
+
+  await store.logout()
+  getMe.mockResolvedValue({ data: { id: 'other' } })
+  await store.login({ name: 'other', password: 'pass' })
+  await store.fetchMe()
+
+  installing.state = 'activated'
+  installing.dispatchEvent(new Event('statechange'))
+  await flushPromises()
+
+  expect(deleteToken).toHaveBeenCalledOnce()
+  expect(onMessage).not.toHaveBeenCalled()
+  expect(sentTokens()).toEqual([])
+
+  deletion.resolve(true)
+  await flushPromises()
+
+  expect(deleteToken).toHaveBeenCalledOnce()
+  expect(sentTokens()).toEqual(['new-token'])
+  expect(wrapper.vm.registrationState).toBe('registered')
+})
+
+it('Worker の準備中にログアウトして既存の購読がなければトークンを取得しない', async () => {
+  const installing = Object.assign(new EventTarget(), { state: 'installing' })
+  const { wrapper, store } = await setup('granted', {
+    installing,
+    pushManager: { getSubscription: async () => null }
+  })
   await vi.waitFor(() =>
     expect(wrapper.vm.registrationState).toBe('registering')
   )
@@ -342,6 +641,7 @@ it('Worker の有効化を待つ間にログアウトするとトークン取得
   await flushPromises()
 
   expect(getToken).not.toHaveBeenCalled()
+  expect(deleteToken).not.toHaveBeenCalled()
   expect(onMessage).not.toHaveBeenCalled()
   expect(wrapper.vm.registrationState).toBe('stopped')
 })
