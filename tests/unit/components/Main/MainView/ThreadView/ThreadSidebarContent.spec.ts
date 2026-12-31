@@ -345,7 +345,11 @@ test.each([{ name: '新しい名前' }, { archived: true }])(
     stale.resolve(detailResponse(thread(firstId, '保存前の名前')))
     await oldFetch
     expect(store.threadsMap.value.get(firstId)?.name).toBe('元の名前')
-    events.emit('THREAD_UPDATED', { id: firstId })
+    events.emit('THREAD_UPDATED', {
+      id: firstId,
+      parentChannelId: 'parent',
+      parentMessageId: 'message'
+    })
     expect(axios.request).toHaveBeenCalledTimes(1)
     write.resolve(response as never)
     expect(await saving).toBe('saved')
@@ -388,8 +392,16 @@ test('coalesces updates received during the post-save confirmation', async () =>
   const store = useThreadsStore()
   await store.saveThread(firstId, { name: '自分の変更' })
   await flushPromises()
-  events.emit('THREAD_UPDATED', { id: firstId })
-  events.emit('THREAD_UPDATED', { id: firstId })
+  events.emit('THREAD_UPDATED', {
+    id: firstId,
+    parentChannelId: 'parent',
+    parentMessageId: 'message'
+  })
+  events.emit('THREAD_UPDATED', {
+    id: firstId,
+    parentChannelId: 'parent',
+    parentMessageId: 'message'
+  })
   expect(axios.request).toHaveBeenCalledTimes(1)
 
   mockDetail(thread(firstId, '後から受理された名前'))
@@ -415,7 +427,11 @@ test('refreshes a queued update even when PATCH is explicitly rejected', async (
   const write = Promise.withResolvers<never>()
   vi.mocked(apis.editThread).mockReturnValueOnce(write.promise)
   const saving = store.saveThread(firstId, { name: '拒否された名前' })
-  events.emit('THREAD_UPDATED', { id: firstId })
+  events.emit('THREAD_UPDATED', {
+    id: firstId,
+    parentChannelId: 'parent',
+    parentMessageId: 'message'
+  })
   mockDetail(thread(firstId, '別の端末で変更された名前'))
   write.reject(rejectedEdit)
   await expect(saving).rejects.toBe(rejectedEdit)

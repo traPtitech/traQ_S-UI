@@ -100,7 +100,8 @@ useElementRenderObserver(
   toRef(props, 'isEntryMessage'),
   toRef(props, 'messageId'),
   embeddingsState,
-  emit
+  emit,
+  () => !!message.value?.threadId
 )
 
 const { isHovered, onPointerEnter, onClick, onMouseLeave, onClickOutside } =

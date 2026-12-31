@@ -9,6 +9,7 @@ import { defineStore } from 'pinia'
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
 import { wsListener } from '/@/lib/websocket'
+import type { ThreadCreatedEvent } from '/@/lib/websocket/events'
 import { useMeStore } from '/@/store/domain/me'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type {
@@ -59,16 +60,82 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
    * それぞれの方でメッセージIDの追加、削除の更新はする必要がある
    */
   const messagesMap = ref(new Map<MessageId, Message>())
+
+  const attachThread = ({
+    id,
+    parentChannelId,
+    parentMessageId
+  }: ThreadCreatedEvent) => {
+    const parent = messagesMap.value.get(parentMessageId)
+    if (parent && parent.channelId === parentChannelId) parent.threadId = id
+  }
+
+  const cacheMessage = (message: Message) => {
+    // 取得中に届いたスレッド作成通知を古いレスポンスで上書きしない。
+    const cached = messagesMap.value.get(message.id)
+    if (!message.threadId && cached?.threadId) {
+      message.threadId = cached.threadId
+    }
+
+    messagesMap.value.set(message.id, message)
+  }
+
   const extendMessagesMap = (messages: Message[]) => {
-    for (const message of messages) {
-      messagesMap.value.set(message.id, message)
+    for (const message of messages) cacheMessage(message)
+  }
+
+  // 初回取得中は親メッセージがキャッシュにないため、取得完了後に作成通知を反映する。
+  const withThreadCreations = async <T>(load: () => Promise<T>) => {
+    const created: ThreadCreatedEvent[] = []
+    const remember = (thread: ThreadCreatedEvent) => created.push(thread)
+    wsListener.on('THREAD_CREATED', remember)
+
+    try {
+      const result = await load()
+      for (const thread of created) attachThread(thread)
+      return result
+    } finally {
+      wsListener.off('THREAD_CREATED', remember)
     }
   }
+
+  const fetchChannelMessages = (...args: Parameters<typeof apis.getMessages>) =>
+    withThreadCreations(async () => {
+      const response = await apis.getMessages(...args)
+      extendMessagesMap(response.data)
+      return response
+    })
+
+  const syncMessageThreads = async (ids: readonly MessageId[]) => {
+    const pending = ids.filter(id => {
+      const message = messagesMap.value.get(id)
+      return message && !message.threadId
+    })
+
+    const batchSize = 200
+
+    for (let offset = 0; offset < pending.length; offset += batchSize) {
+      const messageIds = pending.slice(offset, offset + batchSize)
+      const { data } = await apis.queryMessages({ messageIds })
+
+      for (const { id, channelId, threadId } of data) {
+        if (threadId) {
+          attachThread({
+            id: threadId,
+            parentChannelId: channelId,
+            parentMessageId: id
+          })
+        }
+      }
+    }
+  }
+
   const deleteMessage = (messageId: MessageId) => {
     messagesMap.value.delete(messageId)
 
     messageMitt.emit('deleteMessage', messageId)
   }
+
   const fetchMessage = async ({
     messageId,
     ignoreCache = false
@@ -81,12 +148,13 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
       return messagesMap.value.get(messageId)!
     }
 
-    const [{ data: message }, shared] = await getMessage(messageId)
-    if (!shared) {
-      messagesMap.value.set(message.id, message)
-    }
-    return message
+    return withThreadCreations(async () => {
+      const [{ data: message }, shared] = await getMessage(messageId)
+      if (!shared) cacheMessage(message)
+      return message
+    })
   }
+
   const fetchLatestMessage = async (channelId: ChannelId) => {
     const [{ data: messages }, shared] = await getLatestMessage(channelId)
     if (!shared) {
@@ -365,6 +433,8 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
 
     updateMessageStamps(messageId, newStamps)
   })
+  wsListener.on('THREAD_CREATED', attachThread)
+  wsListener.on('THREAD_UPDATED', attachThread)
   wsListener.on('MESSAGE_PINNED', ({ message_id }) => {
     pinMessage(message_id)
   })
@@ -381,6 +451,9 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
     fileMetaDataMap,
     ogpDataMap,
     extendMessagesMap,
+    attachThread,
+    syncMessageThreads,
+    fetchChannelMessages,
     fetchMessage,
     fetchLatestMessage,
     fetchFileMetaData,

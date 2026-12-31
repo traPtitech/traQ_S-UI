@@ -9,6 +9,8 @@ import boolAttr from '/@/bool-attr'
 import ThreadDraftView from '/@/components/Main/MainView/ThreadView/ThreadDraftView.vue'
 import useDocumentTitle from '/@/composables/document/useDocumentTitle'
 import { wsListener } from '/@/lib/websocket'
+import type { ThreadCreatedEvent } from '/@/lib/websocket/events'
+import { useMessagesStore } from '/@/store/entities/messages'
 import { useThreadsStore } from '/@/store/entities/threads'
 
 import { createThreadDetail } from '../../../../mocks/thread'
@@ -42,6 +44,10 @@ vi.mock('/@/router', () => import('/@/router/routes'))
 
 vi.mock('/@/lib/apis', () => ({
   default: {
+    getMessage: mocks.fetchMessage,
+    getMessages: vi.fn(),
+    getFileMeta: vi.fn(),
+    getOgp: vi.fn(),
     createThread: mocks.createThread,
     getChannel: mocks.getChannel,
     postMessage: mocks.postMessage
@@ -112,11 +118,8 @@ vi.mock('/@/store/ui/mainView', () => {
 vi.mock('/@/store/entities/clipFolders', () => ({
   useClipFoldersStore: () => ({})
 }))
-vi.mock('/@/store/entities/messages', () => ({
-  useMessagesStore: () => ({
-    fetchMessage: mocks.fetchMessage,
-    messagesMap: { value: new Map() }
-  })
+vi.mock('/@/store/domain/me', () => ({
+  useMeStore: () => ({ myId: ref('me') })
 }))
 vi.mock('/@/store/entities/channels', () => ({
   useChannelsStore: () => ({ channelsMap: { value: new Map() } })
@@ -214,7 +217,12 @@ describe('ThreadDraftView', () => {
     previousDocumentTitle = document.title
     mocks.state = reactive({ text: '', attachments: [] })
     mocks.createThread.mockResolvedValue({
-      data: { id: threadId, name: '手動の名前' }
+      data: {
+        id: threadId,
+        name: '手動の名前',
+        parentChannelId: 'parent-channel',
+        parentMessageId: 'parent-message'
+      }
     })
     mocks.postMessage.mockResolvedValue({})
   })
@@ -230,6 +238,22 @@ describe('ThreadDraftView', () => {
     wsListener.all.clear()
     // convertToRefsStore のキャッシュをテストごとの Pinia に切り替える。
     useThreadsStore(pinia)
+
+    const messages = useMessagesStore(pinia)
+    messages.extendMessagesMap([
+      {
+        id: 'parent-message',
+        channelId: 'parent-channel',
+        threadId: null,
+        userId: 'author',
+        content: 'parent',
+        createdAt: '',
+        updatedAt: '',
+        pinned: false,
+        stamps: []
+      }
+    ])
+
     return mount(ThreadDraftView, {
       global: {
         plugins: [boolAttr, pinia],
@@ -246,9 +270,14 @@ describe('ThreadDraftView', () => {
   const nameButton = '[aria-label="スレッド名を編集"]'
   const emitThreadCreated = (id: string) => {
     const emitter = wsListener as typeof wsListener & {
-      emit(type: 'THREAD_CREATED', body: { id: string }): void
+      emit(type: 'THREAD_CREATED', body: ThreadCreatedEvent): void
     }
-    emitter.emit('THREAD_CREATED', { id })
+
+    emitter.emit('THREAD_CREATED', {
+      id,
+      parentChannelId: 'parent-channel',
+      parentMessageId: id === otherThreadId ? 'other-message' : 'parent-message'
+    })
   }
 
   const send = async (wrapper: ReturnType<typeof mountDraft>) => {
@@ -313,6 +342,9 @@ describe('ThreadDraftView', () => {
       name: '手動の名前',
       parentMessageId: 'parent-message'
     })
+    expect(
+      useMessagesStore().messagesMap.value.get('parent-message')?.threadId
+    ).toBe(threadId)
     expect(mocks.postMessage).toHaveBeenCalledWith(threadId, {
       content: '編集後の一行目\n二行目'
     })
@@ -340,21 +372,6 @@ describe('ThreadDraftView', () => {
   it('opens the thread created by another client and carries over the draft', async () => {
     const wrapper = mountDraft()
     mocks.state.text = '入力中の本文'
-    mocks.getChannel.mockResolvedValueOnce({
-      data: createThreadDetail({
-        id: otherThreadId,
-        parentId: 'parent-channel',
-        parentMessageId: 'other-message'
-      })
-    })
-    mocks.getChannel.mockResolvedValueOnce({
-      data: createThreadDetail({
-        id: threadId,
-        parentId: 'parent-channel',
-        parentMessageId: 'parent-message'
-      })
-    })
-
     emitThreadCreated(otherThreadId)
     await flushPromises()
     expect(useThreadsStore().threadsMap.value.has(otherThreadId)).toBe(false)
@@ -368,7 +385,7 @@ describe('ThreadDraftView', () => {
 
     emitThreadCreated(threadId)
     await flushPromises()
-    expect(useThreadsStore().threadsMap.value.has(threadId)).toBe(true)
+    expect(mocks.getChannel).not.toHaveBeenCalled()
     expect(mocks.moveThreadDraft).toHaveBeenCalledWith(
       'parent-message',
       threadId
@@ -388,43 +405,51 @@ describe('ThreadDraftView', () => {
     expect(mocks.getChannel).not.toHaveBeenCalled()
   })
 
-  it('posts to the winning thread when creation races with another client', async () => {
-    const wrapper = mountDraft()
-    const request = Promise.withResolvers<{
-      data: { id: string; name: string }
-    }>()
-    mocks.createThread.mockReturnValueOnce(request.promise)
-    mocks.fetchMessage.mockResolvedValue({ threadId })
-    mocks.getChannel.mockResolvedValue({
-      data: createThreadDetail({
-        id: threadId,
-        name: '先に作成されたスレッド',
-        parentId: 'parent-channel',
-        parentMessageId: 'parent-message'
+  it.each([true, false])(
+    'posts to the winning thread on conflict (event first: %s)',
+    async eventFirst => {
+      const wrapper = mountDraft()
+      const request = Promise.withResolvers<{
+        data: { id: string; name: string }
+      }>()
+      mocks.createThread.mockReturnValueOnce(request.promise)
+      mocks.fetchMessage.mockResolvedValue({
+        data: { id: 'parent-message', channelId: 'parent-channel', threadId }
       })
-    })
-    mocks.state.text = '投稿する本文'
+      mocks.getChannel.mockResolvedValue({
+        data: createThreadDetail({
+          id: threadId,
+          name: '先に作成されたスレッド',
+          parentId: 'parent-channel',
+          parentMessageId: 'parent-message'
+        })
+      })
+      mocks.state.text = '投稿する本文'
 
-    await send(wrapper)
-    expect(mocks.createThread).toHaveBeenCalledTimes(1)
-    emitThreadCreated(threadId)
-    await flushPromises()
-    expect(mocks.replace).not.toHaveBeenCalled()
+      await send(wrapper)
+      expect(mocks.createThread).toHaveBeenCalledTimes(1)
 
-    request.reject({
-      isAxiosError: true,
-      response: { status: 409 }
-    })
-    await flushPromises()
-    expect(mocks.postMessage).toHaveBeenCalledExactlyOnceWith(threadId, {
-      content: '投稿する本文'
-    })
-    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
-      path: `/channels/general/${threadId}`,
-      query: {},
-      hash: ''
-    })
-  })
+      if (eventFirst) emitThreadCreated(threadId)
+      await flushPromises()
+      expect(mocks.replace).not.toHaveBeenCalled()
+
+      request.reject({
+        isAxiosError: true,
+        response: { status: 409 }
+      })
+      await flushPromises()
+
+      expect(mocks.fetchMessage).toHaveBeenCalledTimes(eventFirst ? 0 : 1)
+      expect(mocks.postMessage).toHaveBeenCalledExactlyOnceWith(threadId, {
+        content: '投稿する本文'
+      })
+      expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+        path: `/channels/general/${threadId}`,
+        query: {},
+        hash: ''
+      })
+    }
+  )
 
   it('reuses the created thread when retrying a failed post', async () => {
     const wrapper = mountDraft()

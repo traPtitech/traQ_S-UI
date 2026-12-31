@@ -1,5 +1,5 @@
 import type { Ref } from 'vue'
-import { unref, watch, watchEffect } from 'vue'
+import { onScopeDispose, unref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import type { ExternalUrl, FileId, MessageId } from '/@/types/entity-ids'
@@ -23,7 +23,8 @@ const useElementRenderObserver = (
     externalUrls: readonly ExternalUrl[]
   }>,
   emit: ((name: 'entryMessageLoaded', relativePos: number) => void) &
-    ((name: 'changeHeight', data: ChangeHeightData) => void)
+    ((name: 'changeHeight', data: ChangeHeightData) => void),
+  hasThread?: () => boolean
 ) => {
   const route = useRoute()
 
@@ -44,44 +45,47 @@ const useElementRenderObserver = (
       lastBottom
     })
 
-    if (lastHeight === 0) {
-      // 初回に高さが変化した場合、初期レンダリング完了とみなす
-      // これ以降新規にobserveしないためにwatcherを止める
-      stop()
-
-      // エントリーメッセージだった場合は高さを報告する
-      if (bodyRef.value && unref(isEntryMessage)) {
-        const parentTop =
-          bodyRef.value.parentElement?.getBoundingClientRect().top ?? 0
-        const { top } = bodyRef.value.getBoundingClientRect()
-        emit('entryMessageLoaded', top - parentTop)
-      }
+    if (lastHeight === 0 && bodyRef.value && unref(isEntryMessage)) {
+      const parentTop =
+        bodyRef.value.parentElement?.getBoundingClientRect().top ?? 0
+      emit('entryMessageLoaded', top - parentTop)
     }
 
     lastHeight = height
     lastBottom = bottom
     lastTop = top
   })
-  const stop = watchEffect(
-    () => {
-      if (
-        (unref(isEntryMessage) ||
-          embeddingsState.quoteMessageIds.length > 0 ||
-          embeddingsState.fileIds.length > 0 ||
-          embeddingsState.externalUrls.length > 0) &&
-        bodyRef.value
-      ) {
-        /*
-          引用 / 添付ファイル / 外部URL がある場合か
-          エントリーメッセージは
-          高さ監視をする
-        */
-        resizeObserver.observe(bodyRef.value, { box: 'border-box' })
+
+  const stop = watch(
+    [
+      bodyRef,
+      () =>
+        unref(isEntryMessage) ||
+        hasThread?.() ||
+        embeddingsState.quoteMessageIds.length > 0 ||
+        embeddingsState.fileIds.length > 0 ||
+        embeddingsState.externalUrls.length > 0
+    ],
+    ([body, shouldObserve], [previousBody]) => {
+      if (!body || !shouldObserve) return
+
+      // 表示中のメッセージにスレッドが付いたときは、追加分だけスクロールを補正する。
+      if (body === previousBody) {
+        const rect = body.getBoundingClientRect()
+        lastHeight = rect.height
+        lastTop = rect.top
+        lastBottom = rect.bottom
       }
+
+      resizeObserver.observe(body, { box: 'border-box' })
+      stop()
     },
     // 監視前に高さが変わってしまうのを防止するためにsyncを指定する
     { flush: 'sync' }
   )
+
+  onScopeDispose(() => resizeObserver.disconnect())
+
   watch(
     () => route.path,
     () =>

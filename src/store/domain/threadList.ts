@@ -6,6 +6,11 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
+import type {
+  ChannelDeletedEvent,
+  ThreadCreatedEvent,
+  ThreadUpdatedEvent
+} from '/@/lib/websocket/events'
 import { fetchThreadFromApi } from '/@/store/entities/threads'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { ChannelId, ThreadChannelId } from '/@/types/entity-ids'
@@ -115,11 +120,21 @@ const useThreadListStorePinia = defineStore('domain/threadList', () => {
 
     // 一覧取得中の変更も受信順に反映し、古い応答による上書きを防ぐ。
     let syncQueue = fetchList()
+
     const enqueue =
       (change: ThreadChange) =>
-      ({ id }: { id: ThreadChannelId }) => {
+      (
+        event: ThreadCreatedEvent | ThreadUpdatedEvent | ChannelDeletedEvent
+      ) => {
+        if (
+          'parentChannelId' in event &&
+          event.parentChannelId !== parentChannelId
+        ) {
+          return
+        }
+
         syncQueue = syncQueue
-          .then(() => applyChange(id, change))
+          .then(() => applyChange(event.id, change))
           .catch(() => {
             const state = getState()
             if (!signal.aborted && state) setState({ ...state, failed: true })

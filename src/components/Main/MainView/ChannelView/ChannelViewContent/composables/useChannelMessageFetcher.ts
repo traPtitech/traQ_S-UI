@@ -7,7 +7,6 @@ import type { MessageScrollerInstance } from '/@/components/Main/MainView/Messag
 import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
 import useMessageFetcher from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
 import useMittListener from '/@/composables/utils/useMittListener'
-import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
 import { useMessagesView } from '/@/store/domain/messagesView'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
@@ -32,9 +31,10 @@ const useChannelMessageFetcher = (
   props: {
     channelId: ChannelId
     entryMessageId?: MessageId
+    showThreadButton?: boolean
   }
 ) => {
-  const { extendMessagesMap } = useMessagesStore()
+  const { fetchChannelMessages, syncMessageThreads } = useMessagesStore()
   const { renderMessageContent } = useMessagesView()
   const {
     unreadChannelsMap,
@@ -80,7 +80,7 @@ const useChannelMessageFetcher = (
   }
 
   const fetchMessagesByChannelId = async (params: GetMessagesParams) => {
-    const res = await apis.getMessages(
+    const res = await fetchChannelMessages(
       params.channelId,
       params.limit,
       params.offset,
@@ -89,7 +89,6 @@ const useChannelMessageFetcher = (
       params.inclusive,
       params.order
     )
-    extendMessagesMap(res.data)
     return {
       messages: res.data,
       hasMore: res.headers['x-traq-more'] === 'true'
@@ -251,6 +250,12 @@ const useChannelMessageFetcher = (
   })
   useMittListener(wsListener, 'reconnect', () => {
     messagesFetcher.loadNewMessages()
+
+    if (props.showThreadButton) {
+      void syncMessageThreads(messagesFetcher.messageIds.value).catch(() => {
+        // 次の再接続で再試行する。
+      })
+    }
   })
 
   onActivated(() => {
