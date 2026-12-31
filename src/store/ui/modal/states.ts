@@ -30,6 +30,7 @@ export type ModalStateType =
   | 'settings-profile-icon-edit'
   | 'settings-cache-clear'
   | 'settings-theme-edit'
+  | 'notification-permission'
 
 export type ModalState =
   | UserModalState
@@ -51,6 +52,7 @@ export type ModalState =
   | SettingsProfileIconEdit
   | SettingsCacheClearModalState
   | SettingsThemeEditState
+  | NotificationPermissionModalState
 
 interface BaseModalState {
   /** モーダル種別 */
@@ -147,6 +149,10 @@ interface SettingsStampImageEditModalState extends BaseModalState {
 interface SettingsProfileIconEdit extends BaseModalState {
   type: 'settings-profile-icon-edit'
   file: File
+}
+
+interface NotificationPermissionModalState extends BaseModalState {
+  type: 'notification-permission'
 }
 
 interface SettingsCacheClearModalState extends BaseModalState {

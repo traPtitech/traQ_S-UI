@@ -75,6 +75,7 @@ import GroupMemberAddModal from './GroupMemberAddModal/GroupMemberAddModal.vue'
 import GroupMemberEditModal from './GroupMemberEditModal/GroupMemberEditModal.vue'
 import GroupModal from './GroupModal/GroupModal.vue'
 import NotificationModal from './NotificationModal/NotificationModal.vue'
+import NotificationPermissionModal from './NotificationPermissionModal/NotificationPermissionModal.vue'
 import ProfileIconEditModal from './ProfileIconEditModal/ProfileIconEditModal.vue'
 import SettingsCacheClearModal from './SettingsCacheClearModal/SettingsCacheClearModal.vue'
 import SettingsThemeEditModal from './SettingsThemeEditModal/SettingsThemeEditModal.vue'
@@ -89,6 +90,7 @@ const { shouldShowModal, currentState } = useModalStore()
 const components = {
   user: UserModal,
   notification: NotificationModal,
+  'notification-permission': NotificationPermissionModal,
   tag: TagModal,
   group: GroupModal,
   'channel-create': ChannelCreateModal,
