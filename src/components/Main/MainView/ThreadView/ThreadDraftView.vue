@@ -57,14 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onScopeDispose,
-  ref,
-  watch,
-  watchEffect
-} from 'vue'
+import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { isAxiosError } from 'axios'
@@ -109,8 +102,8 @@ const { state } = useMessageInputState(inputKey)
 const { threadDrafts, setThreadDraftName, moveThreadDraft } =
   useMessageInputStateStore()
 const { primaryView } = useMainViewStore()
-const { fetchMessage, messagesMap } = useMessagesStore()
-const { fetchThread, threadsMap, trackThreadDraft } = useThreadsStore()
+const { fetchMessage, messagesMap, attachThread } = useMessagesStore()
+const { fetchThread } = useThreadsStore()
 const { channelIdToPathString } = useChannelPath()
 const router = useRouter()
 const draftRoute = router.currentRoute.value
@@ -179,12 +172,17 @@ const onNameEnter = (event: KeyboardEvent) => {
   saveName()
 }
 
+const existingThreadId = computed(
+  () => messagesMap.value.get(props.parentMessageId)?.threadId
+)
+
 const resolvePostChannelId = async (text: string) => {
   if (createdThread.value) return createdThread.value.id
 
   saveName()
   isCreating.value = true
   const parentMessageId = props.parentMessageId
+
   try {
     const { data } = await apis.createThread({
       parentMessageId,
@@ -194,23 +192,27 @@ const resolvePostChannelId = async (text: string) => {
         fallback: defaultName
       })
     })
+
     createdThread.value = data
-    const message = messagesMap.value.get(parentMessageId)
-    if (message) {
-      messagesMap.value.set(parentMessageId, { ...message, threadId: data.id })
-    }
+    attachThread(data)
     return data.id
   } catch (error) {
     if (!isAxiosError(error) || error.response?.status !== 409) throw error
 
     // 別のクライアントで同じメッセージのスレッドが作られていた場合はそのスレッドに投稿する。
-    const { threadId } = await fetchMessage({
-      messageId: parentMessageId,
-      ignoreCache: true
-    })
+    const threadId =
+      existingThreadId.value ??
+      (
+        await fetchMessage({
+          messageId: parentMessageId,
+          ignoreCache: true
+        })
+      ).threadId
     if (!threadId) throw error
+
     const thread = await fetchThread(threadId)
     if (!thread) throw error
+
     createdThread.value = thread
     return thread.id
   } finally {
@@ -245,27 +247,11 @@ const openThread = () => {
   }
 }
 
-onScopeDispose(trackThreadDraft(props.parentChannelId, props.parentMessageId))
-
-const existingThreadId = computed(
-  () =>
-    messagesMap.value.get(props.parentMessageId)?.threadId ??
-    [...threadsMap.value.values()].find(
-      thread =>
-        thread.parentMessageId === props.parentMessageId &&
-        thread.parentId === props.parentChannelId
-    )?.id
-)
-
 watch(
   [existingThreadId, () => messageInput.value?.isPosting ?? false],
   ([threadId, isPosting]) => {
-    if (!threadId || isPosting || createdThread.value || !isCurrentDraft())
+    if (!threadId || isPosting || createdThread.value || !isCurrentDraft()) {
       return
-
-    const message = messagesMap.value.get(props.parentMessageId)
-    if (message && !message.threadId) {
-      messagesMap.value.set(message.id, { ...message, threadId })
     }
 
     moveThreadDraft(props.parentMessageId, threadId)
