@@ -2,8 +2,7 @@ import { reactive, ref, watch, watchEffect } from 'vue'
 
 import type { AxiosError } from 'axios'
 
-import apis from '/@/lib/apis'
-import { useMeStore } from '/@/store/domain/me'
+import { sessionInvalidated, useMeStore } from '/@/store/domain/me'
 
 import useCredentialManager from './useCredentialManager'
 import useRedirectParam from './useRedirectParam'
@@ -17,13 +16,14 @@ export interface LoginState {
 const useLogin = () => {
   const { getPass, savePass } = useCredentialManager()
   const { redirect, setRedirectSessionStorage } = useRedirectParam()
-  const { fetchMe } = useMeStore()
+  const { fetchMe, login: loginWithPassword } = useMeStore()
 
   const state = reactive<LoginState>({
     name: '',
     pass: '',
     error: undefined
   })
+
   watch(
     () => state.name + state.pass,
     () => {
@@ -32,6 +32,7 @@ const useLogin = () => {
   )
 
   const saved = ref<PasswordCredential | null>(null)
+
   watchEffect(async () => {
     const res = await getPass()
     if (!res) return
@@ -44,6 +45,7 @@ const useLogin = () => {
 
   const loginWithSaved = () => {
     if (!saved.value || !saved.value.id || !saved.value.password) return
+
     state.name = saved.value.id
     state.pass = saved.value.password ?? ''
     login()
@@ -55,10 +57,11 @@ const useLogin = () => {
     const name = state.name.replace(/^@/, '')
 
     try {
-      await apis.login(undefined, { name, password: state.pass })
+      await loginWithPassword({ name, password: state.pass })
       await savePass(state.name, state.pass)
 
-      await fetchMe()
+      const result = await fetchMe()
+      if (!result || result === sessionInvalidated) return
 
       redirect()
     } catch (e) {

@@ -49,6 +49,7 @@ import type { MessageId } from '/@/types/entity-ids'
 
 import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
 import { useInitialLayout } from './composables/useInitialLayout'
+import { useInitialPage } from './composables/useInitialPage'
 import { useNativeMessageScroll } from './composables/useNativeMessageScroll'
 import {
   type PageDirection,
@@ -61,6 +62,7 @@ import { createPrefetchLogger } from './prefetchLogger'
 
 const props = defineProps<{
   messageIds: readonly MessageId[]
+  stageLatest?: boolean
   entryMessageId?: MessageId
   retainedId?: MessageId
   synchronized: boolean
@@ -80,6 +82,8 @@ const viewport = shallowRef<HTMLElement | null>(null)
 const frame = createAnimationFrameController()
 const schedule = () => frame.request(update)
 
+const { renderedIds, remaining, renderOlder } = useInitialPage(root, props)
+
 const {
   active,
   motion,
@@ -87,7 +91,7 @@ const {
   scrollToLatest,
   getFirstId,
   isLastRowVisible
-} = useNativeMessageScroll(root, viewport, props, schedule)
+} = useNativeMessageScroll(root, viewport, renderedIds, props, schedule)
 
 provide(
   messageScrollingKey,
@@ -97,20 +101,24 @@ provide(
 // 編集中の行が履歴の保持範囲から外れてもエディターの下書きを維持する。
 const retained = computed<MessageId | undefined>(previous => {
   const id = props.retainedId
-  return id && (previous === id || props.messageIds.includes(id))
+  return id && (previous === id || renderedIds.value.includes(id))
     ? id
     : undefined
 })
 
 const { revealed, reveal } = useInitialLayout(
   root,
-  () => active.value && props.messageIds.length > 0
+  () => active.value && renderedIds.value.length > 0,
+  props.stageLatest
 )
 
 const rows = computed(() => {
-  const items = props.messageIds.map((id, index) => ({ id, index }))
+  const items = renderedIds.value.map((id, index) => ({
+    id,
+    index: index + remaining.value
+  }))
 
-  if (retained.value && !props.messageIds.includes(retained.value)) {
+  if (retained.value && !renderedIds.value.includes(retained.value)) {
     items.push({ index: -1, id: retained.value })
   }
 
@@ -119,9 +127,22 @@ const rows = computed(() => {
 
 const farFromBottom = shallowRef(false)
 const logPrefetch = createPrefetchLogger()
+let firstFrame = true
 
 const update = () => {
   const el = root.value
+
+  if (active.value && revealed.value && el?.clientHeight && remaining.value) {
+    // 初回の描画をブラウザに渡してから、スクロールを妨げないタイミングで追加する。
+    if (firstFrame) {
+      firstFrame = false
+      schedule()
+    } else if (!motion.direction || el.scrollTop <= 1) {
+      renderOlder()
+      return
+    }
+  }
+
   if (!active.value || !props.synchronized || !el?.clientHeight) {
     emit('latestVisible', undefined)
     return
@@ -136,6 +157,8 @@ const update = () => {
 
   emit('latestVisible', visible ? last : undefined)
   farFromBottom.value = props.hasNewer || position.newer > position.height
+
+  if (remaining.value) return
 
   const debug = window.debugMessageScroll === true
   if (props.busy && !debug) return

@@ -2,6 +2,7 @@
   <TimelineView
     ref="view"
     :timeline="timeline"
+    :stage-latest="!entryMessageId"
     :entry-message-id="entryMessageId"
     @latest-visible="visibleId = $event"
   >

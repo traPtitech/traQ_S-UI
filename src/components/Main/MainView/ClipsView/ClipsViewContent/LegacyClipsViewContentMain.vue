@@ -25,6 +25,7 @@
 <script lang="ts" setup>
 import { shallowRef } from 'vue'
 
+import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
 import MessagesScroller, {
   type MessageScrollerInstance
 } from '/@/components/Main/MainView/MessagesScroller/legacy/LegacyMessagesScroller.vue'
@@ -38,7 +39,12 @@ const props = defineProps<{
   clipFolderId: ClipFolderId
 }>()
 
+/** 一つのメッセージの最低の高さ (CSSに依存) */
+const MESSAGE_HEIGHT = 80
+
 const scrollerRef = shallowRef<MessageScrollerInstance>()
+const limit = useFetchLimit(scrollerRef, MESSAGE_HEIGHT)
+
 const {
   messageIds,
   isReachedEnd,
@@ -46,7 +52,7 @@ const {
   isLoading,
   lastLoadingDirection,
   onLoadFormerMessagesRequest
-} = useClipsFetcher(scrollerRef, props)
+} = useClipsFetcher(props, limit)
 </script>
 
 <style lang="scss" module>
