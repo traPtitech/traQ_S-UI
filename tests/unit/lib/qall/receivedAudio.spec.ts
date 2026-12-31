@@ -132,7 +132,12 @@ describe('ReceivedAudio', () => {
     vi.stubGlobal(
       'MediaStream',
       class {
-        constructor(readonly tracks: unknown[]) {}
+        constructor(readonly tracks: unknown[] = []) {}
+        getTracks = () => this.tracks
+        getAudioTracks = () => this.tracks
+        getVideoTracks = () => []
+        addTrack = (track: unknown) => this.tracks.push(track)
+        removeTrack = () => undefined
       }
     )
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -432,6 +437,23 @@ describe('ReceivedAudio', () => {
       )
       await a.track.setSinkId('speaker')
 
+      expect(a.playedOn()).toBe('headset')
+    })
+
+    it('plays another track of the same element only after the speaker is decided', async () => {
+      usable.add('headset')
+      chosen = 'headset'
+      const { received } = setUp()
+      const [a, b] = [createVoice('a'), createVoice('b')]
+      const voice = received.play(a.track, a.element, 1)
+      await settle()
+      expect(a.playedOn()).toBe('headset')
+
+      voice.stop()
+      received.play(b.track, a.element, 1)
+      expect(a.playedOn()).toBeUndefined()
+      expect(a.connected()).toEqual([b.track.mediaStreamTrack])
+      await settle()
       expect(a.playedOn()).toBe('headset')
     })
 
