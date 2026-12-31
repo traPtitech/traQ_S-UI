@@ -33,12 +33,8 @@ const props = withDefaults(
   }
 )
 
-const {
-  fileRawPath,
-  fileThumbnailSize,
-  imageThumbnailPath: filePosterPath,
-  canShow
-} = useFileThumbnail(props)
+const { fileRawPath, fileThumbnailSize, filePosterPath, canShow } =
+  useFileThumbnail(props)
 const thumbnailStyle = computed(() => {
   const { width, height } = fileThumbnailSize.value
   if (!width || !height) return undefined
@@ -57,7 +53,8 @@ const thumbnailStyle = computed(() => {
   width: 300px;
   min-width: min(160px, 100%);
   max-width: min(360px, 100%);
-  min-height: 96px;
+  /* 48px file information, 92px native controls and two 2px borders. */
+  min-height: 144px;
   max-height: 450px;
   border: {
     width: 2px;
@@ -71,7 +68,7 @@ const thumbnailStyle = computed(() => {
     max-width: 100%;
     height: auto;
     aspect-ratio: var(--video-aspect-ratio, auto);
-    min-height: 92px;
+    min-height: 140px;
     max-height: 446px;
     object-fit: contain;
     margin: auto;
@@ -80,6 +77,7 @@ const thumbnailStyle = computed(() => {
 
 .overlay {
   @include background-common-overlay;
+  container: video-overlay / inline-size;
   position: absolute;
   width: 100%;
   cursor: pointer;

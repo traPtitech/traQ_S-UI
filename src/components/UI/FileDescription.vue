@@ -98,4 +98,16 @@ const name = computed(() => fileMeta.value?.name ?? 'unknown')
     @include color-common-text-white-secondary;
   }
 }
+
+@container video-overlay (width < 212px) {
+  .container {
+    grid-template-columns: 0 0 minmax(0, 1fr) 8px 24px;
+  }
+  .icon {
+    display: none;
+  }
+  .fileSize {
+    overflow: hidden;
+  }
+}
 </style>

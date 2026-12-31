@@ -26,11 +26,7 @@ const props = defineProps<{
   fileId: string
 }>()
 
-const {
-  fileMeta,
-  fileRawPath,
-  imageThumbnailPath: filePosterPath
-} = useFileThumbnail(props)
+const { fileMeta, fileRawPath, filePosterPath } = useFileThumbnail(props)
 </script>
 
 <style lang="scss" module>
@@ -47,9 +43,9 @@ const {
 
   video {
     display: block;
-    max-width: 100%;
-    min-height: min(96px, 100%);
-    min-width: min(160px, 100%);
+    flex: 1 1 0;
+    width: 100%;
+    min-height: 0;
     object-fit: contain;
   }
 }
