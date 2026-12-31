@@ -3295,13 +3295,14 @@ describe('useLiveKitSDK sessions', () => {
       fake.FakeMixer.instances.map(m => sinks.get(m.context))
     const playVoice = () =>
       sdk.receivedAudio.value?.play(
-        { attach: vi.fn(), detach: vi.fn() } as never,
+        {} as never,
         document.createElement('audio'),
         1
       )
 
     beforeEach(() => {
       vi.stubGlobal('MediaStream', class {})
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
       sinks.clear()
       voiceSinks.length = 0
       fake.FakeAudioContext.onOutput = context => {

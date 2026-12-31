@@ -1,4 +1,4 @@
-import type { Track } from 'livekit-client'
+import { RemoteAudioTrack } from 'livekit-client'
 
 import { AudioOutput } from '/@/lib/qall/audioOutput'
 import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
@@ -15,7 +15,7 @@ class FakeNode {
   }
   constructor(
     readonly context: FakeContext,
-    readonly tracks: unknown[] = []
+    readonly tracks: { name: string }[] = []
   ) {}
   connect(node: unknown) {
     this.outputs.add(node)
@@ -46,7 +46,7 @@ class FakeContext {
     return node
   }
   createGain = () => this.add(new FakeNode(this))
-  createMediaStreamSource = ({ tracks }: { tracks: unknown[] }) =>
+  createMediaStreamSource = ({ tracks }: { tracks: { name: string }[] }) =>
     this.add(new FakeNode(this, tracks))
 
   /** 鳴っているトラックと、その大きさ */
@@ -59,7 +59,7 @@ class FakeContext {
     }
     return this.nodes
       .filter(node => node.tracks.length > 0 && node.outputs.size > 0)
-      .map(node => [node.tracks[0], gainTo([...node.outputs][0])])
+      .map(node => [node.tracks[0]?.name, gainTo([...node.outputs][0])])
       .filter(([, gain]) => gain !== 0)
   }
 }
@@ -78,14 +78,15 @@ class BrokenContext {
 const usable = new Set<string>()
 
 const createVoice = (name: string) => {
-  const track = {
-    mediaStreamTrack: name,
-    // LiveKitと同じく、つなぐとすぐに鳴らし始める
-    attach: vi.fn((element: HTMLMediaElement) => {
-      element.muted = false
-    }),
-    detach: vi.fn()
-  }
+  const mediaStreamTrack = Object.assign(new EventTarget(), {
+    kind: 'audio',
+    name
+  }) as unknown as MediaStreamTrack
+  const track = new RemoteAudioTrack(
+    mediaStreamTrack,
+    name,
+    {} as RTCRtpReceiver
+  )
   const element = document.createElement('audio')
   let sinkId = ''
   Object.defineProperties(element, {
@@ -98,8 +99,11 @@ const createVoice = (name: string) => {
     }
   })
   return {
-    track: track as typeof track & Track,
+    track,
     element,
+    /** 要素につないでいるトラック */
+    connected: () =>
+      (element.srcObject as { tracks: unknown[] } | null)?.tracks,
     /** 要素から鳴っている出力先 */
     playedOn: () => (element.muted ? undefined : element.sinkId)
   }
@@ -176,18 +180,19 @@ describe('ReceivedAudio', () => {
       ['b', 0.5]
     ])
     // chromeだと一回要素に入れないと上手く再生してくれない
-    expect(a.track.attach).toHaveBeenCalledExactlyOnceWith(a.element)
+    expect(a.connected()).toEqual([a.track.mediaStreamTrack])
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(2)
     expect([a.playedOn(), b.playedOn()]).toEqual([undefined, undefined])
 
     voiceA.stop()
-    expect(a.track.detach).toHaveBeenCalledExactlyOnceWith(a.element)
+    expect(a.connected()).toBeUndefined()
     expect(context?.audible).toEqual([['b', 0.5]])
     // 残るのは、もう1人の声と、その音量と、主音量
     expect(context?.nodes.filter(n => n.outputs.size > 0)).toHaveLength(3)
     expect(context?.close).not.toHaveBeenCalled()
 
     received.close()
-    expect(b.track.detach).toHaveBeenCalledExactlyOnceWith(b.element)
+    expect(b.connected()).toBeUndefined()
     expect(context?.audible).toEqual([])
     expect(context?.close).toHaveBeenCalledOnce()
   })
@@ -411,6 +416,23 @@ describe('ReceivedAudio', () => {
       await settle()
       expect([a.playedOn(), b.playedOn()]).toEqual(['monitor', 'headset'])
       expect(onProblem).not.toHaveBeenCalled()
+    })
+
+    it('stays on the chosen speaker when LiveKit moves its tracks to another', async () => {
+      usable.add('headset').add('speaker')
+      chosen = 'headset'
+      const { received } = setUp()
+      const a = createVoice('a')
+      received.play(a.track, a.element, 1)
+      await settle()
+
+      // LiveKitは、デバイスの抜き差しで一覧の最初のスピーカーに替えることがある。Safariでは替えない
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+        'Mozilla/5.0 (X11; Linux x86_64) Chrome/148.0.0.0'
+      )
+      await a.track.setSinkId('speaker')
+
+      expect(a.playedOn()).toBe('headset')
     })
 
     it('tells once when the chosen speaker cannot be used', async () => {
