@@ -65,25 +65,41 @@ useMittListener(messageMitt, 'deleteMessage', async messageId => {
 
 watch(
   () => props.threadId,
-  async (threadId, _, onCleanup) => {
+  (threadId, _, onCleanup) => {
+    latestMessageId.value = undefined
     let cancelled = false
+
+    const load = async () => {
+      try {
+        const fetchedThread = await fetchThread(threadId)
+        if (!fetchedThread || cancelled) return
+
+        const message = await fetchLatestMessage(threadId)
+        if (!cancelled && !latestMessageId.value) {
+          latestMessageId.value = message?.id
+        }
+      } catch (error) {
+        if (cancelled) return
+
+        // ストアの再接続処理は詳細を取得済みのスレッドだけが対象。
+        if (!thread.value) messageMitt.on('reconnect', retry)
+
+        // eslint-disable-next-line no-console -- API取得失敗の調査用
+        console.error('スレッドの取得に失敗しました', error)
+      }
+    }
+
+    const retry = () => {
+      messageMitt.off('reconnect', retry)
+      void load()
+    }
+
     onCleanup(() => {
       cancelled = true
+      messageMitt.off('reconnect', retry)
     })
-    latestMessageId.value = undefined
 
-    try {
-      const fetchedThread = await fetchThread(threadId)
-      if (!fetchedThread || cancelled) return
-
-      const message = await fetchLatestMessage(threadId)
-      if (!cancelled && !latestMessageId.value) {
-        latestMessageId.value = message?.id
-      }
-    } catch (error) {
-      // eslint-disable-next-line no-console -- API取得失敗の調査用
-      if (!cancelled) console.error('スレッドの取得に失敗しました', error)
-    }
+    void load()
   },
   { immediate: true }
 )

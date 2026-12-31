@@ -22,7 +22,7 @@ const { getMessages, getChannel, queryMessages } = vi.hoisted(() => ({
 
 const wsListener = await vi.hoisted(async () => {
   const { default: mitt } = await import('mitt')
-  return mitt<WebSocketEvent>()
+  return mitt<WebSocketEvent & { reconnect: void }>()
 })
 
 vi.mock('/@/lib/websocket', () => ({ wsListener }))
@@ -58,6 +58,8 @@ afterEach(() => {
   wsListener.all.clear()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  getChannel.mockReset()
+  getMessages.mockReset()
 })
 
 const setup = () => {
@@ -74,9 +76,10 @@ const setup = () => {
   return { pinia, messages, thread, parent }
 }
 
-test('attaches a new thread to a rendered parent and reports only the additional height', async () => {
+const mountParent = () => {
   const { pinia, parent, thread } = setup()
   let resize!: () => void
+
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -88,10 +91,7 @@ test('attaches a new thread to a rendered parent and reports only the additional
       disconnect = vi.fn()
     }
   )
-  getChannel.mockResolvedValue({
-    data: { ...thread, parentId: parent.channelId }
-  })
-  getMessages.mockResolvedValue({ data: [] })
+
   const push = vi.fn()
   const element = mount(MessageElement, {
     props: { messageId: parent.id, showThreadButton: true },
@@ -105,10 +105,21 @@ test('attaches a new thread to a rendered parent and reports only the additional
         ClickOutside: { inheritAttrs: false, template: '<slot />' },
         MessageTools: true,
         MessageContents: true,
-        MessageStampList: true
+        MessageStampList: true,
+        ThreadLatestMessage: true
       }
     }
   })
+
+  return { element, parent, thread, push, resize: () => resize() }
+}
+
+test('attaches a new thread to a rendered parent and reports only the additional height', async () => {
+  const { element, parent, thread, push, resize } = mountParent()
+  getChannel.mockResolvedValueOnce({
+    data: { ...thread, parentId: parent.channelId }
+  })
+  getMessages.mockResolvedValueOnce({ data: [] })
 
   const tools = element.getComponent({ name: 'MessageTools' })
   expect(tools.props('showThreadButton')).toBe(true)
@@ -132,6 +143,65 @@ test('attaches a new thread to a rendered parent and reports only the additional
   await element.get('button').trigger('click')
   expect(push).toHaveBeenCalledWith('/channels/general/' + thread.id)
 })
+
+test('retries a failed thread lookup on reconnect and restores the link and preview', async () => {
+  const { element, parent, thread, push } = mountParent()
+  const reply = { ...parent, id: 'reply', channelId: thread.id, threadId: null }
+  using _error = vi.spyOn(console, 'error').mockReturnValue(undefined)
+  getChannel.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+    data: { ...thread, parentId: parent.channelId }
+  })
+  getMessages.mockResolvedValueOnce({ data: [reply] })
+
+  wsListener.emit('THREAD_CREATED', thread)
+  await flushPromises()
+  expect(element.find('button').exists()).toBe(false)
+
+  wsListener.emit('reconnect')
+  await flushPromises()
+  expect(element.get('button').text()).toBe(thread.name)
+  expect(
+    element.getComponent({ name: 'ThreadLatestMessage' }).props('latestMessage')
+  ).toEqual(reply)
+
+  await element.get('button').trigger('click')
+  expect(push).toHaveBeenCalledWith('/channels/general/' + thread.id)
+
+  wsListener.emit('reconnect')
+  await flushPromises()
+  expect(getMessages).toHaveBeenCalledTimes(1)
+})
+
+test('stops retrying a failed thread lookup when the parent unmounts', async () => {
+  const { element, thread } = mountParent()
+  using _error = vi.spyOn(console, 'error').mockReturnValue(undefined)
+  getChannel.mockRejectedValueOnce(new Error('offline'))
+
+  wsListener.emit('THREAD_CREATED', thread)
+  await flushPromises()
+  element.unmount()
+
+  wsListener.emit('reconnect')
+  await flushPromises()
+  expect(getChannel).toHaveBeenCalledTimes(1)
+})
+
+test.each([403, 404])(
+  'does not retry an unavailable thread (%i)',
+  async status => {
+    const { thread } = mountParent()
+    getChannel.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status }
+    })
+
+    wsListener.emit('THREAD_CREATED', thread)
+    await flushPromises()
+    wsListener.emit('reconnect')
+    await flushPromises()
+    expect(getChannel).toHaveBeenCalledTimes(1)
+  }
+)
 
 test('checks the parent channel and preserves the link across late message responses', () => {
   const { messages, parent, thread } = setup()
