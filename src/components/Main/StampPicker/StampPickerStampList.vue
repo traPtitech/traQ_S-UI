@@ -65,7 +65,6 @@ const onHoverStamp = (id: StampId) => {
 <style lang="scss" module>
 .frame {
   position: relative;
-  height: 100%;
   overflow: hidden auto;
   scrollbar-gutter: stable;
   backface-visibility: hidden;
