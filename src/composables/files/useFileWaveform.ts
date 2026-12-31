@@ -7,7 +7,7 @@ import { buildFileWaveformPath } from '/@/lib/apis'
 import useFileMeta from './useFileMeta'
 
 const useFileWaveform = (props: { fileId: string }) => {
-  const { fileMeta, fileLink } = useFileMeta(props)
+  const { fileMeta, fileLink, onFileLinkClick } = useFileMeta(props)
   const fileWaveform = computed(() =>
     fileMeta.value?.thumbnails.find(t => t.type === ThumbnailType.Waveform)
   )
@@ -27,6 +27,7 @@ const useFileWaveform = (props: { fileId: string }) => {
   return {
     name,
     fileLink,
+    onFileLinkClick,
     fileWaveformPath
   }
 }

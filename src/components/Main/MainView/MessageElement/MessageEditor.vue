@@ -51,6 +51,7 @@ import type { AxiosProgressEvent } from 'axios'
 
 import useAttachments from '/@/components/Main/MainView/MessageInput/composables/useAttachments'
 import useModifierKey from '/@/components/Main/MainView/MessageInput/composables/useModifierKey'
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
 import { countLength } from '/@/lib/basic/string'
 import { getResizedFile } from '/@/lib/resize'
@@ -99,33 +100,38 @@ const useAttachmentsEditor = (
     if (isPosting.value) return
 
     isPosting.value = true
-    const attachmentFile = await getResizedFile(file)
-    const { data } = await apis.postFile(attachmentFile, props.channelId, {
-      /**
-       * https://github.com/axios/axios#request-config
-       */
-      onUploadProgress(e: AxiosProgressEvent) {
-        if (e.total === undefined || e.total === 0) return
-        progress.value = e.loaded / e.total
-      }
-    })
 
-    const fileUrl = buildFilePathForPost(data.id)
-    text.value = text.value !== '' ? `${text.value}\n${fileUrl}` : fileUrl
-    progress.value = 0
-    isPosting.value = false
+    try {
+      const attachmentFile = await getResizedFile(file)
+
+      const { data } = await apis.postFile(attachmentFile, props.channelId, {
+        /**
+         * https://github.com/axios/axios#request-config
+         */
+        onUploadProgress(e: AxiosProgressEvent) {
+          if (e.total === undefined || e.total === 0) return
+
+          progress.value = e.loaded / e.total
+        }
+      })
+
+      const fileUrl = buildFilePathForPost(data.id)
+      text.value = text.value !== '' ? `${text.value}\n${fileUrl}` : fileUrl
+    } catch (err) {
+      addErrorToast(
+        formatResizeError(err, 'ファイルのアップロードに失敗しました')
+      )
+    } finally {
+      progress.value = 0
+      isPosting.value = false
+    }
   }
 
   const { addAttachment } = useAttachments(postAttachment)
+
   const onAddAttachments = async (files: File[]) => {
     for (const file of files) {
-      try {
-        await postAttachment(file)
-      } catch (err) {
-        addErrorToast(
-          formatResizeError(err, 'ファイルのアップロードに失敗しました')
-        )
-      }
+      await postAttachment(file)
     }
   }
 
@@ -156,6 +162,7 @@ const emit = defineEmits<{
   (e: 'finishEditing'): void
 }>()
 
+useRetainedMessage(() => props.messageId)
 const text = ref(props.rawContent)
 
 const { editMessage, cancel } = useEditMessage(props, text, emit)

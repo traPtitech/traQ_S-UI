@@ -2,6 +2,7 @@ import { computed } from 'vue'
 
 import type { Preview } from '@storybook/vue3-vite'
 import { setup } from '@storybook/vue3-vite'
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
@@ -11,6 +12,7 @@ import ThemeProvider from './ThemeProvider.vue'
 
 setup(app => {
   app.use(createPinia())
+  app.use(VueQueryPlugin)
   app.use(boolAttr)
 })
 

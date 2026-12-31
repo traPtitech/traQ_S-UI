@@ -1,6 +1,7 @@
 <template>
   <div
     ref="rootRef"
+    data-testid="legacy-messages-scroll"
     :class="$style.root"
     @scroll.passive="
       () => {
@@ -19,8 +20,9 @@
         title="これ以上メッセージはありません"
         :class="$style.noMoreSeparator"
       />
-      <template v-for="messageId in messageIds" :key="messageId">
+      <template v-for="(messageId, index) in messageIds" :key="messageId">
         <slot
+          :index="index"
           :message-id="messageId"
           :on-change-height="onChangeHeight"
           :on-entry-message-loaded="onEntryMessageLoaded"
@@ -33,11 +35,10 @@
 
 <script lang="ts">
 import type { ComponentPublicInstance, Ref } from 'vue'
-import { nextTick, onMounted, reactive, shallowRef, watch } from 'vue'
+import { nextTick, onMounted, provide, reactive, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { useEventListener } from '@vueuse/core'
-import { throttle } from 'throttle-debounce'
+import { useEventListener, useThrottleFn } from '@vueuse/core'
 
 import { rAF } from '/@/lib/basic/timer'
 import { isMessageScrollerRoute } from '/@/router'
@@ -45,8 +46,8 @@ import { useStampsStore } from '/@/store/entities/stamps'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import type { MessageId } from '/@/types/entity-ids'
 
-import useMessageScrollerElementResizeObserver from './composables/useMessageScrollerElementResizeObserver'
-import type { LoadingDirection } from './composables/useMessagesFetcher'
+import useMessageScrollerElementResizeObserver from '../composables/useMessageScrollerElementResizeObserver'
+import type { LoadingDirection } from '../composables/useMessagesFetcher'
 
 export interface MessageScrollerInstance extends ComponentPublicInstance {
   $el: HTMLDivElement
@@ -80,7 +81,10 @@ const useScrollRestoration = (
 </script>
 
 <script lang="ts" setup>
-import MessagesScrollerSeparator from './MessagesScrollerSeparator.vue'
+import MessagesScrollerSeparator from '../MessagesScrollerSeparator.vue'
+import { legacyMessageObserverKey } from './observer'
+
+provide(legacyMessageObserverKey, true)
 
 const props = withDefaults(
   defineProps<{
@@ -99,7 +103,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'requestLoadFormer'): void
   (e: 'requestLoadLatter'): void
-  (e: 'resetIsReachedLatest'): void
   (e: 'scrollPassive'): void
 }>()
 
@@ -220,13 +223,12 @@ const requestLoadMessages = () => {
   }
 }
 
-const handleScroll = throttle(17, requestLoadMessages)
+const handleScroll = useThrottleFn(requestLoadMessages, 17)
 
 const visibilitychangeListener = () => {
   if (document.visibilityState === 'visible') {
     requestLoadMessages()
   }
-  emit('resetIsReachedLatest')
 }
 
 useEventListener(document, 'visibilitychange', visibilitychangeListener)

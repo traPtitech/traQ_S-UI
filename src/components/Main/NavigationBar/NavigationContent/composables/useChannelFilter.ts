@@ -1,20 +1,26 @@
-import type { Channel } from '@traptitech/traq'
-
 import type { Ref } from 'vue'
 import { computed, ref } from 'vue'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import type { MatchResult } from '/@/lib/channel'
 import { channelDeepMatching, sortByChannelPath } from '/@/lib/channel'
+import type { NormalizedChannel } from '/@/lib/channelTree'
+import { rootChannelId } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 
-type ChannelMatches = readonly Channel[] | MatchResult<Channel>
+type ChannelMatches =
+  readonly NormalizedChannel[] | MatchResult<NormalizedChannel>
 
-const sameChannels = (left: readonly Channel[], right: readonly Channel[]) =>
+const sameChannels = (
+  left: readonly NormalizedChannel[],
+  right: readonly NormalizedChannel[]
+) =>
   left.length === right.length &&
   left.every((channel, index) => channel === right[index])
 
-const useChannelFilter = (targetChannels: Ref<readonly Channel[]>) => {
+const useChannelFilter = (
+  targetChannels: Ref<readonly NormalizedChannel[]>
+) => {
   const { channelIdToPathString } = useChannelPath()
   const { channelsMap } = useChannelsStore()
 
@@ -25,7 +31,7 @@ const useChannelFilter = (targetChannels: Ref<readonly Channel[]>) => {
     targetChannels.value.filter(channel => channel.name.length === 1)
   )
   const rootChannels = computed(() =>
-    targetChannels.value.filter(c => c.parentId === null)
+    targetChannels.value.filter(c => c.parentId === rootChannelId)
   )
 
   const query = ref('')

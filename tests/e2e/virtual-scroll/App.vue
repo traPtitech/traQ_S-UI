@@ -1,7 +1,7 @@
 <template>
   <div
     :class="$style.harness"
-    :style="{ width: view === 'groups' ? '100%' : `${width}px` }"
+    :style="{ '--harness-width': view === 'groups' ? '100%' : `${width}px` }"
   >
     <div
       v-show="visible"
@@ -10,9 +10,39 @@
       :data-route-path="route.path"
       :class="$style.panel"
     >
-      <RouterView v-if="view === 'groups'" />
-      <ChannelsTab v-else-if="view === 'channels'" data-testid="channels-tab" />
-      <HomeTab v-else-if="view === 'home'" data-testid="home-scroll" />
+      <ChannelMessages
+        v-if="view === 'channel'"
+        channel-id="test"
+        :entry-message-id="entry"
+      />
+      <KeepAlive v-else-if="view === 'messages'">
+        <NativeMessageList
+          v-if="messagesActive"
+          :message-ids="messageIds"
+          :retained-id="retainedId"
+          :entry-message-id="entry"
+          synchronized
+          has-older
+          :has-newer="false"
+          :busy="false"
+          @load="loads++"
+        >
+          <template #default="{ messageId }">
+            <div
+              :style="{ height: 60 + (Number(messageId) % 3) * 12 + 'px' }"
+              :data-loads="loads"
+            >
+              {{ messageId }}
+            </div>
+          </template>
+        </NativeMessageList>
+      </KeepAlive>
+      <RouterView v-else-if="view === 'groups'" />
+      <NavigationContent
+        v-else-if="view === 'channels' || view === 'home'"
+        :current-navigation="view"
+        data-testid="navigation-content"
+      />
       <div
         v-else
         ref="scrollElement"
@@ -46,21 +76,27 @@ import { UserPermission } from '@traptitech/traq'
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ChannelMessages from '/@/components/Main/MainView/MessagesScroller/ChannelMessages.vue'
+import NativeMessageList from '/@/components/Main/MainView/MessagesScroller/NativeMessageList.vue'
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
-import ChannelsTab from '/@/components/Main/NavigationBar/NavigationContent/ChannelsTab.vue'
-import HomeTab from '/@/components/Main/NavigationBar/NavigationContent/HomeTab.vue'
+import NavigationContent from '/@/components/Main/NavigationBar/NavigationContent.vue'
 import { provideNavigationVisibility } from '/@/components/Main/NavigationBar/composables/useNavigationVisibility'
 import GroupCreateModal from '/@/components/Modal/GroupCreateModal/GroupCreateModal.vue'
-import { constructTreeFromIds } from '/@/lib/channelTree'
+import { constructTreeFromIds, rootChannelId } from '/@/lib/channelTree'
 import { isWebKit } from '/@/lib/dom/browser'
 import { renderInline } from '/@/lib/markdown/markdown'
 import { resolveTheme } from '/@/lib/theme/resolve'
 import { getThemeVariables } from '/@/lib/theme/variables'
 import { groupsPath } from '/@/router/groups'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
+import {
+  featureFlagDescriptions,
+  useFeatureFlagSettings
+} from '/@/store/app/featureFlagSettings'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
 import { entityMitt } from '/@/store/entities/mitt'
@@ -87,14 +123,25 @@ channels.bothChannelsMapFetched.value = true
 
 const settings = useBrowserSettings()
 const subscription = useSubscriptionStore()
+const { visibleLatest } = useViewStateSenderStore()
 const { starredChannelSet } = useStarredChannels()
+// フラグの提供期間に依存せず両方の表示を検証する。
+featureFlagDescriptions.message_scroll_anchor.endAt.setFullYear(9999)
+const { updateFeatureFlagStatus } = useFeatureFlagSettings()
 const me = useMeStore()
 const { shouldShowModal, currentState: currentModal } = useModalStore()
 const route = useRoute()
 const router = useRouter()
 
 const generation = ref(0)
-const view = ref<ChannelFixture['view'] | 'groups'>('channels')
+const view = ref<ChannelFixture['view'] | 'groups' | 'messages' | 'channel'>(
+  'channels'
+)
+const messagesActive = ref(true)
+const messageIds = ref<string[]>([])
+const retainedId = ref<string>()
+const entry = ref<string>()
+const loads = ref(0)
 const width = ref(320)
 const visible = ref(true)
 provideNavigationVisibility(visible)
@@ -106,7 +153,7 @@ const scrollElement = ref<HTMLElement | null>(null)
 const roots = computed(() =>
   constructTreeFromIds(
     [...channels.channelsMap.value.values()]
-      .filter(c => c.parentId === null)
+      .filter(c => c.parentId === rootChannelId)
       .map(c => c.id),
     channels.channelsMap.value
   )
@@ -147,6 +194,9 @@ const setUnread = async (count: number) => {
 
 window.virtualScrollHarness = {
   ready,
+  setVirtualTimeline: enabled =>
+    updateFeatureFlagStatus('message_scroll_anchor', enabled),
+  isMonitoring: () => [...visibleLatest.value.values()].includes('test'),
 
   async load(fixture = {}) {
     await ready
@@ -176,6 +226,55 @@ window.virtualScrollHarness = {
     await nextTick()
   },
 
+  setChannelUnread(id) {
+    const since = new Date(id * 1000).toISOString()
+    subscription.unreadChannelsMap.value.set('test', {
+      channelId: 'test',
+      count: 1,
+      oldestMessageId: String(id),
+      since,
+      updatedAt: since,
+      noticeable: false
+    })
+  },
+
+  async loadChannel(id, enabled = true) {
+    await updateFeatureFlagStatus('message_scroll_anchor', enabled)
+    subscription.unreadChannelsMapFetched.value = true
+    if (!me.detail.value) throw new Error('Missing user')
+    useUsersStore().usersMap.value.set('me', me.detail.value)
+    window.virtualScrollHarness.setChannelUnread(30)
+    entry.value = id
+    view.value = 'channel'
+    generation.value++
+    await nextTick()
+  },
+
+  async loadMessages(start, count, id) {
+    entry.value = id
+    loads.value = 0
+    view.value = 'messages'
+    generation.value++
+    await window.virtualScrollHarness.setMessages(start, count)
+  },
+  async setRetainedId(id) {
+    retainedId.value = id
+    await nextTick()
+  },
+  async setMessages(start, count) {
+    messageIds.value = Array.from({ length: count }, (_, i) =>
+      String(start + i)
+    )
+    await nextTick()
+  },
+  async setMessagesActive(active) {
+    messagesActive.value = active
+    await nextTick()
+  },
+  async deleteMessage(id) {
+    messageIds.value = messageIds.value.filter(item => item !== id)
+    await nextTick()
+  },
   async loadGroups({ managesAllGroups = true, path = groupsPath } = {}) {
     await ready
     if (!me.detail.value) throw new Error('Missing logged-in user')
@@ -232,6 +331,8 @@ window.virtualScrollHarness = {
 </script>
 
 <style lang="scss" module>
+@use '/@/components/Main/NavigationBar/channel-list-layout' as *;
+
 :global(html),
 :global(body),
 :global(#app) {
@@ -240,7 +341,10 @@ window.virtualScrollHarness = {
 }
 
 .harness {
-  max-width: 100vw;
+  --panel-width: min(100vw, var(--harness-width));
+  --navigation-content-width: calc(var(--panel-width) - 24px);
+
+  width: var(--panel-width);
   padding: 12px;
   height: 100%;
   background: var(--theme-background-secondary-default);
@@ -260,9 +364,11 @@ window.virtualScrollHarness = {
 }
 
 .scroller {
+  @include channel-list-layout;
+
   height: 100%;
   overflow-y: auto;
-  padding: 0 0 24px 8px;
+  padding-bottom: 24px;
   scrollbar-gutter: stable;
 }
 </style>

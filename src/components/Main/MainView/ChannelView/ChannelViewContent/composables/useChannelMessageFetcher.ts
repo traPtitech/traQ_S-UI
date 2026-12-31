@@ -10,14 +10,14 @@ import {
   watch
 } from 'vue'
 
-import type { MessageScrollerInstance } from '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue'
 import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
 import useMessageFetcher from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
+import type { MessageScrollerInstance } from '/@/components/Main/MainView/MessagesScroller/legacy/LegacyMessagesScroller.vue'
+import { useTimelineReadState } from '/@/composables/message/useTimelineReadState'
 import useMittListener from '/@/composables/utils/useMittListener'
 import apis from '/@/lib/apis'
 import { compareDateString } from '/@/lib/basic/date'
 import { wsListener } from '/@/lib/websocket'
-import { useMessagesView } from '/@/store/domain/messagesView'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
@@ -43,19 +43,13 @@ const useChannelMessageFetcher = (
   }
 ) => {
   const { extendMessagesMap } = useMessagesStore()
-  const { renderMessageContent } = useMessagesView()
-  const {
-    unreadChannelsMap,
-    unreadChannelsMapInitialFetchPromise,
-    deleteUnreadChannelWithSend
-  } = useSubscriptionStore()
+  const { unreadChannelsMapFetched } = useSubscriptionStore()
   const { fetchLimit, waitHeightResolved } = useFetchLimit(
     scrollerRef,
     MESSAGE_HEIGHT
   )
   const loadedMessageLatestDate = ref<Date>()
   const loadedMessageOldestDate = ref<Date>()
-  const unreadSince = ref()
 
   // 最新ページの取得結果と合流できるよう、最新ページの取得・反映を待つ間に届いた新着投稿を保持
   let pendingLiveMessages: Message[] | undefined
@@ -185,29 +179,13 @@ const useChannelMessageFetcher = (
     return messagesAsc.map(message => message.id)
   }
 
-  const onReachedLatest = async () => {
-    // 未読を取得していないと未読を表示できないため
-    await unreadChannelsMapInitialFetchPromise
-
-    const unreadChannel = unreadChannelsMap.value.get(props.channelId)
-    if (unreadChannel) {
-      // 未読表示を**追加してから**未読を削除
-      // 未読の削除は最新メッセージ読み込み完了時
-      unreadSince.value = unreadChannel.since
-    }
-
-    // 未読の削除
-    await deleteUnreadChannelWithSend(props.channelId)
-  }
-
   const messagesFetcher = useMessageFetcher(
     props,
     computed(() => `ch:${props.channelId}`),
     fetchFormerMessages,
     fetchLatterMessages,
     fetchAroundMessages,
-    fetchNewMessages,
-    onReachedLatest
+    fetchNewMessages
   )
 
   const loadLatestMessages = async () => {
@@ -267,7 +245,7 @@ const useChannelMessageFetcher = (
               !latestDate ||
               compareDateString(message.createdAt, latestDate) >= 0
             ) {
-              messagesFetcher.addNewMessage(message.id)
+              messagesFetcher.addNewMessage(message.id, 'message')
             }
           }
         }
@@ -288,7 +266,6 @@ const useChannelMessageFetcher = (
     messagesFetcher.reset()
     loadedMessageOldestDate.value = undefined
     loadedMessageLatestDate.value = undefined
-    unreadSince.value = undefined
   }
 
   const init = () => {
@@ -325,10 +302,7 @@ const useChannelMessageFetcher = (
     pendingLiveMessages?.push(message)
     if (!messagesFetcher.isReachedLatest.value) return
 
-    messagesFetcher.addNewMessage(message.id)
-  })
-  useMittListener(messageMitt, 'updateMessage', async message => {
-    await renderMessageContent(message.id)
+    messagesFetcher.addNewMessage(message.id, 'message')
   })
   useMittListener(messageMitt, 'deleteMessage', messageId => {
     const index = messagesFetcher.messageIds.value.indexOf(messageId)
@@ -339,6 +313,21 @@ const useChannelMessageFetcher = (
     messagesFetcher.loadNewMessages()
   })
 
+  const { firstUnreadId } = useTimelineReadState(props.channelId, () => {
+    if (
+      !messagesFetcher.isReachedLatest.value ||
+      !unreadChannelsMapFetched.value
+    ) {
+      return { type: 'unknown' }
+    }
+
+    const last = messagesFetcher.messageIds.value.at(-1)
+    if (last) return { type: 'visible', id: last }
+    if (messagesFetcher.isLoading.value) return { type: 'unknown' }
+
+    return { type: 'empty' }
+  })
+
   onActivated(() => {
     messagesFetcher.loadNewMessages()
   })
@@ -346,7 +335,7 @@ const useChannelMessageFetcher = (
   return {
     ...messagesFetcher,
     loadLatestMessages,
-    unreadSince
+    firstUnreadId
   }
 }
 

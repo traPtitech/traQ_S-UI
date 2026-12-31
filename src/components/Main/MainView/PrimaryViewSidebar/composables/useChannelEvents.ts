@@ -3,7 +3,7 @@ import type { ChannelEvent } from '@traptitech/traq'
 import type { Ref } from 'vue'
 import { ref, watch } from 'vue'
 
-import { throttle } from 'throttle-debounce'
+import { useThrottleFn } from '@vueuse/core'
 
 import apis from '/@/lib/apis'
 import type { ChannelId } from '/@/types/entity-ids'
@@ -49,7 +49,7 @@ const useChannelEvents = (
     { immediate: true }
   )
 
-  const onScroll = throttle(100, () => {
+  const onScroll = useThrottleFn(() => {
     if (!containerEle.value) return
     if (!hasMore) return
 
@@ -61,7 +61,7 @@ const useChannelEvents = (
     ) {
       fetch(props.channelId, nextOffset)
     }
-  })
+  }, 100)
 
   return { events, onScroll }
 }
