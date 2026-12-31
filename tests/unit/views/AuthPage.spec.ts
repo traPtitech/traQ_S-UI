@@ -16,7 +16,7 @@ import { telemetry } from '/@/lib/telemetry'
 import { setupWebSocket, ws } from '/@/lib/websocket'
 import router, { RouteName } from '/@/router'
 import { sessionInvalidated, useMeStore } from '/@/store/domain/me'
-import useLoginCheck from '/@/views/composables/useLoginCheck'
+import useRequireLogin from '/@/views/composables/useRequireLogin'
 
 vi.mock('/@/lib/telemetry', () => ({
   telemetry: { trackAppStarted: vi.fn() }
@@ -91,6 +91,7 @@ describe('AuthPage', () => {
   }
 
   beforeEach(() => {
+    vi.mocked(setupWebSocket).mockClear()
     vi.mocked(ws.disconnect).mockClear()
     vi.mocked(telemetry.trackAppStarted).mockClear()
     getMe = vi.spyOn(apis, 'getMe').mockRejectedValue({
@@ -220,6 +221,143 @@ describe('AuthPage', () => {
     expect(router.currentRoute.value.fullPath).toBe(returnUrl)
   })
 
+  it('logs navigation errors once after leaving the cached login page', async ({
+    onTestFinished
+  }) => {
+    getMe.mockResolvedValueOnce(meResponse)
+    await router.replace({ name: RouteName.Login })
+    mountPage()
+
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.name).toBe(RouteName.Index)
+    )
+
+    const log = vi.spyOn(console, 'error').mockReturnValue(undefined)
+    const error = new Error('Failed to open the channel')
+
+    onTestFinished(
+      router.beforeResolve(() => {
+        throw error
+      })
+    )
+
+    await expect(router.push('/channels/notification')).rejects.toBe(error)
+    expect(log).toHaveBeenCalledExactlyOnceWith(error)
+  })
+
+  it.for(['abort', 'error'])(
+    'does not retry an automatic redirect after a navigation %s',
+    async (failure, { onTestFinished }) => {
+      getMe.mockResolvedValueOnce(meResponse)
+      await router.replace({ name: RouteName.Login })
+
+      const guard = Promise.withResolvers<boolean>()
+      onTestFinished(router.beforeResolve(() => guard.promise))
+
+      const replace = vi.spyOn(router, 'replace')
+      mountPage()
+      await vi.waitFor(() => expect(replace).toHaveBeenCalledOnce())
+      const navigation = replace.mock.results[0]?.value
+
+      if (failure === 'error') {
+        const log = vi.spyOn(console, 'error').mockReturnValue(undefined)
+        const error = new Error('Failed to load the main page')
+        guard.reject(error)
+        await expect(navigation).rejects.toBe(error)
+        expect(log).toHaveBeenCalledExactlyOnceWith(error)
+      } else {
+        guard.resolve(false)
+        await expect(navigation).resolves.toBeDefined()
+      }
+
+      await flushPromises()
+      expect(getMe).toHaveBeenCalledOnce()
+      expect(router.currentRoute.value.name).toBe(RouteName.Login)
+    }
+  )
+
+  const mountWithPendingLoginCheck = async () => {
+    const session = Promise.withResolvers<typeof meResponse>()
+    getMe.mockReturnValueOnce(session.promise)
+
+    await router.replace({ name: RouteName.Login })
+    mountPage()
+    expect(getMe).toHaveBeenCalledOnce()
+
+    const replace = vi.spyOn(router, 'replace')
+
+    return async () => {
+      session.resolve(meResponse)
+      await vi.waitFor(() =>
+        expect(useMeStore(pinia).authenticatedUserId.value).toBe(me.id)
+      )
+      await flushPromises()
+      expect(replace).not.toHaveBeenCalled()
+    }
+  }
+
+  it('keeps the channel opened before the login check finishes', async () => {
+    const finishLoginCheck = await mountWithPendingLoginCheck()
+
+    await router.push('/channels/notification')
+    await finishLoginCheck()
+
+    expect(router.currentRoute.value.fullPath).toBe('/channels/notification')
+  })
+
+  it.for([
+    { allow: true, expectedPath: '/channels/notification' },
+    { allow: false, expectedPath: '/' }
+  ])(
+    'waits for pending channel navigation before applying the login result (allowed: $allow)',
+    async ({ allow, expectedPath }, { onTestFinished }) => {
+      const finishLoginCheck = await mountWithPendingLoginCheck()
+      const started = Promise.withResolvers<void>()
+      const channel = Promise.withResolvers<boolean>()
+
+      const removeGuard = router.beforeResolve(to => {
+        if (to.name !== RouteName.Channel) return
+
+        started.resolve()
+        return channel.promise
+      })
+      onTestFinished(removeGuard)
+
+      const navigation = router.push('/channels/notification')
+      await started.promise
+      await finishLoginCheck()
+
+      channel.resolve(allow)
+      await navigation
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe(expectedPath)
+      expect(getMe).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('resumes the login check if leaving the page is aborted', async ({
+    onTestFinished
+  }) => {
+    const session = Promise.withResolvers<typeof meResponse>()
+    getMe.mockReturnValueOnce(session.promise)
+
+    await router.replace({ name: RouteName.Login })
+    mountPage()
+
+    const removeGuard = router.beforeResolve(
+      to => to.name !== RouteName.Channel
+    )
+    onTestFinished(removeGuard)
+
+    await router.push('/channels/notification')
+    session.resolve(meResponse)
+
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.name).toBe(RouteName.Index)
+    )
+  })
+
   it('shows consent when already logged in', async () => {
     getMe.mockResolvedValue(meResponse)
     await router.replace({
@@ -257,27 +395,111 @@ describe('AuthPage', () => {
     expect(page.getComponent(AuthenticateMainView).props('show')).toBe(true)
   })
 
-  it('still redirects a logged-out visitor away from a protected page', async () => {
-    const removeRoute = router.addRoute({
-      path: '/auth-test-protected',
-      component: {
-        setup() {
-          useLoginCheck()
-          return () => null
-        }
-      }
-    })
-    try {
-      await router.replace('/auth-test-protected')
-      const page = mountPage()
-      await flushPromises()
-
-      expect(router.currentRoute.value.name).toBe(RouteName.Login)
-      expect(page.getComponent(AuthenticateMainView).props('show')).toBe(true)
-    } finally {
-      removeRoute()
+  const createProtectedPage = () => ({
+    setup() {
+      useRequireLogin()
+      return () => null
     }
   })
+
+  it('still redirects a logged-out visitor away from a protected page', async ({
+    onTestFinished
+  }) => {
+    const path = '/auth-test-protected'
+    onTestFinished(router.addRoute({ path, component: createProtectedPage() }))
+
+    await router.replace(path)
+    const page = mountPage()
+    await vi.waitFor(() =>
+      expect(page.getComponent(AuthenticateMainView).props('show')).toBe(true)
+    )
+
+    expect(router.currentRoute.value.name).toBe(RouteName.Login)
+    expect(router.currentRoute.value.query['redirect']).toBe(path)
+  })
+
+  it('checks the session again when a cached protected page becomes active', async ({
+    onTestFinished
+  }) => {
+    const path = '/auth-test-protected'
+    onTestFinished(router.addRoute({ path, component: createProtectedPage() }))
+    getMe.mockResolvedValueOnce(meResponse)
+
+    await router.replace(path)
+    mountPage()
+    await vi.waitFor(() => expect(setupWebSocket).toHaveBeenCalledOnce())
+
+    await router.push('/')
+    await router.push(path)
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.name).toBe(RouteName.Login)
+    )
+
+    expect(router.currentRoute.value.query['redirect']).toBe(path)
+    expect(setupWebSocket).toHaveBeenCalledOnce()
+  })
+
+  it.for(['leave', 'reuse', 'abort', 'error'])(
+    'waits for navigation before redirecting an expired session (%s)',
+    async (outcome, { onTestFinished }) => {
+      const settings = '/auth-test-settings?tab=browser'
+      const channel = '/auth-test-channel'
+      const source = createProtectedPage()
+      const target = outcome === 'reuse' ? source : createProtectedPage()
+      onTestFinished(
+        router.addRoute({ path: '/auth-test-settings', component: source })
+      )
+      onTestFinished(router.addRoute({ path: channel, component: target }))
+
+      const session = Promise.withResolvers<typeof meResponse>()
+      getMe.mockReturnValueOnce(session.promise)
+      await router.replace(settings)
+      mountPage()
+      expect(getMe).toHaveBeenCalledOnce()
+
+      const replace = vi.spyOn(router, 'replace')
+      const started = Promise.withResolvers<void>()
+      const guard = Promise.withResolvers<boolean>()
+      onTestFinished(
+        router.beforeResolve(to => {
+          if (to.path !== channel) return
+
+          started.resolve()
+          return guard.promise
+        })
+      )
+
+      const navigation = router.push(channel)
+      await started.promise
+
+      // 同時に実行中の fetchMe を共有し、認証結果がストアに反映されるまで待つ。
+      const loginCheck = useMeStore(pinia).fetchMe(false)
+      session.reject({ isAxiosError: true, response: { status: 401 } })
+      await loginCheck
+      await flushPromises()
+      expect(replace).not.toHaveBeenCalled()
+
+      if (outcome === 'error') {
+        vi.spyOn(console, 'error').mockReturnValue(undefined)
+        const error = new Error('Failed to load channel')
+        guard.reject(error)
+        await expect(navigation).rejects.toBe(error)
+      } else {
+        guard.resolve(outcome !== 'abort')
+        await navigation
+      }
+
+      await vi.waitFor(() =>
+        expect(router.currentRoute.value.name).toBe(RouteName.Login)
+      )
+
+      const stayed = outcome === 'abort' || outcome === 'error'
+      expect(replace).toHaveBeenCalledOnce()
+      expect(router.currentRoute.value.query['redirect']).toBe(
+        stayed ? settings : channel
+      )
+    }
+  )
 
   it('refreshes once after overlapping profile updates', async ({
     onTestFinished
@@ -386,7 +608,7 @@ describe('AuthPage', () => {
     wrapper = mount(
       {
         setup() {
-          useLoginCheck()
+          useRequireLogin()
           return () => null
         }
       },

@@ -11,7 +11,7 @@ import { useRoute } from 'vue-router'
 import ShareTargetComponent from '/@/components/ShareTarget/ShareTarget.vue'
 import { getFirstQuery } from '/@/lib/basic/url'
 
-import useLoginCheck from './composables/useLoginCheck'
+import useRequireLogin from './composables/useRequireLogin'
 
 const route = useRoute()
 const query = computed(() => route.query)
@@ -19,7 +19,7 @@ const title = computed(() => getFirstQuery(query.value['title']) ?? undefined)
 const text = computed(() => getFirstQuery(query.value['text']) ?? undefined)
 const url = computed(() => getFirstQuery(query.value['url']) ?? undefined)
 
-useLoginCheck()
+useRequireLogin()
 </script>
 
 <style lang="scss" module>

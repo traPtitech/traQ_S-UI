@@ -6,7 +6,7 @@
 <script lang="ts" setup>
 import GroupManager from '/@/components/GroupManager/GroupManager.vue'
 
-import useLoginCheck from './composables/useLoginCheck'
+import useRequireLogin from './composables/useRequireLogin'
 
-const { isLoginCheckDone } = useLoginCheck()
+const { isLoginCheckDone } = useRequireLogin()
 </script>
