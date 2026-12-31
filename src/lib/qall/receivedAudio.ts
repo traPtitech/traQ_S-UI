@@ -71,19 +71,23 @@ export class ReceivedAudio {
   }
 
   play(track: Track, element: HTMLMediaElement, volume: number): Voice {
-    // chromeだと一回要素に入れないと上手く再生してくれない
-    track.attach(element)
+    // 同じ端末の画面共有は1つのMediaStreamにまとまって届き、最初の音声しか鳴らせない
+    const stream = new MediaStream([track.mediaStreamTrack])
     // 出力先が決まる前や、contextからも鳴らすときに、要素から鳴らさない
     element.muted = true
+    // chromeだと一回要素に入れないと上手く再生してくれない。
+    // track.attach()でつなぐと、デバイスの抜き差しでLiveKitにも出力先を変えられる
+    element.srcObject = stream
+    resumePlayer(element)
     const playing = this.webAudio
-      ? this.playThroughContext(this.webAudio, track, volume)
+      ? this.playThroughContext(this.webAudio, stream, volume)
       : this.playThroughElement(element, volume)
     const voice: Voice = {
       setVolume: playing.setVolume,
       stop: () => {
         if (!this.voices.delete(voice)) return
         playing.stop()
-        track.detach(element)
+        element.srcObject = null
       }
     }
     this.voices.add(voice)
@@ -101,15 +105,12 @@ export class ReceivedAudio {
 
   private playThroughContext(
     { context, master }: { context: AudioContext; master: GainNode },
-    track: Track,
+    stream: MediaStream,
     volume: number
   ): Voice {
     const gain = context.createGain()
     gain.gain.value = volume
-    // 同じ端末の画面共有は1つのMediaStreamにまとまって届き、最初の音声しか鳴らせない
-    const source = context.createMediaStreamSource(
-      new MediaStream([track.mediaStreamTrack])
-    )
+    const source = context.createMediaStreamSource(stream)
     source.connect(gain)
     const connect = () => gain.connect(master)
     // 決め直している間も鳴っている音声は止めないので、masterは前のスピーカーにつながっている
