@@ -1,0 +1,12 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -27,7 +27,7 @@
+   "typescript": {
+     "contentMapper": {
+       "exec": [
+-        "node",
++        "bun",
+         "start.js"
+       ],
+       "extensions": [

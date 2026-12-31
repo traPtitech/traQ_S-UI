@@ -7,7 +7,7 @@ describe('E2E backend origin', () => {
 
   it('requires the isolated environment to supply a backend', () => {
     vi.stubEnv('E2E_BACKEND_URL', undefined)
-    expect(getBackendOrigin).toThrow('npm run test:e2e')
+    expect(getBackendOrigin).toThrow('bun run test:e2e')
   })
 
   it('accepts the dynamically published local backend port', () => {
