@@ -83,6 +83,37 @@ beforeEach(() => {
 })
 enableAutoUnmount(afterEach)
 
+it('keeps initially subscribed users first when opening a shared list', async () => {
+  usersMap.value.set('bob', {
+    id: 'bob',
+    name: 'bob',
+    displayName: 'Bob',
+    iconFileId: 'bob-icon',
+    state: UserAccountState.active,
+    bot: false
+  })
+  onTestFinished(() => {
+    usersMap.value.delete('bob')
+  })
+  getSubscribers.mockResolvedValueOnce({ data: ['bob'] })
+  mountList()
+  await flushPromises()
+
+  const modal = mountList()
+  const order = () =>
+    modal.findAll('[role="switch"]').map(item => item.attributes('aria-label'))
+  const bob = modal.get('[aria-label="bobの通知設定"]')
+
+  expect(order()).toEqual(['bobの通知設定', 'aliceの通知設定'])
+  expect(bob.attributes('aria-checked')).toBe('true')
+
+  await bob.trigger('click')
+  await flushPromises()
+
+  expect(bob.attributes('aria-checked')).toBe('false')
+  expect(order()).toEqual(['bobの通知設定', 'aliceの通知設定'])
+})
+
 it('refreshes the thread list on a parent force change but not a topic edit', async () => {
   const wrapper = mountList()
   await flushPromises()

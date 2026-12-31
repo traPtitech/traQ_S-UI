@@ -53,11 +53,15 @@ const canEdit = computed(() =>
 )
 
 const initialSubscribers = ref<ReadonlySet<UserId>>(new Set())
-watch(subscribers, (newVal, oldVal) => {
-  if (oldVal === undefined && newVal) {
-    initialSubscribers.value = newVal
-  }
-})
+watch(
+  subscribers,
+  (newVal, oldVal) => {
+    if (oldVal === undefined && newVal) {
+      initialSubscribers.value = newVal
+    }
+  },
+  { immediate: true }
+)
 
 const allUsersWithoutMe = useUserList(
   computed(() => ['inactive', 'bot', ...(myId.value ? [myId.value] : [])])
