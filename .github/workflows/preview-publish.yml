@@ -87,8 +87,8 @@ jobs:
 
             const pending = process.env.PREVIEW_STATE === 'pending'
             const message = pending
-              ? `Preview for ${run.head_sha} → [Review deployments](${url})`
-              : `Preview (prod) → ${prod}\nPreview (dev) → ${dev}`
+              ? `Review deployments: ${url}`
+              : `Preview (prod): ${prod}\nPreview (dev): ${dev}`
             const body = `${marker}\n${message}`
 
             const comments = await github.paginate(github.rest.issues.listComments, issue)
