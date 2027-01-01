@@ -1,39 +1,51 @@
-import { onActivated, onBeforeMount, ref } from 'vue'
+import { onActivated, onDeactivated, onWatcherCleanup, ref, watch } from 'vue'
 
-import { setupWebSocket } from '/@/lib/websocket'
-import router, { RouteName } from '/@/router'
+import { isNavigating } from '/@/router'
 import { sessionInvalidated, useMeStore } from '/@/store/domain/me'
 
-/**
- * @param afterCheck ログイン確認後、ログインしていたら実行される
- */
-const useLoginCheck = (afterCheck?: () => void) => {
+const useLoginCheck = (
+  applyResult: (isLoggedIn: boolean) => void,
+  pageKey?: () => string
+) => {
   const { fetchMe } = useMeStore()
-  const isLoginCheckDone = ref(false)
+  const active = ref(true)
+  const pendingResult = ref<boolean>()
 
-  const hook = async () => {
-    // 不整合の防止のため常にリクエストを送る
-    const result = await fetchMe(false)
-    if (result === sessionInvalidated) return
+  onActivated(() => {
+    active.value = true
+  })
 
-    if (!result) {
-      router.replace({
-        name: RouteName.Login,
-        query: { redirect: `${location.pathname}${location.search}` }
+  onDeactivated(() => {
+    active.value = false
+  })
+
+  watch(
+    [active, () => pageKey?.()],
+    async ([isActive]) => {
+      if (!isActive) return
+
+      let stale = false
+
+      onWatcherCleanup(() => {
+        stale = true
+        pendingResult.value = undefined
       })
-    } else {
-      await setupWebSocket()
 
-      afterCheck?.()
-    }
+      const result = await fetchMe(false)
+      if (stale || result === sessionInvalidated) return
 
-    isLoginCheckDone.value = true
-  }
+      pendingResult.value = result !== undefined
+    },
+    { immediate: true }
+  )
 
-  onBeforeMount(hook)
-  onActivated(hook)
+  watch([pendingResult, isNavigating], ([isLoggedIn, navigating]) => {
+    if (!active.value || navigating || isLoggedIn === undefined) return
 
-  return { isLoginCheckDone }
+    // 自動リダイレクトが失敗しても同じ認証結果を再適用しないようにする。
+    pendingResult.value = undefined
+    applyResult(isLoggedIn)
+  })
 }
 
 export default useLoginCheck

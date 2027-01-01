@@ -13,7 +13,7 @@ import { useStampPalettesStore } from '/@/store/entities/stampPalettes'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 
-import useLoginCheck from './useLoginCheck'
+import useRequireLogin from './useRequireLogin'
 
 const useInitialFetch_ = () => {
   const { fetchUsers } = useUsersStore()
@@ -55,7 +55,7 @@ const useInitialFetch = (afterLoginCheck: () => void) => {
   const initialFetch = useInitialFetch_()
   const initialFetchCompleted = ref(false)
 
-  useLoginCheck(() => {
+  useRequireLogin(() => {
     if (initialFetchCompleted.value) return
 
     initialFetchCompleted.value = true

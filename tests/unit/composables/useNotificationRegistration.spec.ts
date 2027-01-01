@@ -8,6 +8,7 @@ import { createPinia, disposePinia } from 'pinia'
 import NotificationState from '/@/components/Settings/BrowserTab/NotificationState.vue'
 import { key, storeName } from '/@/composables/storage/useIndexedDbValue'
 import { provideNotificationRegistration } from '/@/composables/useNotificationRegistration'
+import { setupNotificationNavigation } from '/@/lib/notification/navigation'
 import { createStoreWithMigrations } from '/@/lib/storage/indexedDb'
 import { RouteName } from '/@/router'
 import { useMeStore } from '/@/store/domain/me'
@@ -34,7 +35,7 @@ vi.mock('/@/lib/apis', () => ({
 vi.mock('/@/lib/websocket', () => ({
   wsListener: { on: vi.fn() },
   ws: { disconnect: vi.fn() },
-  setupWebSocket: vi.fn()
+  setupWebSocket: vi.fn().mockResolvedValue(undefined)
 }))
 vi.mock('/@/lib/telemetry', () => ({ telemetry: { trackAppStarted: vi.fn() } }))
 vi.mock('firebase/app', () => ({ initializeApp: () => ({}) }))
@@ -127,6 +128,7 @@ const setup = async (
     ]
   })
 
+  setupNotificationNavigation(router)
   await router.push('/settings/browser')
   const wrapper = mount(App, {
     global: {

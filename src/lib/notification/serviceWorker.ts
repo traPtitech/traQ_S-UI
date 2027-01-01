@@ -1,13 +1,6 @@
 import { useEventListener } from '@vueuse/core'
 
-import router from '/@/router'
-
 import { type OnCanUpdate, setupUpdateToast } from './updateToast'
-
-export type ServiceWorkerNavigateMessage = {
-  type: 'navigate'
-  to: string
-}
 
 export type GetServiceWorker = () => Promise<ServiceWorkerRegistration>
 
@@ -40,17 +33,6 @@ export const setupServiceWorker = (
   onCanUpdate: OnCanUpdate
 ): GetServiceWorker | undefined => {
   if (import.meta.env.DEV || !navigator.serviceWorker) return
-
-  navigator.serviceWorker.addEventListener(
-    'message',
-    ({ data }: MessageEvent<ServiceWorkerNavigateMessage>) => {
-      if (data.type === 'navigate') {
-        // 同じ場所に移動しようとした際のエラーを消す
-        // eslint-disable-next-line @typescript-eslint/no-empty-function
-        router.push(data.to).catch(() => {})
-      }
-    }
-  )
 
   const registerWorker = async () => {
     const registration = await navigator.serviceWorker.register('/sw.js', {

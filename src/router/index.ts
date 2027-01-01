@@ -1,4 +1,5 @@
-import type { RouteRecordRaw } from 'vue-router'
+import { computed, nextTick, shallowRef } from 'vue'
+import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
 import { createRouter, createWebHistory } from 'vue-router'
 
 import { getServerRequestUrl } from '/@/lib/apis'
@@ -128,13 +129,37 @@ const router = createRouter({
   history: routerHistory,
   routes
 })
-router.beforeEach((to, _from) => {
+
+// 遷移先の読み込み中も currentRoute は遷移元を指す。
+const pendingRoute = shallowRef<RouteLocationNormalized>()
+export const isNavigating = computed(() => pendingRoute.value !== undefined)
+
+router.beforeEach(to => {
   // trailing slashを消す
   if (to.path !== '/' && to.path.endsWith('/')) {
     return { path: to.path.slice(0, -1), query: to.query, hash: to.hash }
   }
-  return true
 })
+
+router.beforeEach(to => {
+  pendingRoute.value = to
+})
+
+const finishNavigation = async (to: RouteLocationNormalized) => {
+  // keep-alive の遷移元が非アクティブになってから認証結果を適用する。
+  await nextTick()
+  if (pendingRoute.value === to) pendingRoute.value = undefined
+}
+
+router.afterEach(finishNavigation)
+router.onError((error, to) => {
+  finishNavigation(to)
+
+  // onError を登録すると Vue Router がエラーを出力しなくなるため、テレメトリ用にここで記録する。
+  // eslint-disable-next-line no-console
+  console.error(error)
+})
+
 installFileModalHistoryGuard(router)
 
 // 外部認証を利用してログインして戻ってきたときに、
