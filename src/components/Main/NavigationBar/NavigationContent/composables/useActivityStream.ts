@@ -5,7 +5,7 @@ import { onActivated, onMounted, ref, watch } from 'vue'
 import useMittListener from '/@/composables/utils/useMittListener'
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
-import { setTimelineStreamingState } from '/@/lib/websocket'
+import { setTimelineStreamingState, wsListener } from '/@/lib/websocket'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -133,7 +133,7 @@ const useActivityStream = () => {
     }
   })
 
-  useMittListener(messageMitt, 'reconnect', async () => {
+  useMittListener(wsListener, 'ready', async () => {
     subscribe()
     await fetch()
   })

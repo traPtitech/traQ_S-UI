@@ -76,6 +76,8 @@ import { UserPermission } from '@traptitech/traq'
 import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import type { Emitter } from 'mitt'
+
 import ChannelMessages from '/@/components/Main/MainView/MessagesScroller/ChannelMessages.vue'
 import NativeMessageList from '/@/components/Main/MainView/MessagesScroller/NativeMessageList.vue'
 import ChannelTree from '/@/components/Main/NavigationBar/ChannelList/ChannelTree.vue'
@@ -87,18 +89,21 @@ import { isWebKit } from '/@/lib/dom/browser'
 import { renderInline } from '/@/lib/markdown/markdown'
 import { resolveTheme } from '/@/lib/theme/resolve'
 import { getThemeVariables } from '/@/lib/theme/variables'
+import { wsListener } from '/@/lib/websocket'
 import { groupsPath } from '/@/router/groups'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import {
   featureFlagDescriptions,
   useFeatureFlagSettings
 } from '/@/store/app/featureFlagSettings'
+import { useChannelMessagesCache } from '/@/store/domain/channelMessagesCache'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
+import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import { entityMitt } from '/@/store/entities/mitt'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
@@ -192,6 +197,12 @@ const setUnread = async (count: number) => {
   await nextTick()
 }
 
+const socketEvents = wsListener as typeof wsListener &
+  Emitter<{
+    open: void
+    ready: void
+  }>
+
 window.virtualScrollHarness = {
   ready,
   setVirtualTimeline: enabled =>
@@ -235,6 +246,22 @@ window.virtualScrollHarness = {
       since,
       updatedAt: since,
       noticeable: false
+    })
+  },
+
+  signalSocketOpen: () => socketEvents.emit('open'),
+  signalSocketReady: () => socketEvents.emit('ready'),
+
+  prefetchChannel() {
+    void useChannelMessagesCache().prefetchLatest('test')
+  },
+
+  receiveMessage(message) {
+    useMessagesStore().extendMessagesMap([message])
+    messageMitt.emit('addMessage', {
+      message,
+      isCiting: false,
+      sequence: Number(message.id)
     })
   },
 

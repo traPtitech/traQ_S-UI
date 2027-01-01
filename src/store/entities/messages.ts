@@ -14,7 +14,6 @@ import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { MessageId, StampId } from '/@/types/entity-ids'
 
 type MessageEventMap = {
-  reconnect: void
   addMessage: { message: Message; isCiting: boolean; sequence: number }
   updateMessage: Message
   deleteMessage: MessageId
@@ -328,10 +327,6 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
 
   wsListener.on('reconnect', () => {
     optimisticStamps.length = 0
-  })
-
-  wsListener.on('ready', () => {
-    messageMitt.emit('reconnect')
   })
 
   return {

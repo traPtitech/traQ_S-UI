@@ -55,7 +55,9 @@ const timeline = useChannelTimeline(props.channelId, props.entryMessageId)
 const visibleId = ref<MessageId>()
 const { firstUnreadId } = useTimelineReadState(props.channelId, () => {
   const { ids, hasNewer, synchronized } = timeline.state
-  if (!synchronized || hasNewer) return { type: 'unknown' }
+  if (timeline.syncPending.value || !synchronized || hasNewer) {
+    return { type: 'unknown' }
+  }
 
   const last = ids.at(-1)
   if (!last) return { type: 'empty' }
