@@ -1,10 +1,28 @@
-import { nextTick, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 
 import { shallowMount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 
 import boolAttr from '/@/bool-attr'
 import MainPage from '/@/views/MainPage.vue'
+
+// 設定の読み込みがテストの終わりまでに済まないことがあるので、保存領域を使わない
+vi.mock('/@/composables/storage/useLocalStorage', () => ({
+  default: (
+    _name: string,
+    _version: number,
+    _migrations: unknown,
+    v: object
+  ) => [reactive({ ...v }), Promise.resolve()]
+}))
+vi.mock('/@/composables/storage/useIndexedDbValue', () => ({
+  default: (
+    _name: string,
+    _version: number,
+    _migrations: unknown,
+    v: object
+  ) => [reactive({ ...v }), ref(false), Promise.resolve()]
+}))
 
 const route = vi.hoisted(() => ({ state: {} as { view: string } }))
 vi.mock('/@/views/composables/useRouteWatcher', () => ({
@@ -59,7 +77,7 @@ describe('MainPage', () => {
     expect(wrapper.findComponent({ name: 'MainView' }).exists()).toBe(true)
 
     route.state.view = 'not-found'
-    await nextTick()
+    await vi.dynamicImportSettled()
 
     expect(wrapper.findComponent({ name: 'MainView' }).exists()).toBe(false)
     expect(wrapper.getComponent({ name: 'QallAudio' }).vm).toBe(audio.vm)
