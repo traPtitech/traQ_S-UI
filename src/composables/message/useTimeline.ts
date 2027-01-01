@@ -4,26 +4,24 @@ import { useEventListener } from '@vueuse/core'
 
 import useMittListener from '/@/composables/utils/useMittListener'
 import { channelSource, clipsSource } from '/@/lib/timeline/sources'
-import {
-  type TimelineSnapshot,
-  type TimelineSource,
-  createTimeline
-} from '/@/lib/timeline/timeline'
+import { type TimelineSource, createTimeline } from '/@/lib/timeline/timeline'
 import { wsListener } from '/@/lib/websocket'
-import { useChannelSnapshots } from '/@/store/domain/channelSnapshots'
+import { useChannelMessagesCache } from '/@/store/domain/channelMessagesCache'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, ClipFolderId, MessageId } from '/@/types/entity-ids'
+
+import { useChannelMessageSync } from './useChannelMessageSync'
 
 // 展開済みの本文をすべて DOM に残すため、表示する履歴の件数を制限する。
 const MAX_RENDERED_MESSAGES = 300
 
-const useTimeline = (source: TimelineSource, snapshot?: TimelineSnapshot) => {
+const useTimeline = (source: TimelineSource) => {
   const { messagesMap, extendMessagesMap, createMessageOwner } =
     useMessagesStore()
   const timeline = createTimeline(
     source,
     { messagesMap: messagesMap.value, extendMessagesMap, createMessageOwner },
-    { snapshot, limit: MAX_RENDERED_MESSAGES }
+    { limit: MAX_RENDERED_MESSAGES }
   )
 
   useMittListener(messageMitt, 'deleteMessage', timeline.remove)
@@ -37,19 +35,20 @@ export const useChannelTimeline = (
   channelId: ChannelId,
   entryId?: MessageId
 ) => {
-  const snapshots = useChannelSnapshots()
+  const cache = useChannelMessagesCache()
   const timeline = useTimeline(
-    channelSource(channelId, entryId),
-    entryId ? undefined : snapshots.restore(channelId)
+    channelSource(channelId, cache.openLatest, entryId)
   )
 
-  watchEffect(() => snapshots.remember(channelId, timeline.state))
+  watchEffect(() => cache.remember(channelId, timeline.state))
 
-  useMittListener(messageMitt, 'addMessage', ({ message }) => {
-    if (message.channelId === channelId) timeline.append(message)
-  })
+  const syncPending = useChannelMessageSync(
+    () => channelId,
+    timeline.append,
+    timeline.reconnect,
+    () => !entryId && timeline.state.failed === 'initial'
+  )
 
-  useMittListener(messageMitt, 'reconnect', timeline.reconnect)
   useEventListener(document, 'visibilitychange', () => {
     if (document.visibilityState === 'visible') void timeline.reconnect()
   })
@@ -63,7 +62,7 @@ export const useChannelTimeline = (
     deactivated = false
   })
 
-  return timeline
+  return { ...timeline, syncPending }
 }
 
 export const useClipsTimeline = (folderId: ClipFolderId) => {

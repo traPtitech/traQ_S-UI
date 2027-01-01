@@ -14,8 +14,7 @@ import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { MessageId, StampId } from '/@/types/entity-ids'
 
 type MessageEventMap = {
-  reconnect: void
-  addMessage: { message: Message; isCiting: boolean }
+  addMessage: { message: Message; isCiting: boolean; sequence: number }
   updateMessage: Message
   deleteMessage: MessageId
   pinMessage: Message
@@ -236,10 +235,14 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
     }
   }
 
+  let creationSequence = 0
+  const getCreationSequence = () => creationSequence
+
   wsListener.on('MESSAGE_CREATED', async ({ id, is_citing }) => {
+    const sequence = ++creationSequence
     const message = await fetchMessage({ messageId: id })
     if (messagesMap.value.has(id)) {
-      messageMitt.emit('addMessage', { message, isCiting: is_citing })
+      messageMitt.emit('addMessage', { message, isCiting: is_citing, sequence })
     }
   })
   wsListener.on('MESSAGE_UPDATED', async ({ id }) => {
@@ -316,14 +319,19 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
   wsListener.on('MESSAGE_UNPINNED', ({ message_id }) => {
     unpinMessage(message_id)
   })
-  // reconnect時のメッセージの再取得処理はそれぞれの方で行う
+  wsListener.on('reset', () => {
+    pending.clear()
+    optimisticStamps.length = 0
+    messagesMap.value.clear()
+  })
+
   wsListener.on('reconnect', () => {
     optimisticStamps.length = 0
-    messageMitt.emit('reconnect')
   })
 
   return {
     messagesMap,
+    getCreationSequence,
     createMessageOwner: cache.createOwner,
     extendMessagesMap,
     fetchMessage,

@@ -22,6 +22,9 @@ const { mockGetRecommendations, mockGetHistory } = vi.hoisted(() => ({
   mockGetHistory: vi.fn<() => Promise<HistoryResponse>>()
 }))
 
+vi.mock('/@/lib/websocket', () => ({
+  wsListener: { on: vi.fn(), off: vi.fn() }
+}))
 vi.mock('/@/lib/apis', () => ({
   default: {
     getMyStampRecommendations: mockGetRecommendations,

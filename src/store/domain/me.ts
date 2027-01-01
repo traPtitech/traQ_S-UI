@@ -11,7 +11,7 @@ import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
 import { wait } from '/@/lib/basic/timer'
 import { telemetry } from '/@/lib/telemetry'
-import { ws, wsListener } from '/@/lib/websocket'
+import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { UserId } from '/@/types/entity-ids'
 
@@ -143,7 +143,6 @@ const useMeStorePinia = defineStore('domain/me', () => {
     await apis.logout(undefined, allSession)
 
     authenticatedUserId.value = undefined
-    ws.disconnect()
     await restored
     state.detail = undefined
 

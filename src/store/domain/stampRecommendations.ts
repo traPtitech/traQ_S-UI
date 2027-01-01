@@ -3,11 +3,11 @@ import { computed, ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
-import { createSingleflight } from '/@/lib/basic/async'
 import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
 import { useStampHistory } from '/@/store/domain/stampHistory'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { StampId } from '/@/types/entity-ids'
 
 const useStampRecommendationsPinia = defineStore(
@@ -45,21 +45,20 @@ const useStampRecommendationsPinia = defineStore(
       )
     }
 
-    const syncStampRecommendations = createSingleflight(async () => {
-      const { data } = await apis.getMyStampRecommendations()
-      stampToRecommendationScore.value = new Map(
-        data.map(h => [h.stampId, h.score])
-      )
-      stampRecommendationsFetched.value = true
+    const fetchStampRecommendations = useSyncedSnapshot({
+      fetched: stampRecommendationsFetched,
+      load: async () => (await apis.getMyStampRecommendations()).data,
+      apply: data => {
+        stampToRecommendationScore.value = new Map(
+          data.map(h => [h.stampId, h.score])
+        )
+      },
+      clear: () => {
+        stampToRecommendationScore.value.clear()
+        recentlyRecorded.clear()
+      },
+      syncOnReady: false
     })
-
-    const fetchStampRecommendations = async ({
-      ignoreCache = false
-    }: { ignoreCache?: boolean } = {}) => {
-      if (!ignoreCache && stampRecommendationsFetched.value) return
-
-      await syncStampRecommendations()
-    }
 
     return {
       stampRecommendations,

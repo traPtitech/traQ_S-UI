@@ -20,6 +20,171 @@ const message = (id: number) => {
 
 for (const enabled of [false, true]) {
   test(
+    'ready 前の新着で補完開始位置を進めず、補完中の再接続後も既読を保留する (FF=' +
+      enabled +
+      ')',
+    async ({ page }) => {
+      const first = Promise.withResolvers<void>()
+      const second = Promise.withResolvers<void>()
+      const cursors: (string | null)[] = []
+      const reads: string[] = []
+      const monitoring = () =>
+        page.evaluate(() => window.virtualScrollHarness.isMonitoring())
+
+      await page.route('**/api/v3/users/me/unread/test?until=*', route => {
+        reads.push(
+          new URL(route.request().url()).searchParams.get('until') ?? ''
+        )
+        return route.fulfill({ status: 204 })
+      })
+      await page.route('**/api/v3/users/me/unread', route =>
+        route.fulfill({
+          json: [
+            {
+              channelId: 'test',
+              count: 1,
+              oldestMessageId: '61',
+              since: message(61).createdAt,
+              updatedAt: message(61).createdAt,
+              noticeable: false
+            }
+          ]
+        })
+      )
+      await page.route('**/api/v3/channels/test/messages?*', async route => {
+        const params = new URL(route.request().url()).searchParams
+        const headers = { 'x-traq-more': 'false' }
+        if (params.get('order') === 'desc') {
+          await route.fulfill({ json: [message(60)], headers })
+          return
+        }
+
+        cursors.push(params.get('since'))
+        const initial = cursors.length === 1
+        await (initial ? first : second).promise
+        await route.fulfill({
+          json: initial ? [message(61), message(62)] : [message(63)],
+          headers
+        })
+      })
+
+      await page.evaluate(
+        enabled => window.virtualScrollHarness.loadChannel(undefined, enabled),
+        enabled
+      )
+      await expect.poll(() => reads).toEqual(['60'])
+      await page.evaluate(post => {
+        const harness = window.virtualScrollHarness
+        harness.signalSocketOpen()
+        harness.setChannelUnread(61)
+        harness.receiveMessage(post)
+      }, message(62))
+      expect(await monitoring()).toBe(false)
+      await expect(page.getByText('Message 62')).toHaveCount(0)
+      expect(cursors).toEqual([])
+
+      await page.evaluate(() => window.virtualScrollHarness.signalSocketReady())
+      await expect.poll(() => cursors).toEqual([message(60).createdAt])
+      await page.evaluate(post => {
+        const harness = window.virtualScrollHarness
+        harness.signalSocketOpen()
+        harness.receiveMessage(post)
+      }, message(64))
+      first.resolve()
+      await expect(page.getByText('Message 61')).toBeInViewport()
+      await expect(page.getByText('Message 64')).toHaveCount(0)
+      expect(await monitoring()).toBe(false)
+      expect(reads).toEqual(['60'])
+
+      await page.evaluate(() => window.virtualScrollHarness.signalSocketReady())
+      await expect
+        .poll(() => cursors)
+        .toEqual([message(60).createdAt, message(62).createdAt])
+      expect(reads).toEqual(['60'])
+      second.resolve()
+
+      for (const id of [60, 61, 62, 63, 64]) {
+        await expect(page.getByText('Message ' + id)).toBeInViewport()
+      }
+      await expect.poll(monitoring).toBe(true)
+      await expect.poll(() => reads.at(-1)).toBe('64')
+    }
+  )
+
+  test(
+    '先読み中に届いた投稿を表示開始後に回収し、仮表示中は既読にしない (FF=' +
+      enabled +
+      ')',
+    async ({ page }) => {
+      const prefetch = Promise.withResolvers<void>()
+      const latest = Promise.withResolvers<void>()
+      const reads: string[] = []
+      const orders: string[] = []
+      const missed = { ...message(30), content: 'Message 30' }
+
+      await page.route(
+        '**/api/v3/users/me/unread/test?until=*',
+        async route => {
+          reads.push(
+            new URL(route.request().url()).searchParams.get('until') ?? ''
+          )
+          await route.fulfill({ status: 204 })
+        }
+      )
+      await page.route('**/api/v3/channels/test/messages?*', async route => {
+        const first = orders.length === 0
+        orders.push(
+          new URL(route.request().url()).searchParams.get('order') ?? ''
+        )
+        await (first ? prefetch : latest).promise
+        await route.fulfill({
+          json: first ? [message(29)] : [missed, message(29)],
+          headers: { 'x-traq-more': 'false' }
+        })
+      })
+
+      await page.evaluate(() => window.virtualScrollHarness.prefetchChannel())
+      await expect.poll(() => orders).toEqual(['desc'])
+
+      await page.evaluate(
+        async ({ missed, enabled }) => {
+          window.virtualScrollHarness.receiveMessage(missed)
+          await window.virtualScrollHarness.loadChannel(undefined, enabled)
+        },
+        { missed, enabled }
+      )
+      await expect.poll(() => orders).toEqual(['desc', 'desc'])
+
+      prefetch.resolve()
+      await expect(
+        page.getByText('Message 29', { exact: true })
+      ).toBeInViewport()
+      expect(
+        await page.evaluate(() => window.virtualScrollHarness.isMonitoring())
+      ).toBe(false)
+      expect(reads).toEqual([])
+
+      await page.evaluate(
+        message => window.virtualScrollHarness.receiveMessage(message),
+        message(31)
+      )
+      await expect(page.getByText('Message 31', { exact: true })).toHaveCount(0)
+      expect(reads).toEqual([])
+
+      latest.resolve()
+      await expect(
+        page.getByText('Message 30', { exact: true })
+      ).toBeInViewport()
+      await expect(
+        page.getByText('Message 31', { exact: true })
+      ).toBeInViewport()
+      await expect.poll(() => reads).toHaveLength(1)
+      expect(['30', '31']).toContain(reads[0])
+      expect(orders).toHaveLength(2)
+    }
+  )
+
+  test(
     'フォーカス復帰まで既読と Monitoring を保留する (FF=' + enabled + ')',
     async ({ page }) => {
       const reads: string[] = []
@@ -64,6 +229,232 @@ for (const enabled of [false, true]) {
     }
   )
 }
+
+test('仮想スクロールで初回取得に失敗した後、新着で最新ページを再取得する', async ({
+  page
+}) => {
+  const retry = Promise.withResolvers<void>()
+  const orders: (string | null)[] = []
+  const reads: string[] = []
+
+  await page.route('**/api/v3/users/me/unread/test?until=*', route => {
+    reads.push(new URL(route.request().url()).searchParams.get('until') ?? '')
+    return route.fulfill({ status: 204 })
+  })
+
+  await page.route('**/api/v3/channels/test/messages?*', async route => {
+    orders.push(new URL(route.request().url()).searchParams.get('order'))
+    if (orders.length === 1) return route.fulfill({ status: 503 })
+
+    await retry.promise
+    return route.fulfill({
+      json: [message(61), message(60)],
+      headers: { 'x-traq-more': 'false' }
+    })
+  })
+
+  await page.evaluate(() => window.virtualScrollHarness.loadChannel())
+  const reload = page.getByRole('button', { name: 'メッセージを再読み込み' })
+  await expect(reload).toBeVisible()
+
+  await page.evaluate(
+    post => window.virtualScrollHarness.receiveMessage(post),
+    message(61)
+  )
+  await expect.poll(() => orders).toEqual(['desc', 'desc'])
+  await page.evaluate(
+    post => window.virtualScrollHarness.receiveMessage(post),
+    message(62)
+  )
+  await expect(page.getByText('Message 62')).toHaveCount(0)
+  expect(reads).toEqual([])
+
+  retry.resolve()
+
+  for (const id of [60, 61, 62]) {
+    await expect(page.getByText('Message ' + id)).toBeInViewport()
+  }
+
+  await expect(reload).toHaveCount(0)
+  await expect.poll(() => reads).toEqual(['62'])
+  expect(orders).toEqual(['desc', 'desc'])
+})
+
+test('旧表示で補完が失敗しても保留した新着をきっかけに再取得し、欠けた投稿を表示してから既読にする', async ({
+  page
+}) => {
+  const retry = Promise.withResolvers<void>()
+  const cursors: (string | null)[] = []
+  const reads: string[] = []
+
+  await page.route('**/api/v3/users/me/unread/test?until=*', route => {
+    reads.push(new URL(route.request().url()).searchParams.get('until') ?? '')
+    return route.fulfill({ status: 204 })
+  })
+
+  await page.route('**/api/v3/channels/test/messages?*', async route => {
+    const params = new URL(route.request().url()).searchParams
+    const headers = { 'x-traq-more': 'false' }
+    if (params.get('order') === 'desc') {
+      return route.fulfill({ json: [message(60)], headers })
+    }
+
+    cursors.push(params.get('since'))
+    if (cursors.length === 1) return route.fulfill({ status: 503 })
+
+    await retry.promise
+    return route.fulfill({ json: [message(61), message(62)], headers })
+  })
+
+  await page.evaluate(() =>
+    window.virtualScrollHarness.loadChannel(undefined, false)
+  )
+  await expect.poll(() => reads).toEqual(['60'])
+
+  await page.evaluate(post => {
+    const harness = window.virtualScrollHarness
+    harness.signalSocketOpen()
+    harness.receiveMessage(post)
+    harness.signalSocketReady()
+  }, message(62))
+
+  await expect
+    .poll(() => cursors)
+    .toEqual([message(60).createdAt, message(60).createdAt])
+  await page.evaluate(() => window.virtualScrollHarness.setChannelUnread(61))
+  await expect(page.getByText('Message 62')).toHaveCount(0)
+  expect(
+    await page.evaluate(() => window.virtualScrollHarness.isMonitoring())
+  ).toBe(false)
+  expect(reads).toEqual(['60'])
+
+  retry.resolve()
+  await expect(page.getByText('Message 61')).toBeInViewport()
+  await expect(page.getByText('Message 62')).toBeInViewport()
+  await expect.poll(() => reads).toEqual(['60', '62'])
+})
+
+test('旧表示の再接続後も閲覧位置を保ち、末尾では高さ変更に追従する', async ({
+  page
+}) => {
+  await page.route('**/api/v3/users/me/unread/test?until=*', route =>
+    route.fulfill({ status: 204 })
+  )
+  await page.route('**/api/v3/ogp?*', route =>
+    route.fulfill({ json: { type: 'empty' } })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', route => {
+    const order = new URL(route.request().url()).searchParams.get('order')
+    return route.fulfill({
+      json:
+        order === 'asc'
+          ? [{ ...message(61), content: 'https://example.com/61' }]
+          : Array.from({ length: 30 }, (_, i) => message(60 - i)),
+      headers: { 'x-traq-more': 'false' }
+    })
+  })
+
+  await page.addStyleTag({
+    content: '[data-message-id] { min-height: 160px }'
+  })
+
+  await page.evaluate(() =>
+    window.virtualScrollHarness.loadChannel(undefined, false)
+  )
+  const scroll = page.getByTestId('legacy-messages-scroll')
+  const latest = scroll.locator('[data-message-id="61"]')
+  const position = () =>
+    scroll.evaluate(async el => {
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      return el.scrollTop
+    })
+
+  await expect(scroll.locator('[data-message-id="60"]')).toBeInViewport()
+  await scroll.evaluate(el => {
+    el.scrollTop = 350
+  })
+  expect(await position()).toBe(350)
+
+  await page.evaluate(() => window.virtualScrollHarness.signalSocketReady())
+  await expect(latest).toBeAttached()
+  expect(await position()).toBe(350)
+
+  await latest.evaluate(el => {
+    el.style.minHeight = '300px'
+  })
+  expect(await position()).toBe(350)
+
+  const first = scroll.locator('[data-message-id]').first()
+  await first.evaluate(el => {
+    el.style.minHeight = '300px'
+  })
+  expect(await position()).toBe(490)
+
+  await scroll.evaluate(el => {
+    el.scrollTop = el.scrollHeight
+  })
+  const bottom = await position()
+  await latest.evaluate(el => {
+    el.style.minHeight = '440px'
+  })
+  expect(await position()).toBe(bottom + 140)
+})
+
+test('旧表示でリンク先の上の投稿が伸びても、過去ログを追加しても閲覧位置を保つ', async ({
+  page
+}) => {
+  const history = Promise.withResolvers<void>()
+  await page.route('**/api/v3/messages/50', route =>
+    route.fulfill({ json: message(50) })
+  )
+  await page.route('**/api/v3/channels/test/messages?*', async route => {
+    const params = new URL(route.request().url()).searchParams
+    const newer = params.get('order') === 'asc'
+    const older = !newer && params.get('until') !== message(50).createdAt
+    if (older) await history.promise
+
+    const start = older ? 39 : 49
+    await route.fulfill({
+      json: Array.from({ length: 10 }, (_, i) =>
+        message(newer ? 51 + i : start - i)
+      ),
+      headers: { 'x-traq-more': String(!older) }
+    })
+  })
+
+  await page.addStyleTag({ content: '[data-message-id] { min-height: 120px }' })
+  await page.evaluate(() =>
+    window.virtualScrollHarness.loadChannel('50', false)
+  )
+  const scroll = page.getByTestId('legacy-messages-scroll')
+  const entry = scroll.getByText('Message 50', { exact: true })
+  await expect(entry).toBeInViewport()
+  const before = await entry.evaluate(el => el.getBoundingClientRect().top)
+
+  await scroll.locator('[data-message-id="49"]').evaluate(el => {
+    el.style.minHeight = '360px'
+  })
+  const topAfterLayout = async (el: Element) => {
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+    return el.getBoundingClientRect().top
+  }
+
+  const after = await entry.evaluate(topAfterLayout)
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(1)
+
+  const first = scroll.getByText('Message 40', { exact: true })
+  await scroll.evaluate(el => {
+    el.scrollTop = 0
+  })
+  await expect(first).toBeInViewport()
+  const top = await first.evaluate(el => el.getBoundingClientRect().top)
+  history.resolve()
+  await expect(scroll.locator('[data-message-id="39"]')).toBeAttached()
+  const afterLoad = await first.evaluate(topAfterLayout)
+  expect(Math.abs(afterLoad - top)).toBeLessThanOrEqual(1)
+})
 
 test('フラグ切り替え時は表示中の実装だけが履歴を取得し、既読を重複送信しない', async ({
   page

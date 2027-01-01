@@ -19,6 +19,7 @@ const defaultOptions: Options = {
 }
 
 interface EventMap {
+  open: Event
   message: CustomEvent<unknown>
   disconnect: CustomEvent<number | undefined>
   reconnect: Event
@@ -141,14 +142,15 @@ export default class AutoReconnectWebSocket {
             return
           }
 
-          if (this.reconnecting) {
-            this.eventTarget.dispatchEvent(new Event('reconnect'))
-          }
-
           this.replayArgs.forEach((args, command) => {
             this.sendImmediately([command, ...args])
           })
           this.startHeartbeat()
+          this.eventTarget.dispatchEvent(new Event('open'))
+
+          if (this.reconnecting) {
+            this.eventTarget.dispatchEvent(new Event('reconnect'))
+          }
         },
         { once: true }
       )

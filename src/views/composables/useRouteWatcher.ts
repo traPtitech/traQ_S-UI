@@ -20,6 +20,7 @@ import router, {
 } from '/@/router'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useChannelTree } from '/@/store/domain/channelTree'
+import { useMeStore } from '/@/store/domain/me'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useClipFoldersStore } from '/@/store/entities/clipFolders'
 import { useMessagesStore } from '/@/store/entities/messages'
@@ -371,6 +372,22 @@ const useRouteWatcher = () => {
   // 初回同期も `immediate: true` にはせず trigger 側で行う
   // (401 で `?file=` が消えるのを防ぐ)
   let isInitialized = false
+
+  const { authenticatedUserId } = useMeStore()
+
+  watch(
+    authenticatedUserId,
+    (_, previous) => {
+      if (!previous) return
+
+      screenRouteGeneration++
+      isInitialized = false
+      validatedFileId = undefined
+      state.isInitialView = true
+      state.view = 'none'
+    },
+    { flush: 'sync' }
+  )
 
   const onFileQueryChange = async (fileId: string | undefined) => {
     if (!fileId) {

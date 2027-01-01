@@ -1,4 +1,5 @@
 import AutoReconnectWebSocket from '/@/lib/websocket/AutoReconnectWebSocket'
+import { createWebSocketListener } from '/@/lib/websocket/WebSocketListener'
 
 class MockWebSocket extends EventTarget {
   static readonly CONNECTING = 0
@@ -61,6 +62,46 @@ describe('AutoReconnectWebSocket heartbeat', () => {
     await connected
     return { socket, ws }
   }
+
+  it('synchronizes once per connection after the replayed commands are acknowledged', async () => {
+    const ws = new AutoReconnectWebSocket('ws://example.com', undefined, {
+      minReconnectionDelay: 1
+    })
+    const listener = createWebSocketListener(ws)
+    const open = vi.fn()
+    const ready = vi.fn()
+    const reset = vi.fn()
+    listener.on('open', open)
+    listener.on('ready', ready)
+    listener.on('reset', reset)
+    ws.sendCommand('viewstate', 'channel', 'stale')
+
+    const connected = ws.connect()
+
+    for (const index of [0, 1]) {
+      const socket = MockWebSocket.instances[index]
+      if (!socket) throw new Error('WebSocket was not created')
+
+      socket.open()
+      await connected
+      expect(open).toHaveBeenCalledTimes(index + 1)
+      expect(listener.waitingForPing).toBe(true)
+      expect(socket.sent).toEqual(['viewstate:channel:stale', 'ping'])
+      socket.receive('{"type":"USER_ONLINE","body":{"id":"user"}}')
+      expect(ready).toHaveBeenCalledTimes(index)
+
+      socket.receive('{"type":"PING","body":null}')
+      socket.receive('{"type":"PING","body":null}')
+      expect(ready).toHaveBeenCalledTimes(index + 1)
+      expect(listener.waitingForPing).toBe(false)
+
+      socket.close()
+      await vi.advanceTimersByTimeAsync(1)
+    }
+
+    ws.disconnect()
+    expect(reset).toHaveBeenCalledOnce()
+  })
 
   it('keeps the connection when the server answers ping', async () => {
     const { socket, ws } = await connect()

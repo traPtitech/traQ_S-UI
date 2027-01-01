@@ -29,7 +29,7 @@ export const fetchWithCacheStrategy = async <K, V>(
   map: Ref<Map<K, V>>,
   key: K,
   fetched: boolean,
-  initialFetchPromise: Promise<void>,
+  initialFetchPromise: PromiseLike<void>,
   fetch: (key: K) => Promise<[AxiosResponse<V>, boolean]>,
   set: (res: V) => void
 ): Promise<V> => {

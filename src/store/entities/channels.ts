@@ -10,9 +10,11 @@ import { arrayToMap } from '/@/lib/basic/map'
 import { channelIdToPathString } from '/@/lib/channel'
 import type { NormalizedChannel } from '/@/lib/channelTree'
 import { rootChannelId } from '/@/lib/channelTree'
+import { measureStartup } from '/@/lib/startup'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { useTrueChangedPromise } from '/@/store/utils/promise'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { ChannelId, DMChannelId, UserId } from '/@/types/entity-ids'
 
 import { entityMitt } from './mitt'
@@ -55,7 +57,6 @@ const wouldCreateCycle = (
   return false
 }
 
-const getChannels = createSingleflight(apis.getChannels.bind(apis))
 const getUserDMChannel = createSingleflight(apis.getUserDMChannel.bind(apis))
 
 const useChannelsStorePinia = defineStore('entities/channels', () => {
@@ -100,27 +101,22 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     return dmChannel.id
   }
 
-  const fetchChannels = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && bothChannelsMapFetched.value) {
-      return [channelsMap.value, dmChannelsMap.value]
-    }
-
-    const [{ data: channels }, shared] = await getChannels(true)
-
-    if (!shared) {
-      channelsMap.value = arrayToMap(
-        channels.public.map(normalizeChannel),
-        'id'
-      )
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- includeDM=trueなので
-      dmChannelsMap.value = arrayToMap(channels.dm!, 'id')
-      bothChannelsMapFetched.value = true
+  const fetchChannels = useSyncedSnapshot({
+    fetched: bothChannelsMapFetched,
+    load: async () => (await apis.getChannels(true)).data,
+    apply: data => {
+      channelsMap.value = arrayToMap(data.public.map(normalizeChannel), 'id')
+      dmChannelsMap.value = arrayToMap(data.dm ?? [], 'id')
       entityMitt.emit('setChannels')
-    }
-    return [channelsMap, dmChannelsMap]
-  }
+      measureStartup('channels')
+    },
+    clear: () => {
+      channelsMap.value = new Map()
+      dmChannelsMap.value = new Map()
+      entityMitt.emit('setChannels')
+    },
+    changes: ['CHANNEL_CREATED', 'CHANNEL_UPDATED', 'CHANNEL_DELETED']
+  })
 
   const addChannel = async ({
     channelId,
@@ -214,9 +210,6 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
   })
   wsListener.on('CHANNEL_DELETED', ({ id }) => {
     deleteChannel(id)
-  })
-  wsListener.on('reconnect', () => {
-    fetchChannels({ ignoreCache: true })
   })
 
   return {

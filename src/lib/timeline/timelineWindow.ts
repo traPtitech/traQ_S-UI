@@ -8,6 +8,7 @@ import type {
   MessageCache,
   TimelineCursor,
   TimelinePage,
+  TimelineSnapshot,
   TimelineSource,
   TimelineState
 } from './timeline'
@@ -19,10 +20,16 @@ export const createTimelineWindow = (
   limit: number
 ) => {
   const owner = cache.createMessageOwner()
-  for (const id of state.ids) owner.add(id)
 
   let anchor: MessageId | undefined
   let newerOffset = 0
+
+  const preview = (snapshot: TimelineSnapshot) => {
+    for (const id of snapshot.ids) owner.add(id)
+
+    state.ids = snapshot.ids
+    state.hasOlder = snapshot.hasOlder
+  }
 
   const cursor = (edge: 'oldest' | 'newest'): TimelineCursor | undefined => {
     const older = edge === 'oldest'
@@ -147,6 +154,7 @@ export const createTimelineWindow = (
 
   return {
     cursor,
+    preview,
     append,
     remove,
     applyPage,

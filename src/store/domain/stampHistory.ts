@@ -5,6 +5,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import apis from '/@/lib/apis'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { StampId } from '/@/types/entity-ids'
 
 const useStampHistoryPinia = defineStore('domain/stampHistory', () => {
@@ -26,17 +27,20 @@ const useStampHistoryPinia = defineStore('domain/stampHistory', () => {
   const upsertLocalStampHistory = (stampId: StampId, datetime: Date) => {
     stampHistory.value.set(stampId, datetime)
   }
-  const fetchStampHistory = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && stampHistoryFetched.value) return
 
-    const { data } = await apis.getMyStampHistory()
-    stampHistory.value = new Map(
-      data.map(h => [h.stampId, new Date(h.datetime)])
-    )
-    stampHistoryFetched.value = true
-  }
+  const fetchStampHistory = useSyncedSnapshot({
+    fetched: stampHistoryFetched,
+    load: async () => (await apis.getMyStampHistory()).data,
+    apply: data => {
+      stampHistory.value = new Map(
+        data.map(h => [h.stampId, new Date(h.datetime)])
+      )
+    },
+    clear: () => {
+      stampHistory.value.clear()
+    },
+    syncOnReady: false
+  })
 
   return {
     recentStampIds,
