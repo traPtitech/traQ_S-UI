@@ -11,7 +11,16 @@ import { fileMetaOptions, ogpOptions } from '/@/queries/messageResources'
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { MessageId } from '/@/types/entity-ids'
 
-export type LoadingDirection = 'former' | 'latter' | 'around' | 'latest'
+export type LoadingDirection =
+  'former' | 'latter' | 'around' | 'latest' | 'refresh'
+
+type LatestState =
+  'initial' | 'initialFailed' | 'reached' | 'hasNewer' | 'refreshFailed'
+
+export interface MessagePage {
+  ids: MessageId[]
+  hasNewer: boolean
+}
 
 export interface FetchLimit {
   fetchLimit: Readonly<Ref<number>>
@@ -28,14 +37,12 @@ const useMessageFetcher = (
    */
   id: Ref<string>,
   fetchFormerMessages: (isReachedEnd: Ref<boolean>) => Promise<MessageId[]>,
-  fetchLatterMessages:
-    ((isReachedLatest: Ref<boolean>) => Promise<MessageId[]>) | undefined,
+  fetchLatterMessages: (() => Promise<MessagePage | undefined>) | undefined,
   fetchAroundMessages:
     | ((
         entryMessage: Message,
-        isReachedLatest: Ref<boolean>,
         isReachedEnd: Ref<boolean>
-      ) => Promise<MessageId[]>)
+      ) => Promise<MessagePage | undefined>)
     | undefined
 ) => {
   const { fetchMessage, createMessageOwner, messagesMap } = useMessagesStore()
@@ -61,7 +68,12 @@ const useMessageFetcher = (
 
   const messageIds = ref<MessageId[]>([])
   const isReachedEnd = ref(false)
-  const isReachedLatest = ref(false)
+  const latestState = ref<LatestState>('initial')
+  const needsInitialPage = computed(
+    () =>
+      latestState.value === 'initial' || latestState.value === 'initialFailed'
+  )
+  const isReachedLatest = computed(() => latestState.value === 'reached')
   const pendingRefresh = ref<symbol>()
   const isSynchronized = computed(
     () => isReachedLatest.value && !pendingRefresh.value
@@ -128,9 +140,15 @@ const useMessageFetcher = (
     resetLoadState()
     messageIds.value = []
     isReachedEnd.value = false
-    isReachedLatest.value = false
+    latestState.value = props.entryMessageId ? 'hasNewer' : 'initial'
     isInitialLoad.value = false
     lastLoadingDirection.value = 'latest'
+  }
+
+  const restore = (ids: readonly MessageId[]) => {
+    for (const id of ids) owner.add(id)
+
+    messageIds.value = [...ids]
   }
 
   const onLoadFormerMessagesRequest = async () => {
@@ -182,20 +200,15 @@ const useMessageFetcher = (
         const entryMessage = await fetchMessage({ messageId })
         if (!entryMessage) return
 
-        const newMessageIds = await fetchAroundMessages(
-          entryMessage,
-          isReachedLatest,
-          isReachedEnd
-        )
-        await renderMessageFromIds(newMessageIds)
-        return newMessageIds
+        return fetchAroundMessages(entryMessage, isReachedEnd)
       },
-      newMessageIds => {
-        if (!newMessageIds) return
+      page => {
+        if (!page) return
 
         isInitialLoad.value = false
         lastLoadingDirection.value = 'around'
-        messageIds.value = newMessageIds
+        messageIds.value = page.ids
+        latestState.value = page.hasNewer ? 'hasNewer' : 'reached'
       }
     )
   }
@@ -231,28 +244,28 @@ const useMessageFetcher = (
         if (pendingRefresh.value !== request) return
       }
 
-      if (mode === 'refresh' && !isReachedLatest.value) return
+      if (needsInitialPage.value) return
+      if (mode === 'refresh' && latestState.value === 'hasNewer') return
 
-      await runMessageLoad(
-        async () => {
-          const ids = await fetchLatterMessages(isReachedLatest)
-          await renderMessageFromIds(ids)
-          return ids
-        },
-        newMessageIds => {
-          const ids = [...messageIds.value]
+      await runMessageLoad(fetchLatterMessages, page => {
+        if (!page) return
 
-          for (const id of newMessageIds) {
-            insertNewMessage(ids, id, 'message')
-          }
+        const ids = [...messageIds.value]
 
-          isInitialLoad.value = false
-          lastLoadingDirection.value = 'latter'
-          messageIds.value = ids
+        for (const id of page.ids) {
+          insertNewMessage(ids, id, 'message')
         }
-      )
+
+        isInitialLoad.value = false
+        lastLoadingDirection.value = mode === 'refresh' ? 'refresh' : 'latter'
+        messageIds.value = ids
+        latestState.value = page.hasNewer ? 'hasNewer' : 'reached'
+      })
     } catch (error) {
-      if (pendingRefresh.value === request) isReachedLatest.value = false
+      if (pendingRefresh.value === request && mode === 'refresh') {
+        latestState.value = 'refreshFailed'
+      }
+
       throw error
     } finally {
       if (pendingRefresh.value === request) pendingRefresh.value = undefined
@@ -280,7 +293,7 @@ const useMessageFetcher = (
     if (props.entryMessageId) {
       onLoadAroundMessagesRequest(props.entryMessageId)
     } else {
-      isReachedLatest.value = true
+      latestState.value = 'reached'
       onLoadLatestMessagesRequest()
     }
   }
@@ -288,12 +301,15 @@ const useMessageFetcher = (
   return {
     messageIds,
     isReachedEnd,
+    latestState,
+    needsInitialPage,
     isReachedLatest,
     isSynchronized,
     isLoading,
     isInitialLoad,
     lastLoadingDirection,
     reset,
+    restore,
     init,
     runMessageLoad,
     waitForMessageLoad,

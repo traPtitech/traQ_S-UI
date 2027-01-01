@@ -2,28 +2,27 @@ import type { User } from '@traptitech/traq'
 
 import { ref } from 'vue'
 
+import { flushPromises } from '@vue/test-utils'
+import type { Emitter } from 'mitt'
 import { type Pinia, createPinia } from 'pinia'
 
 import type { NormalizedChannel } from '/@/lib/channelTree'
+import { wsListener } from '/@/lib/websocket'
 import { useRoomsStore } from '/@/store/domain/rooms'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useUsersStore } from '/@/store/entities/users'
 
-const { listeners, mockGetRooms } = vi.hoisted(() => ({
-  listeners: new Map<string, (event: unknown) => void>(),
-  mockGetRooms: vi.fn()
-}))
+const { mockGetRooms } = vi.hoisted(() => ({ mockGetRooms: vi.fn() }))
 
 vi.mock('/@/lib/apis', () => ({ default: { getRooms: mockGetRooms } }))
-vi.mock('/@/lib/websocket', () => ({
-  wsListener: {
-    on: (name: string, handler: (event: unknown) => void) => {
-      listeners.set(name, handler)
-    }
-  }
+vi.mock('/@/lib/websocket', async () => ({
+  wsListener: (await import('mitt')).default()
 }))
 vi.mock('/@/store/entities/channels', () => ({ useChannelsStore: vi.fn() }))
 vi.mock('/@/store/entities/users', () => ({ useUsersStore: vi.fn() }))
+
+const events = wsListener as typeof wsListener &
+  Emitter<Record<string, unknown>>
 
 const channelId = '0193b7a5-6d5c-7c2e-8a3b-2f7f0e1a2b3c'
 const userId = '0193b7a5-6d5c-7c2e-8a3b-2f7f0e1a2b3d'
@@ -50,6 +49,7 @@ describe('useRoomsStore', () => {
   let pinia: Pinia
 
   beforeEach(() => {
+    events.all.clear()
     pinia = createPinia()
     usersMap.value = new Map()
     vi.mocked(useChannelsStore, { partial: true }).mockReturnValue({
@@ -78,7 +78,7 @@ describe('useRoomsStore', () => {
   it('does not show a call where only a sound effect is left', () => {
     const { rooms } = useRoomsStore(pinia)
     const update = (identities: string[]) =>
-      listeners.get('QALL_ROOM_STATE_CHANGED')?.({
+      events.emit('QALL_ROOM_STATE_CHANGED', {
         roomStates: [
           {
             ...roomState,
@@ -96,65 +96,59 @@ describe('useRoomsStore', () => {
     expect(rooms.value).toEqual([])
   })
 
-  it('keeps a websocket update that arrived while fetching', async () => {
-    let resolveFetch: (value: unknown) => void = () => undefined
-    mockGetRooms.mockReturnValue(
-      new Promise(resolve => {
-        resolveFetch = resolve
-      })
-    )
+  it('does not bring back the calls of a request older than a websocket update', async () => {
+    const requests = [
+      Promise.withResolvers<unknown>(),
+      Promise.withResolvers<unknown>()
+    ]
+    requests.forEach(({ promise }) => mockGetRooms.mockReturnValueOnce(promise))
     const { rooms, fetchRooms } = useRoomsStore(pinia)
 
     const fetching = fetchRooms()
-    expect(mockGetRooms).toHaveBeenCalledOnce()
-    listeners.get('QALL_ROOM_STATE_CHANGED')?.({ roomStates: [] })
-    resolveFetch({ data: [roomState] })
-    await fetching
+    events.emit('QALL_ROOM_STATE_CHANGED', { roomStates: [] })
+    requests[0]?.resolve({ data: [roomState] })
+    await flushPromises()
+    expect(rooms.value).toEqual([])
 
-    expect(rooms.value).toHaveLength(0)
+    requests[1]?.resolve({ data: [] })
+    await fetching
+    expect(rooms.value).toEqual([])
   })
 
-  it.each([
-    ['before', [0, 1]],
-    ['after', [1, 0]]
-  ])(
-    'drops people who left while disconnected when the old request finishes %s the new one',
-    async (_, order) => {
-      usersMap.value = new Map([[userId, { id: userId } as User]])
-      const requests: ((value: unknown) => void)[] = []
-      mockGetRooms.mockImplementation(
-        () => new Promise(resolve => requests.push(resolve))
-      )
-      const { rooms, fetchRooms } = useRoomsStore(pinia)
-      const fetching = fetchRooms()
+  it('drops a call that ended while disconnected', async () => {
+    mockGetRooms
+      .mockResolvedValueOnce({ data: [roomState] })
+      .mockResolvedValueOnce({ data: [] })
+    const { rooms, fetchRooms } = useRoomsStore(pinia)
+    await fetchRooms()
+    expect(rooms.value).toHaveLength(1)
 
-      listeners.get('reconnect')?.(undefined)
-      expect(requests).toHaveLength(2)
-      const responses = [{ data: [roomState] }, { data: [] }]
-      for (const index of order) {
-        requests[index]?.(responses[index])
-        await new Promise(resolve => setTimeout(resolve, 0))
-      }
-      await fetching
-
-      expect(rooms.value).toEqual([])
-    }
-  )
+    events.emit('ready', undefined)
+    await flushPromises()
+    expect(rooms.value).toEqual([])
+  })
 
   it('shows the calls of the first request when the one after a reconnect fails', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    let resolveFirst: (value: unknown) => void = () => undefined
+    const first = Promise.withResolvers<unknown>()
     mockGetRooms
-      .mockReturnValueOnce(new Promise(resolve => (resolveFirst = resolve)))
+      .mockReturnValueOnce(first.promise)
       .mockRejectedValueOnce(new Error('offline'))
     const { rooms, fetchRooms } = useRoomsStore(pinia)
     const fetching = fetchRooms()
 
-    listeners.get('reconnect')?.(undefined)
-    await new Promise(resolve => setTimeout(resolve, 0))
-    resolveFirst({ data: [roomState] })
-    await fetching
+    events.emit('ready', undefined)
+    first.resolve({ data: [roomState] })
+    await expect(fetching).rejects.toThrow('offline')
 
     expect(rooms.value).toHaveLength(1)
+  })
+
+  it('does not keep the calls after the user has changed', async () => {
+    mockGetRooms.mockResolvedValue({ data: [roomState] })
+    const { rooms, fetchRooms } = useRoomsStore(pinia)
+    await fetchRooms()
+
+    events.emit('reset', undefined)
+    expect(rooms.value).toEqual([])
   })
 })

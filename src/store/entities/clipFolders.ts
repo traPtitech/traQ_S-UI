@@ -10,13 +10,13 @@ import { arrayToMap } from '/@/lib/basic/map'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { useTrueChangedPromise } from '/@/store/utils/promise'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { ClipFolderId } from '/@/types/entity-ids'
 
 import type { CacheStrategy } from './utils'
 import { fetchWithCacheStrategy } from './utils'
 
 const getClipFolder = createSingleflight(apis.getClipFolder.bind(apis))
-const getClipFolders = createSingleflight(apis.getClipFolders.bind(apis))
 
 const useClipFoldersStorePinia = defineStore('entities/clipFolders', () => {
   const clipFoldersMap = ref(new Map<ClipFolderId, ClipFolder>())
@@ -46,21 +46,21 @@ const useClipFoldersStorePinia = defineStore('entities/clipFolders', () => {
     return clipFolder
   }
 
-  const fetchClipFolders = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && clipFoldersMapFetched.value) {
-      return clipFoldersMap.value
-    }
-
-    const [{ data: clipFolders }, shared] = await getClipFolders()
-    const newClipFoldersMap = arrayToMap(clipFolders, 'id')
-    if (!shared) {
-      clipFoldersMap.value = newClipFoldersMap
-      clipFoldersMapFetched.value = true
-    }
-    return newClipFoldersMap
-  }
+  const fetchClipFolders = useSyncedSnapshot({
+    fetched: clipFoldersMapFetched,
+    load: async () => (await apis.getClipFolders()).data,
+    apply: data => {
+      clipFoldersMap.value = arrayToMap(data, 'id')
+    },
+    clear: () => {
+      clipFoldersMap.value = new Map()
+    },
+    changes: [
+      'CLIP_FOLDER_CREATED',
+      'CLIP_FOLDER_UPDATED',
+      'CLIP_FOLDER_DELETED'
+    ]
+  })
 
   wsListener.on('CLIP_FOLDER_CREATED', ({ id }) => {
     fetchClipFolder({ clipFolderId: id })
@@ -73,9 +73,6 @@ const useClipFoldersStorePinia = defineStore('entities/clipFolders', () => {
   })
   wsListener.on('CLIP_FOLDER_DELETED', ({ id }) => {
     clipFoldersMap.value.delete(id)
-  })
-  wsListener.on('reconnect', () => {
-    fetchClipFolders({ ignoreCache: true })
   })
 
   return {
