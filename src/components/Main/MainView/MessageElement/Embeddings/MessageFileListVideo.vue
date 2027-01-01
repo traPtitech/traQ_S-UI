@@ -50,7 +50,7 @@ const thumbnailStyle = computed(() => {
   if (!width || !height) return undefined
   return {
     width: width + 'px',
-    '--video-aspect-ratio': 'auto ' + width + ' / ' + height
+    '--video-aspect-ratio': width + ' / ' + height
   }
 })
 
