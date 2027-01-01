@@ -1,6 +1,8 @@
 import { computed, reactive } from 'vue'
 
 import { useQall } from '/@/composables/qall/useQall'
+import useChannelsWithNotification from '/@/composables/subscription/useChannelsWithNotification'
+import useEnsureThread from '/@/composables/useEnsureThread'
 import { isDefined } from '/@/lib/basic/array'
 import type { ThemeClaim } from '/@/lib/styles'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
@@ -83,19 +85,20 @@ export const ephemeralItems: Record<
 
 const useNavigationSelectorEntry = () => {
   const { unreadChannelsMap } = useSubscriptionStore()
-  const { channelsMap, dmChannelsMap } = useChannelsStore()
+  useEnsureThread(() => [...unreadChannelsMap.value.keys()])
+  const { hasHomeNotification } = useChannelsWithNotification()
+  const { dmChannelsMap } = useChannelsStore()
   const { hasInputChannel } = useMessageInputStateStore()
   const { fileId } = useAudioController()
   const { getQallingState } = useQall()
   const { primaryView } = useMainViewStore()
 
-  const unreadChannels = computed(() => [...unreadChannelsMap.value.values()])
   const notificationState = reactive({
-    channel: computed(() =>
-      unreadChannels.value.some(c => channelsMap.value.has(c.channelId))
-    ),
+    channel: hasHomeNotification,
     dm: computed(() =>
-      unreadChannels.value.some(c => dmChannelsMap.value.has(c.channelId))
+      [...unreadChannelsMap.value.keys()].some(id =>
+        dmChannelsMap.value.has(id)
+      )
     )
   })
   const entries = computed(() => createItems(notificationState))
