@@ -1,8 +1,20 @@
+import { packageManager } from '../package.json'
+
 const registry = 'https://registry.npmjs.org'
+
+export function assertBunVersion(version: string) {
+  const actual = `bun@${version}`
+
+  if (actual !== packageManager) {
+    throw new Error(`Expected ${packageManager}, got ${actual}`)
+  }
+}
 
 export const scanner: Bun.Security.Scanner = {
   version: '1',
   async scan({ packages }) {
+    assertBunVersion(Bun.version)
+
     const advisories: Bun.Security.Advisory[] = []
 
     for (const pkg of packages) {

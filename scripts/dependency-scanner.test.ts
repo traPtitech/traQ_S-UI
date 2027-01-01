@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
-import { scanner } from './dependency-scanner'
+import { packageManager } from '../package.json'
+import { assertBunVersion, scanner } from './dependency-scanner'
 
 const registryPackage = {
   name: 'vue-select',
@@ -8,6 +9,12 @@ const registryPackage = {
   requestedRange: '4.0.0-beta.6',
   tarball: 'https://registry.npmjs.org/vue-select/-/vue-select-4.0.0-beta.6.tgz'
 }
+
+test('rejects a Bun version different from packageManager', () => {
+  expect(() => assertBunVersion('0.0.0')).toThrow(
+    `Expected ${packageManager}, got bun@0.0.0`
+  )
+})
 
 test('accepts registry prereleases and aliases', async () => {
   const packages = [
