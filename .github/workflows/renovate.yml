@@ -7,8 +7,12 @@ on:
     branches: [master]
     paths:
       - '**/package.json'
-      - '**/package-lock.json'
-      - '.node-version'
+      - '**/bun.lock'
+      - 'bunfig.toml'
+      - 'mise.toml'
+      - 'patches/**'
+      - 'scripts/dependency-scanner.ts'
+      - '.github/actions/**'
       - 'Dockerfile'
       - '.github/workflows/**'
       - '.github/renovate.json'
@@ -98,7 +102,7 @@ jobs:
                 commit.files?.length !== 2 ||
                 !commit.files.every(file =>
                   file.status === 'modified' &&
-                  ['package.json', 'package-lock.json'].includes(file.filename)
+                  ['package.json', 'bun.lock'].includes(file.filename)
                 )
               ) {
                 continue

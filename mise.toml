@@ -1,2 +1,2 @@
-[settings]
-idiomatic_version_file_enable_tools = ["node", "npm"]
+[tools]
+bun = "1.5.0"
