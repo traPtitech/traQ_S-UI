@@ -11,7 +11,7 @@ import useLoginCheck from './useLoginCheck'
 const useRequireLogin = (afterCheck?: () => void) => {
   const isLoginCheckDone = ref(false)
 
-  useLoginCheck(async isLoggedIn => {
+  useLoginCheck(isLoggedIn => {
     if (!isLoggedIn) {
       router.replace({
         name: RouteName.Login,
@@ -21,7 +21,9 @@ const useRequireLogin = (afterCheck?: () => void) => {
       return
     }
 
-    await setupWebSocket()
+    // eslint-disable-next-line no-console
+    void setupWebSocket().catch(console.error)
+
     afterCheck?.()
     isLoginCheckDone.value = true
   })

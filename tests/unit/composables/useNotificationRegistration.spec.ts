@@ -35,7 +35,7 @@ vi.mock('/@/lib/apis', () => ({
 vi.mock('/@/lib/websocket', () => ({
   wsListener: { on: vi.fn() },
   ws: { disconnect: vi.fn() },
-  setupWebSocket: vi.fn()
+  setupWebSocket: vi.fn().mockResolvedValue(undefined)
 }))
 vi.mock('/@/lib/telemetry', () => ({ telemetry: { trackAppStarted: vi.fn() } }))
 vi.mock('firebase/app', () => ({ initializeApp: () => ({}) }))

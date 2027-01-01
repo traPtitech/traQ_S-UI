@@ -27,7 +27,7 @@ const { on } = vi.hoisted(() => ({ on: vi.fn() }))
 vi.mock('/@/lib/websocket', () => ({
   wsListener: { on },
   ws: { disconnect: vi.fn() },
-  setupWebSocket: vi.fn()
+  setupWebSocket: vi.fn().mockResolvedValue(undefined)
 }))
 
 vi.mock('/@/components/Authenticate/AuthenticateMainView.vue', () => ({
