@@ -3,7 +3,7 @@ export const frontendOrigin = 'http://127.0.0.1:4173'
 export const getBackendOrigin = () => {
   const value = process.env['E2E_BACKEND_URL']
   if (!value) {
-    throw new Error('Start the isolated E2E environment with npm run test:e2e')
+    throw new Error('Start the isolated E2E environment with bun run test:e2e')
   }
 
   const url = new URL(value)

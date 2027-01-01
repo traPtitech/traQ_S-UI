@@ -37,20 +37,19 @@ watch(
 <style lang="scss" module>
 .picker {
   --margin: 16px;
+  --picker-top: var(--anchor-y);
 
   position: fixed;
+  top: 0;
   z-index: $z-index-stamp-picker;
-  contain: var(--contain-strict);
-
-  &[data-alignment^='top'] {
-    top: min(var(--anchor-y), 100% - var(--picker-height) - var(--margin));
-  }
+  contain: content;
+  max-height: calc(100dvh - 2 * var(--margin));
+  transform: translateY(
+    clamp(var(--margin), var(--picker-top), 100dvh - 100% - var(--margin))
+  );
 
   &[data-alignment^='bottom'] {
-    bottom: min(
-      100% - var(--anchor-y),
-      100% - var(--picker-height) - var(--margin)
-    );
+    --picker-top: calc(var(--anchor-y) - 100%);
   }
 
   &[data-alignment$='left'] {

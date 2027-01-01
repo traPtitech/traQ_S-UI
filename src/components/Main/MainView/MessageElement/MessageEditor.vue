@@ -45,7 +45,7 @@
 
 <script lang="ts">
 import type { Ref } from 'vue'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, toRef } from 'vue'
 
 import type { AxiosProgressEvent } from 'axios'
 
@@ -53,39 +53,12 @@ import useAttachments from '/@/components/Main/MainView/MessageInput/composables
 import useModifierKey from '/@/components/Main/MainView/MessageInput/composables/useModifierKey'
 import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
-import { countLength } from '/@/lib/basic/string'
 import { getResizedFile } from '/@/lib/resize'
-import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
+import type { MessageDraft } from '/@/store/ui/messageEditingStateStore'
 import { useToastStore } from '/@/store/ui/toast'
 
 import useTextStampPickerInvoker from '../composables/useTextStampPickerInvoker'
-
-const useEditMessage = (
-  props: { messageId: string },
-  text: Ref<string>,
-  emit: (e: 'finishEditing') => void
-) => {
-  const { addErrorToast } = useToastStore()
-  const editMessage = async () => {
-    if (countLength(text.value) > MESSAGE_MAX_LENGTH) {
-      addErrorToast('メッセージが長すぎます')
-      return
-    }
-
-    try {
-      await apis.editMessage(props.messageId, {
-        content: text.value
-      })
-      emit('finishEditing')
-    } catch {
-      addErrorToast('メッセージの編集に失敗しました')
-    }
-  }
-  const cancel = () => {
-    emit('finishEditing')
-  }
-  return { editMessage, cancel }
-}
+import useEditMessage from './composables/useEditMessage'
 
 const useAttachmentsEditor = (
   props: { channelId: string },
@@ -153,19 +126,13 @@ import MessageInputUploadProgress from '/@/components/Main/MainView/MessageInput
 import FormButton from '/@/components/UI/FormButton.vue'
 
 const props = defineProps<{
-  rawContent: string
-  messageId: string
+  draft: MessageDraft
   channelId: string
 }>()
 
-const emit = defineEmits<{
-  (e: 'finishEditing'): void
-}>()
+useRetainedMessage(() => props.draft.messageId)
+const text = toRef(props.draft, 'text')
 
-useRetainedMessage(() => props.messageId)
-const text = ref(props.rawContent)
-
-const { editMessage, cancel } = useEditMessage(props, text, emit)
 const { isModifierKeyPressed, onModifierKeyDown, onModifierKeyUp } =
   useModifierKey()
 
@@ -187,6 +154,8 @@ const {
   addAttachment,
   onAddAttachments
 } = useAttachmentsEditor(props, text)
+
+const { editMessage, cancel } = useEditMessage(props.draft, isPostingAttachment)
 
 onMounted(() => {
   textareaRef.value?.focus()

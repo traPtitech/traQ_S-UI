@@ -5,21 +5,14 @@ on:
 
 permissions: {}
 
-env:
-  IMAGE_NAME: traq-ui
-
 jobs:
   build-preview-image:
     name: Build Preview Image
     runs-on: ubuntu-latest
-    if: github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
-      packages: write
-    steps:
-      - name: Set PR_NUMBER env
-        run: echo "PR_NUMBER=${{ github.event.number }}" >> $GITHUB_ENV
 
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -29,30 +22,21 @@ jobs:
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
-        id: buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Builder instance name
-        run: echo ${{ steps.buildx.outputs.name }}
-
-      - name: Available platforms
-        run: echo ${{ steps.buildx.outputs.platforms }}
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: traptitech
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # 隔離された環境でビルドを行い、write perm付きトークンをユーザーのコードに与えないよう注意すること
-      - name: Build
+      - name: Build OCI image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=oci,dest=${{ runner.temp }}/preview.tar
           build-args: |
             COMMIT_HASH=${{ github.event.pull_request.head.sha }}
-          # NOTE: once https://github.com/argoproj/argo-cd/pull/13199 is released we can use short sha
-          tags: ghcr.io/traptitech/${{ env.IMAGE_NAME }}:preview-${{ env.PR_NUMBER }}-${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/preview.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

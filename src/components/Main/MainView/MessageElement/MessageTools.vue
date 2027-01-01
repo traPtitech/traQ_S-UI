@@ -137,9 +137,9 @@ const isMine = computed(
   () => messagesMap.value.get(props.messageId)?.userId === myId.value
 )
 
-const { editingMessageId } = useMessageEditingStateStore()
+const { startEditing } = useMessageEditingStateStore()
 const editMessage = () => {
-  editingMessageId.value = props.messageId
+  startEditing(props.messageId)
 }
 
 const { copyLink } = useCopyLink(toRef(props, 'messageId'))

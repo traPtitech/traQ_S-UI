@@ -1,0 +1,2 @@
+*.patch text eol=lf whitespace=-blank-at-eol
+bun.lock text eol=lf

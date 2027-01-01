@@ -13,6 +13,7 @@ on:
       - '!.dockerignore'
       - '!.github/workflows/**'
       - '.github/workflows/virtual-scroll-e2e.yml'
+      - '.github/actions/setup/action.yml'
   pull_request:
     paths: *e2e-paths
 
@@ -64,20 +65,15 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
 
-      - name: npm ci
-        run: npm ci
+      - uses: ./.github/actions/setup
 
       - name: get Playwright version
         if: runner.os == 'macOS'
         id: playwright
-        run: node -p "'version=' + require('playwright-core/package.json').version" >> "$GITHUB_OUTPUT"
+        run: bun -p "'version=' + require('playwright-core/package.json').version" >> "$GITHUB_OUTPUT"
 
       - name: cache Playwright browsers
         if: runner.os == 'macOS'
@@ -88,11 +84,11 @@ jobs:
 
       - name: install Playwright browser
         if: ${{ runner.os != 'Windows' || matrix.browsers != 'chromium' }}
-        run: npx playwright install --with-deps --only-shell ${{ matrix.browsers }}
+        run: bun run playwright install --with-deps --only-shell ${{ matrix.browsers }}
 
       - name: install Chromium headless shell on Windows
         if: ${{ runner.os == 'Windows' && matrix.browsers == 'chromium' }}
-        run: npx playwright install --only-shell chromium
+        run: bun run playwright install --only-shell chromium
 
       - name: check Chromium launch on Windows
         id: chromium-launch
@@ -111,17 +107,17 @@ jobs:
           } finally {
             await browser.close()
           }
-          '@ | node --input-type=module
+          '@ | bun -
 
       - name: install Chromium system dependencies on Windows
         if: ${{ steps.chromium-launch.outcome == 'failure' }}
-        run: npx playwright install-deps chromium
+        run: bun run playwright install-deps chromium
 
       - name: run virtual scroll E2E
         env:
           VIRTUAL_SCROLL_E2E_PREBUILD: 'true'
         run: >-
-          npm run test:e2e-virtual-scroll --
+          bun run test:e2e-virtual-scroll
           --project ${{ matrix.projects }}
           ${{ matrix.workers && format('--workers={0}', matrix.workers) || '' }}
 

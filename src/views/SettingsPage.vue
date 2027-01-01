@@ -16,7 +16,7 @@ import useResponsive from '/@/composables/useResponsive'
 import { RouteName } from '/@/router'
 import { defaultSettingsName } from '/@/router/settings'
 
-import useLoginCheck from './composables/useLoginCheck'
+import useRequireLogin from './composables/useRequireLogin'
 
 const useSettingsRootPathWatcher = (
   isMobile: Ref<boolean>,
@@ -58,7 +58,7 @@ onBeforeRouteLeave(() => {
 useSettingsRootPathWatcher(isMobile, settingsRootShown)
 
 // ログイン必要ルート
-const { isLoginCheckDone } = useLoginCheck()
+const { isLoginCheckDone } = useRequireLogin()
 </script>
 
 <style lang="scss" module>

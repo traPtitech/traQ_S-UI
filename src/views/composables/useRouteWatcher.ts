@@ -80,7 +80,7 @@ const useRouteWatcher = () => {
   // リダイレクト先に任せる
   let screenRouteGeneration = 0
 
-  const onRouteChangedToIndex = async (isStale: () => boolean) => {
+  const replaceWithStartupChannel = async (isStale: () => boolean) => {
     const startupChannelPath = await getStartupChannelPath()
     if (isStale()) return
 
@@ -118,17 +118,7 @@ const useRouteWatcher = () => {
     })()
 
     if (!id) {
-      const startupChannelPath = await getStartupChannelPath()
-      if (isStale()) return
-
-      await router
-        .replace({
-          path: constructChannelPath(startupChannelPath),
-          query: route.query
-        })
-        .catch(() => undefined)
-
-      return true
+      return replaceWithStartupChannel(isStale)
     }
 
     if (channelsMap.value.has(pathOrId)) {
@@ -328,7 +318,7 @@ const useRouteWatcher = () => {
 
     switch (routeName) {
       case RouteName.Index:
-        redirected = await onRouteChangedToIndex(isStale)
+        redirected = await replaceWithStartupChannel(isStale)
         break
       case RouteName.Channel:
         redirected = await onRouteChangedToChannel(isStale)

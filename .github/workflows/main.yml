@@ -14,22 +14,23 @@ permissions: {}
 
 jobs:
   packages:
-    name: check npm install
+    name: check dependencies
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
 
-      - name: check npm ci
-        run: npm ci
+      - uses: ./.github/actions/setup
+
+      - name: Test dependency policy
+        run: bun test scripts/dependency-scanner.test.ts
+
+      - name: Audit dependencies
+        run: bun audit --audit-level=high
 
   lint:
     name: run lint
@@ -40,26 +41,21 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
 
       - name: restore ESLint cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .eslintcache
-          key: eslint-cache-${{ runner.os }}-${{ hashFiles('eslint.config.mjs', '.eslintignore', 'package-lock.json', '**/tsconfig.json') }}
+          key: eslint-cache-${{ runner.os }}-${{ hashFiles('eslint.config.mjs', '.eslintignore', 'bun.lock', '**/tsconfig.json') }}
           restore-keys: |
             eslint-cache-${{ runner.os }}-
 
-      - name: npm ci
-        run: npm ci
-
       - name: run lint
-        run: npm run lint:no-fix -- --max-warnings=0
+        run: bun run lint:no-fix --max-warnings=0
 
   format:
     name: run format
@@ -71,26 +67,21 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
 
-      - name: npm ci
-        run: npm ci
+      - uses: ./.github/actions/setup
 
       - name: restore Prettier cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.cache/prettier
-          key: prettier-cache-${{ runner.os }}-${{ hashFiles('.prettierrc', '.prettierignore', 'package-lock.json') }}
+          key: prettier-cache-${{ runner.os }}-${{ hashFiles('.prettierrc', '.prettierignore', 'bun.lock') }}
           restore-keys: |
             prettier-cache-${{ runner.os }}-
 
       - name: run format
-        run: npx prettier --cache --check .
+        run: bun run prettier --cache --check .
 
   type-check:
     name: run type-check
@@ -102,18 +93,13 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
 
-      - name: npm ci
-        run: npm ci
+      - uses: ./.github/actions/setup
 
       - name: run type-check
-        run: npm run type-check
+        run: bun run type-check
 
   build:
     name: run build
@@ -125,12 +111,10 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -139,14 +123,11 @@ jobs:
           restore-keys: |
             font-build-${{ runner.os }}
 
-      - name: npm ci
-        run: npm ci
-
       - name: run build
-        run: npm run build:may-with-font
+        run: bun run build:may-with-font
 
       - name: run storybook:build
-        run: npm run storybook:build
+        run: bun run storybook:build
 
   test-unit:
     name: run test:unit
@@ -158,18 +139,13 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
 
-      - name: npm ci
-        run: npm ci
+      - uses: ./.github/actions/setup
 
       - name: run test:unit
-        run: npm run test:unit
+        run: bun run test:unit
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -205,12 +181,10 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: ./.node-version
-          cache: npm
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -219,14 +193,11 @@ jobs:
           restore-keys: |
             font-build-${{ runner.os }}
 
-      - name: npm ci
-        run: npm ci
-
       - name: install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: bun run playwright install --with-deps chromium
 
       - name: run test:e2e
-        run: npm run test:e2e-headless
+        run: bun run test:e2e-headless
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-results

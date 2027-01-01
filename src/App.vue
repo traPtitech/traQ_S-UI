@@ -97,6 +97,7 @@ import StampPickerContainer from '/@/components/Main/StampPicker/StampPickerCont
 import ModalContainer from '/@/components/Modal/ModalContainer.vue'
 import ToastContainer from '/@/components/Toast/ToastContainer.vue'
 import { useConnectionStatus } from '/@/composables/useConnectionStatus'
+import { provideNotificationRegistration } from '/@/composables/useNotificationRegistration'
 import { useTelemetrySnapshots } from '/@/composables/useTelemetrySnapshots'
 import { ws } from '/@/lib/websocket'
 import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
@@ -109,6 +110,7 @@ const { retrying } = useMeStore()
 const connectionStatus = useConnectionStatus(ws, retrying)
 const { featureFlags } = useFeatureFlagSettings()
 
+provideNotificationRegistration()
 useTelemetrySnapshots()
 
 watch(
