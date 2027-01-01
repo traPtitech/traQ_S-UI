@@ -15,10 +15,19 @@ const useFileThumbnail = (props: { fileId: FileId; channelId?: ChannelId }) => {
   )
 
   const name = computed(() => fileMeta.value?.name ?? '')
-  const fileThumbnailPath = computed(() =>
+  const imageThumbnailPath = computed(() =>
     fileMeta.value && fileThumbnail.value
       ? buildFileThumbnailPath(fileMeta.value.id)
-      : fileRawPath.value
+      : undefined
+  )
+  // Keep video posters out of the service worker's URL-only thumbnail cache.
+  const filePosterPath = computed(() =>
+    imageThumbnailPath.value
+      ? imageThumbnailPath.value + '?type=image'
+      : undefined
+  )
+  const fileThumbnailPath = computed(
+    () => imageThumbnailPath.value ?? fileRawPath.value
   )
   const fileThumbnailSize = computed(() => ({
     height: fileThumbnail.value?.height,
@@ -29,10 +38,13 @@ const useFileThumbnail = (props: { fileId: FileId; channelId?: ChannelId }) => {
   )
   return {
     name,
+    fileMeta,
     fileLink,
     onFileLinkClick,
+    fileRawPath,
     canShow,
     fileThumbnailPath,
+    filePosterPath,
     fileThumbnailSize,
     isAnimatedImage
   }

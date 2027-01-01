@@ -1,8 +1,11 @@
 <template>
   <div
     v-if="canShow"
-    ref="container"
-    :class="[$style.container, isLoaded || $style.unload]"
+    :class="$style.container"
+    :style="thumbnailStyle"
+    @pointerenter="saveScrollTop"
+    @pointerdown.capture="saveScrollTop"
+    @keydown.capture="saveScrollTop"
   >
     <div :class="$style.overlay">
       <MessageFileListItemContent :file-id="fileId" is-white />
@@ -14,16 +17,18 @@
       preload="none"
       draggable="false"
       :src="fileRawPath"
-      @canplay="onCanPlay"
+      :poster="filePosterPath"
+      @fullscreenchange="onFullscreenChange"
     />
   </div>
   <div v-else :class="$style.error">表示できない動画です</div>
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
-import useFileMeta from '/@/composables/files/useFileMeta'
+import useFileThumbnail from '/@/composables/files/useFileThumbnail'
+import { rAF } from '/@/lib/basic/timer'
 import type { ChannelId, DMChannelId, FileId } from '/@/types/entity-ids'
 
 import MessageFileListItemContent from './MessageFileListItemContent.vue'
@@ -38,12 +43,42 @@ const props = withDefaults(
   }
 )
 
-const { fileRawPath, canShow } = useFileMeta(props)
-const container = ref<HTMLDivElement>()
-const isLoaded = ref(false)
-const onCanPlay = () => {
-  if (!container.value) return
-  isLoaded.value = true
+const { fileRawPath, fileThumbnailSize, filePosterPath, canShow } =
+  useFileThumbnail(props)
+const thumbnailStyle = computed(() => {
+  const { width, height } = fileThumbnailSize.value
+  if (!width || !height) return undefined
+  return {
+    width: width + 'px',
+    '--video-aspect-ratio': width + ' / ' + height
+  }
+})
+
+const video = useTemplateRef('video')
+let savedScroll: { el: HTMLElement; top: number } | undefined
+
+const getScrollParent = (el: HTMLElement | null) => {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p
+  }
+  return null
+}
+
+const saveScrollTop = () => {
+  if (document.fullscreenElement) return
+  const el = getScrollParent(video.value)
+  if (el) savedScroll = { el, top: el.scrollTop }
+}
+
+const onFullscreenChange = async () => {
+  if (document.fullscreenElement === video.value || !savedScroll) return
+  const { el, top } = savedScroll
+  savedScroll = undefined
+  for (let i = 0; i < 3; i++) {
+    await rAF()
+    if (!video.value?.isConnected || document.fullscreenElement) return
+    el.scrollTop = top
+  }
 }
 </script>
 
@@ -51,9 +86,13 @@ const onCanPlay = () => {
 .container {
   position: relative;
   overflow: hidden;
-  max-width: min(600px, 100%);
-  width: max-content;
-  height: max-content;
+  box-sizing: border-box;
+  width: 300px;
+  min-width: min(160px, 100%);
+  max-width: min(360px, 100%);
+  /* 48px file information, 92px native controls and two 2px borders. */
+  min-height: 144px;
+  max-height: 450px;
   border: {
     width: 2px;
     style: solid;
@@ -62,17 +101,20 @@ const onCanPlay = () => {
   }
   video {
     display: block;
+    width: 100%;
     max-width: 100%;
-    max-height: 450px;
+    height: auto;
+    aspect-ratio: var(--video-aspect-ratio, auto);
+    min-height: 140px;
+    max-height: 446px;
+    object-fit: contain;
     margin: auto;
   }
 }
 
-.unload {
-  min-width: min(300px, 100%);
-}
 .overlay {
   @include background-common-overlay;
+  container: video-overlay / inline-size;
   position: absolute;
   width: 100%;
   cursor: pointer;
