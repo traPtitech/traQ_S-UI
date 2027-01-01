@@ -2,7 +2,7 @@ import type { Message } from '@traptitech/traq'
 
 import { createPinia } from 'pinia'
 
-import { useMessagesStore } from '/@/store/entities/messages'
+import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 
 const { getMessage, on } = vi.hoisted(() => ({
   getMessage: vi.fn(),
@@ -107,4 +107,24 @@ describe('messages store', () => {
 
     expect(store.messagesMap.value.get('a')).toEqual(updated)
   })
+})
+
+it('reports the reception sequence when a new message cannot be loaded', async () => {
+  on.mockClear()
+  const store = useMessagesStore(createPinia())
+  const created = on.mock.calls.find(
+    ([event]) => event === 'MESSAGE_CREATED'
+  )?.[1]
+  const failed = vi.fn()
+  messageMitt.on('messageUnavailable', failed)
+  try {
+    getMessage.mockRejectedValueOnce(new Error('offline'))
+    await created({ id: 'failed' })
+    expect(failed).toHaveBeenCalledExactlyOnceWith({
+      id: 'failed',
+      sequence: store.getCreationSequence()
+    })
+  } finally {
+    messageMitt.off('messageUnavailable', failed)
+  }
 })
