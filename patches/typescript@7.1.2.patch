@@ -1,0 +1,19 @@
+diff --git a/dist/api/syncChannel.js b/dist/api/syncChannel.js
+--- a/dist/api/syncChannel.js
++++ b/dist/api/syncChannel.js
+@@ -140,6 +140,15 @@
+             this.writeFd = fd;
+             this.pipeFd = fd;
+         }
++        else if (globalThis.Bun) {
++            // Bun exposes a caller-owned, bidirectional descriptor for extra stdio sockets.
++            this.child = Bun.spawn(["/bin/sh", "-c", 'exec "$@" <&3 >&3 3>&-', "sh", exe, ...args], {
++                stdio: ["ignore", "ignore", "inherit", "socket-fd"],
++            });
++            this.pipeFd = this.child.stdio[3];
++            this.readFd = this.pipeFd;
++            this.writeFd = this.pipeFd;
++        }
+         else {
+             // POSIX: use stdio pipe file descriptors directly.
+             this.child = spawn(exe, args, {

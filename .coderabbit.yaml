@@ -3,10 +3,10 @@
 reviews:
   path_filters:
     # Re-enable the lockfile so transitive-only updates receive a review.
-    - '**/package-lock.json'
+    - '**/bun.lock'
 
   path_instructions:
-    - path: '{package.json,package-lock.json}'
+    - path: '{package.json,bun.lock}'
       instructions: |
         Review npm packages added or updated by this PR, including transitive
         dependencies shipped in the production app or Service Worker.

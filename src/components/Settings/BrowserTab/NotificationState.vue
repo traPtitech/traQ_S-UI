@@ -8,6 +8,23 @@
           label="設定"
           @click="requestPermission"
         />
+        <p v-else-if="registrationState === 'registering'">
+          通知を登録しています
+        </p>
+        <template
+          v-else-if="
+            registrationState === 'failed' || registrationState === 'slow'
+          "
+        >
+          <p>
+            {{
+              registrationState === 'failed'
+                ? '通知の登録に失敗しました'
+                : '通知の登録に時間がかかっています'
+            }}
+          </p>
+          <FormButton label="再試行" @click="retryRegistration" />
+        </template>
         <p v-else>ブラウザや端末の設定から変更できます</p>
       </div>
     </div>
@@ -17,29 +34,22 @@
   </div>
 </template>
 
-<script lang="ts">
-import { ref } from 'vue'
+<script lang="ts" setup>
+import { onMounted } from 'vue'
 
 import AToggle from '/@/components/UI/AToggle.vue'
-
-const useNotificationPermission = () => {
-  const permission = ref<NotificationPermission>()
-  permission.value = Notification?.permission
-
-  const requestPermission = async () => {
-    // permission.valueがundefinedでないときは、
-    // 上の取得の仕方からNotificationが存在していることが確定している
-    permission.value = await Notification.requestPermission()
-  }
-
-  return { permission, requestPermission }
-}
-</script>
-
-<script lang="ts" setup>
 import FormButton from '/@/components/UI/FormButton.vue'
+import { useNotificationRegistration } from '/@/composables/useNotificationRegistration'
 
-const { permission, requestPermission } = useNotificationPermission()
+const {
+  permission,
+  registrationState,
+  requestPermission,
+  retryRegistration,
+  refreshPermission
+} = useNotificationRegistration()
+
+onMounted(refreshPermission)
 </script>
 
 <style lang="scss" module>

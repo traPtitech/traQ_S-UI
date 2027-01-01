@@ -39,7 +39,7 @@ export function dependencyLicenses(
     }),
     generateBundle: {
       order: 'post',
-      handler(_, bundle) {
+      async handler(_, bundle) {
         const report = bundle[fileName]
         if (report?.type !== 'asset' || typeof report.source !== 'string') {
           this.error(`Vite did not emit the license report at ${fileName}`)
@@ -100,7 +100,7 @@ export function dependencyLicenses(
             'utf8'
           ).trimEnd()
 
-          const notices = [supplementalNotices, generateEmbeddedNotices()]
+          const notices = [supplementalNotices, await generateEmbeddedNotices()]
             .filter(Boolean)
             .join('\n\n')
 

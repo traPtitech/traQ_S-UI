@@ -31,8 +31,8 @@ export default defineConfig({
 
   webServer: {
     command: prebuild
-      ? `npx vite build --config ${viteConfig} && npx vite preview --config ${viteConfig}`
-      : `npx vite --config ${viteConfig}`,
+      ? `bun run vite build --config ${viteConfig} && bun run vite preview --config ${viteConfig}`
+      : `bun run vite --config ${viteConfig}`,
     url: baseURL,
     timeout: 120_000
   },

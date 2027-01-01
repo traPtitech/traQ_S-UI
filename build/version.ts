@@ -81,7 +81,10 @@ export const resolveBuildVersion = ({
   packageVersion,
   mode,
   command,
-  env = processEnv,
+  env = {
+    COMMIT_HASH: processEnv['COMMIT_HASH'],
+    IS_RELEASE: processEnv['IS_RELEASE']
+  },
   now = () => new Date(),
   runGit = defaultRunGit
 }: ResolveBuildVersionOptions): BuildVersionInfo => {

@@ -34,7 +34,6 @@
         :class="$style.effectSelector"
       />
       <StampPickerPreview
-        v-if="previewStampId"
         :stamp-id="previewStampId"
         :size-effect="selectedSizeEffect"
         :anime-effects="selectedAnimeEffects"
@@ -134,7 +133,6 @@ const onFilterEnter = () => {
 
   --picker-border: 2px;
   --list-padding: 4px;
-  --picker-height: 320px;
 
   --grid-width: calc(10 * var(--stamp-size) + var(--scrollbar-width) + 1px);
   --picker-width: min(
@@ -146,7 +144,6 @@ const onFilterEnter = () => {
   );
 
   width: var(--picker-width);
-  height: var(--picker-height);
   border-radius: 4px;
   overflow: hidden;
   display: flex;
@@ -168,11 +165,12 @@ const onFilterEnter = () => {
 .effectButton {
   margin-left: 8px;
 }
+.stampList,
+.effectSelector {
+  height: calc(6 * var(--stamp-size));
+}
 .stampList {
   padding-left: var(--list-padding);
-}
-.effectSelector {
-  flex: 1 0;
 }
 .paletteSelector {
   flex-shrink: 0;
