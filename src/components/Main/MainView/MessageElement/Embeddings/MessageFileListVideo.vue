@@ -1,24 +1,34 @@
 <template>
-  <div v-if="canShow" :class="$style.container" :style="thumbnailStyle">
+  <div
+    v-if="canShow"
+    :class="$style.container"
+    :style="thumbnailStyle"
+    @pointerenter="saveScrollTop"
+    @pointerdown.capture="saveScrollTop"
+    @keydown.capture="saveScrollTop"
+  >
     <div :class="$style.overlay">
       <MessageFileListItemContent :file-id="fileId" is-white />
     </div>
     <video
+      ref="video"
       controls
       controlslist="nodownload"
       preload="none"
       draggable="false"
       :src="fileRawPath"
       :poster="filePosterPath"
+      @fullscreenchange="onFullscreenChange"
     />
   </div>
   <div v-else :class="$style.error">表示できない動画です</div>
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
 import useFileThumbnail from '/@/composables/files/useFileThumbnail'
+import { rAF } from '/@/lib/basic/timer'
 import type { ChannelId, DMChannelId, FileId } from '/@/types/entity-ids'
 
 import MessageFileListItemContent from './MessageFileListItemContent.vue'
@@ -43,6 +53,33 @@ const thumbnailStyle = computed(() => {
     '--video-aspect-ratio': 'auto ' + width + ' / ' + height
   }
 })
+
+const video = useTemplateRef('video')
+let savedScroll: { el: HTMLElement; top: number } | undefined
+
+const getScrollParent = (el: HTMLElement | null) => {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p
+  }
+  return null
+}
+
+const saveScrollTop = () => {
+  if (document.fullscreenElement) return
+  const el = getScrollParent(video.value)
+  if (el) savedScroll = { el, top: el.scrollTop }
+}
+
+const onFullscreenChange = async () => {
+  if (document.fullscreenElement === video.value || !savedScroll) return
+  const { el, top } = savedScroll
+  savedScroll = undefined
+  for (let i = 0; i < 3; i++) {
+    await rAF()
+    if (!video.value?.isConnected || document.fullscreenElement) return
+    el.scrollTop = top
+  }
+}
 </script>
 
 <style lang="scss" module>
