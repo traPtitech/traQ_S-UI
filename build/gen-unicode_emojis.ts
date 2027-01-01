@@ -1,7 +1,4 @@
-import fs from 'fs/promises'
-import { styleText } from 'util'
-
-import axios from 'axios'
+import { styleText } from 'node:util'
 
 // 開発環境で実行するスクリプトのため, console の使用は問題ない.
 /* eslint no-console: 0 */
@@ -49,9 +46,11 @@ function checkDuplicateStampNames(emojis: { [unicodeString: string]: string }) {
     if (!grouped[name]) {
       grouped[name] = []
     }
+
     grouped[name].push(unicodeString)
     return grouped
   }, {})
+
   const duplicateNames = Object.entries(nameToUnicodeStringsMap).filter(
     ([, unicodeStrings]) => unicodeStrings.length > 1
   )
@@ -62,6 +61,7 @@ function checkDuplicateStampNames(emojis: { [unicodeString: string]: string }) {
       Object.fromEntries(duplicateNames),
       '\n'
     )
+
     throw new Error('Duplicate stamp names found')
   }
 }
@@ -80,6 +80,7 @@ function checkInvalidStampNames(emojis: { [unicodeString: string]: string }) {
       invalidEmojiNames,
       '\n'
     )
+
     throw new Error('Invalid stamp names found')
   }
 }
@@ -102,16 +103,22 @@ type EmojiCategory = {
 type EmojiCategoryWithEntries = EmojiCategory & {
   emojis: { name: string; order: number }[]
 }
-async function fetchData() {
-  const [{ data: emojis }, { data: categories }] = await Promise.all([
-    axios.get<Record<string, Emoji>>(UNICODE_EMOJIS_META_URL),
-    axios.get<EmojiCategory[]>(UNICODE_EMOJIS_CATEGORIES_URL)
-  ])
-  return { emojis, categories }
+
+async function fetchJSON<T>(url: string): Promise<T> {
+  const response = await fetch(url)
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status}`)
+  }
+
+  return response.json() as Promise<T>
 }
 
 async function main() {
-  const { emojis, categories } = await fetchData()
+  const [emojis, categories] = await Promise.all([
+    fetchJSON<Record<string, Emoji>>(UNICODE_EMOJIS_META_URL),
+    fetchJSON<EmojiCategory[]>(UNICODE_EMOJIS_CATEGORIES_URL)
+  ])
 
   const categoryMap = Object.fromEntries<EmojiCategoryWithEntries>(
     categories.map(c => [
@@ -124,6 +131,7 @@ async function main() {
       }
     ])
   )
+
   categoryMap['regional'] = {
     order: categories.length + 1,
     category: 'regional',
@@ -144,6 +152,7 @@ async function main() {
     8: 'eight',
     9: 'nine'
   }
+
   Object.entries(emojis).forEach(([key, e]) => {
     if (e.category === 'modifier') return
     if (e.name.endsWith('skin tone')) return
@@ -162,8 +171,10 @@ async function main() {
         e,
         '\n'
       )
+
       throw new Error(`Category "${e.category}" not found`)
     }
+
     category.emojis.push({ name, order: e.order })
 
     const unicodeString = key
@@ -186,6 +197,7 @@ async function main() {
     } else {
       category.emojis.sort((a, b) => (a.order < b.order ? -1 : 1))
     }
+
     return {
       category: category.category,
       emojis: category.emojis.map(({ name }) => name)
@@ -200,8 +212,8 @@ async function main() {
   )
 
   await Promise.all([
-    fs.writeFile(OUTPUT_EMOJIS_FILE, JSON.stringify(result)),
-    fs.writeFile(
+    Bun.write(OUTPUT_EMOJIS_FILE, JSON.stringify(result)),
+    Bun.write(
       OUTPUT_ALT_NAMES_FILE,
       JSON.stringify({
         altNameTable: sortedAltNameTable,
@@ -209,6 +221,7 @@ async function main() {
       })
     )
   ])
+
   console.log(styleText('bgCyan', 'INFO'), 'Generated:', [
     OUTPUT_EMOJIS_FILE,
     OUTPUT_ALT_NAMES_FILE

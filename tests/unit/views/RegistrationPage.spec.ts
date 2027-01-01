@@ -16,10 +16,6 @@ vi.mock('/@/lib/websocket', () => ({
   wsListener: { on: vi.fn() }
 }))
 
-vi.mock('/@/lib/notification/notification', () => ({
-  deleteToken: vi.fn()
-}))
-
 vi.mock('/@/views/MainPage.vue', () => ({
   default: { render: () => null }
 }))

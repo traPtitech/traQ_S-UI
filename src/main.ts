@@ -5,6 +5,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import App from './App.vue'
 import boolAttr from './bool-attr'
 import { initializeMeta } from './lib/apis'
+import { setupNotificationNavigation } from './lib/notification/navigation'
 import { deleteStampCacheIDB } from './lib/stampCache'
 import { telemetry } from './lib/telemetry'
 import { setupGlobalFuncs } from './markdown-bridge'
@@ -32,6 +33,8 @@ window.addEventListener('vite:preloadError', () => {
 })
 
 import('katex/dist/katex.css')
+
+setupNotificationNavigation(router)
 
 const bootstrap = async () => {
   await initializeMeta()

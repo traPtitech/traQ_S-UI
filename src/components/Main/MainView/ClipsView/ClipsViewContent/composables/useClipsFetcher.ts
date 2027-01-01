@@ -1,23 +1,13 @@
-import {
-  type Ref,
-  type ShallowRef,
-  computed,
-  onMounted,
-  reactive,
-  watch
-} from 'vue'
+import { type Ref, computed, onMounted, reactive, watch } from 'vue'
 
-import useFetchLimit from '/@/components/Main/MainView/MessagesScroller/composables/useFetchLimit'
-import useMessageFetcher from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
-import type { MessageScrollerInstance } from '/@/components/Main/MainView/MessagesScroller/legacy/LegacyMessagesScroller.vue'
+import useMessageFetcher, {
+  type FetchLimit
+} from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
 import useMittListener from '/@/composables/utils/useMittListener'
 import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { ClipFolderId, MessageId } from '/@/types/entity-ids'
-
-/** 一つのメッセージの最低の高さ (CSSに依存) */
-const MESSAGE_HEIGHT = 80
 
 interface GetClipsParam {
   folderId: string
@@ -27,17 +17,13 @@ interface GetClipsParam {
 }
 
 const useClipsFetcher = (
-  scrollerRef: ShallowRef<MessageScrollerInstance | undefined>,
   props: {
     clipFolderId: ClipFolderId
     entryMessageId?: MessageId
-  }
+  },
+  { fetchLimit, waitHeightResolved }: FetchLimit
 ) => {
   const { fetchMessage, extendMessagesMap } = useMessagesStore()
-  const { fetchLimit, waitHeightResolved } = useFetchLimit(
-    scrollerRef,
-    MESSAGE_HEIGHT
-  )
   const state = reactive({
     nextLoadOffset: 0
   })
@@ -85,7 +71,6 @@ const useClipsFetcher = (
     {},
     computed(() => `cf:${props.clipFolderId}`),
     fetchFormerMessages,
-    undefined,
     undefined,
     undefined
   )

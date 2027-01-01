@@ -9,16 +9,14 @@
     />
     <div :class="$style.messageContents">
       <MarkdownContent
-        v-show="!isEditing"
+        v-show="!draft"
         :content="renderedContent"
         :get-expanded-code-blocks="getExpandedCodeBlocks"
       />
       <MessageEditor
-        v-if="isEditing"
-        :raw-content="message.content"
-        :message-id="messageId"
+        v-if="draft"
+        :draft="draft"
         :channel-id="message.channelId"
-        @finish-editing="finishEditing"
       />
 
       <MessageQuoteList
@@ -65,11 +63,12 @@ const { messagesMap } = useMessagesStore()
 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
 const message = computed(() => messagesMap.value.get(props.messageId)!)
 
-const { editingMessageId } = useMessageEditingStateStore()
-const isEditing = computed(() => props.messageId === editingMessageId.value)
-const finishEditing = () => {
-  editingMessageId.value = undefined
-}
+const { draft: editingDraft } = useMessageEditingStateStore()
+const draft = computed(() =>
+  editingDraft.value?.messageId === props.messageId
+    ? editingDraft.value
+    : undefined
+)
 
 const {
   content: renderedContent,

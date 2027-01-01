@@ -1,0 +1,12 @@
+diff --git a/lib/typings/index.d.ts b/lib/typings/index.d.ts
+--- a/lib/typings/index.d.ts
++++ b/lib/typings/index.d.ts
+@@ -1,6 +1,6 @@
+-/// <reference path="./global.d.ts" />
++import type { DefineComponent } from 'vue'
+ 
+-import VueSlider from '../vue-slider.vue'
++declare const VueSlider: DefineComponent
+ 
+ export interface Styles {
+   [key: string]: any

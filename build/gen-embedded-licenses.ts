@@ -1,8 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 type Bundle = {
   name: string
@@ -14,13 +10,6 @@ type PackageManifest = {
   module?: string
   main?: string
   dependencies?: Record<string, string>
-}
-
-type PackedPackage = {
-  name: string
-  version: string
-  filename: string
-  files: { path: string }[]
 }
 
 const bundles: Bundle[] = [
@@ -37,9 +26,6 @@ const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(?=\/|$)/i
 const licenseFile = /^(?:licen[cs]e|copying|unlicense)(?:[._-][^/\\]*)?$/i
 const noticeFile = /^(?:notice|copyright|patents)(?:[._-][^/\\]*)?$/i
 
-const root = fileURLToPath(new URL('../', import.meta.url))
-const readJson = <T>(path: string): T =>
-  JSON.parse(readFileSync(path, 'utf8')) as T
 const cleanText = (source: string) =>
   source
     .replace(/^\uFEFF/, '')
@@ -47,17 +33,19 @@ const cleanText = (source: string) =>
     .replace(/[\t ]+$/gm, '')
     .trimEnd()
 
-function readBundle({ name, inline = [] }: Bundle) {
-  const directory = join(root, 'node_modules', name)
-  const manifest = readJson<PackageManifest>(join(directory, 'package.json'))
+async function readBundle({ name, inline = [] }: Bundle) {
+  const directory = join(import.meta.dirname, '../node_modules', name)
+  const manifest: PackageManifest = await Bun.file(
+    join(directory, 'package.json')
+  ).json()
   const entry = manifest.module ?? manifest.main
   if (!entry) {
     throw new Error(`Cannot determine the bundled entry point of ${name}`)
   }
 
-  const { sources } = readJson<{ sources: (string | null)[] }>(
+  const { sources }: { sources: (string | null)[] } = await Bun.file(
     join(directory, `${entry}.map`)
-  )
+  ).json()
 
   const dependencies = new Set<string>()
 
@@ -101,93 +89,77 @@ function readBundle({ name, inline = [] }: Bundle) {
   }
 }
 
-function fetchNotices(specifiers: string[]) {
-  const npmCli =
-    process.env['npm_execpath'] ??
-    (process.platform === 'win32'
-      ? join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js')
-      : undefined)
-
-  const tempRoot = realpathSync(tmpdir())
-  const temporary = mkdtempSync(join(tempRoot, 'traq-embedded-licenses-'))
-
-  try {
-    const packed = JSON.parse(
-      execFileSync(
-        npmCli ? process.execPath : 'npm',
-        [
-          ...(npmCli ? [npmCli] : []),
-          'pack',
-          '--ignore-scripts',
-          '--prefer-offline',
-          '--json',
-          '--pack-destination',
-          temporary,
-          ...specifiers
-        ],
-        { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
-      )
-    ) as PackedPackage[]
-
-    const notices = new Map<string, string>()
-
-    for (const { name, version, filename, files } of packed) {
-      const texts = files
-        .map(file => file.path)
-        .filter(path => licenseFile.test(path) || noticeFile.test(path))
-        .sort()
-
-      if (!texts.some(path => licenseFile.test(path))) {
-        throw new Error(
-          `No license file in ${name}@${version}; add its license to NOTICE.txt.`
-        )
-      }
-
-      const archive = join(temporary, basename(filename))
-      const content = texts
-        .map(path =>
-          cleanText(
-            execFileSync('tar', ['-xOf', archive, `package/${path}`], {
-              encoding: 'utf8'
-            })
-          )
-        )
-        .join('\n\n')
-
-      const title = `${name} ${version}`
-      const url = `https://www.npmjs.com/package/${name}/v/${version}`
-
-      notices.set(
-        `${name}@${version}`,
-        [title, '-'.repeat(title.length), url, '', content].join('\n')
-      )
-    }
-
-    return notices
-  } finally {
-    if (
-      dirname(temporary) === tempRoot &&
-      basename(temporary).startsWith('traq-embedded-licenses-')
-    ) {
-      rmSync(temporary, { recursive: true, force: true })
-    }
+async function fetchPackage(url: string) {
+  if (new URL(url).origin !== 'https://registry.npmjs.org') {
+    throw new Error(`Unexpected package source: ${url}`)
   }
+
+  const response = await fetch(url, { redirect: 'error' })
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${url}: ${response.status}`)
+  }
+
+  return response
 }
 
-export function generateEmbeddedNotices(): string {
-  const discovered = bundles.map(readBundle)
-  const specifiers = [
-    ...new Set(discovered.flatMap(bundle => bundle.dependencies))
-  ].sort()
-
-  const notices = specifiers.length
-    ? fetchNotices(specifiers)
-    : new Map<string, string>()
-
-  const missing = specifiers.filter(specifier => !notices.has(specifier))
-  if (missing.length) {
-    throw new Error(`Missing npm license archives: ${missing.join(', ')}`)
+async function fetchNotice(specifier: string) {
+  const separator = specifier.lastIndexOf('@')
+  const name = specifier.slice(0, separator)
+  const version = specifier.slice(separator + 1)
+  const manifest = await fetchPackage(
+    `https://registry.npmjs.org/${name}/${version}`
+  )
+  const { dist } = (await manifest.json()) as {
+    dist: { tarball: string; integrity: string }
   }
+
+  const archive = await fetchPackage(dist.tarball)
+  const data = await archive.bytes()
+  const hash = new Bun.CryptoHasher('sha512').update(data).digest('base64')
+  if (dist.integrity !== `sha512-${hash}`) {
+    throw new Error(`Integrity check failed for ${specifier}`)
+  }
+
+  const files = await new Bun.Archive(data).files()
+  const texts = [...files.keys()]
+    .filter(path => path.startsWith('package/'))
+    .map(path => path.slice('package/'.length))
+    .filter(path => licenseFile.test(path) || noticeFile.test(path))
+    .sort()
+
+  if (!texts.some(path => licenseFile.test(path))) {
+    throw new Error(
+      `No license file in ${specifier}; add its license to NOTICE.txt.`
+    )
+  }
+
+  const content = await Promise.all(
+    texts.map(async path => {
+      const file = files.get(`package/${path}`)
+      if (!file) throw new Error(`Missing ${path} in ${specifier}`)
+
+      return cleanText(await file.text())
+    })
+  )
+
+  const title = `${name} ${version}`
+  const url = `https://www.npmjs.com/package/${name}/v/${version}`
+
+  return [title, '-'.repeat(title.length), url, '', content.join('\n\n')].join(
+    '\n'
+  )
+}
+
+export async function generateEmbeddedNotices(): Promise<string> {
+  const discovered = await Promise.all(bundles.map(readBundle))
+  const specifiers = new Set(discovered.flatMap(bundle => bundle.dependencies))
+  const notices = new Map(
+    await Promise.all(
+      [...specifiers].map(
+        async specifier => [specifier, await fetchNotice(specifier)] as const
+      )
+    )
+  )
 
   return discovered
     .filter(bundle => bundle.dependencies.length)
@@ -203,5 +175,5 @@ export function generateEmbeddedNotices(): string {
 }
 
 if (import.meta.main) {
-  process.stdout.write(`${generateEmbeddedNotices()}\n`)
+  process.stdout.write(`${await generateEmbeddedNotices()}\n`)
 }

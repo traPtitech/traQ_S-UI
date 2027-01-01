@@ -13,6 +13,9 @@ vi.mock('/@/views/composables/useRouteWatcher', () => ({
     triggerRouteParamChange: vi.fn()
   })
 }))
+vi.mock('/@/composables/useNotificationRegistration', () => ({
+  useNotificationRegistration: () => ({ requestPermission: vi.fn() })
+}))
 vi.mock('/@/views/composables/useInitialFetch', () => ({ default: vi.fn() }))
 vi.mock('/@/views/composables/useViewStateSender', () => ({ default: vi.fn() }))
 vi.mock('/@/views/composables/useMainViewLayout', () => ({

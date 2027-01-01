@@ -21,7 +21,7 @@ const interruptRunner = (signal: string, phase = 'playwright') =>
   }>((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      [path.join(testDir, 'fixtures/signal-runner.mjs')],
+      [path.join(testDir, 'fixtures/signal-runner.ts')],
       {
         cwd: path.resolve(testDir, '../../..'),
         env: { ...process.env, CI: 'true', SIGNAL_PHASE: phase },

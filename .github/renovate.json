@@ -7,7 +7,7 @@
     "github>traPtitech/traQ_S-UI//.github/renovate/groups.json",
     "github>traPtitech/traQ_S-UI//.github/renovate/auto-merge.json"
   ],
-  "enabledManagers": ["npm", "dockerfile", "github-actions"],
+  "enabledManagers": ["bun", "mise", "dockerfile", "github-actions"],
   "dependencyDashboard": {
     "enabled": true
   },
@@ -19,12 +19,5 @@
   "separateMinorPatch": true,
   "vulnerabilityAlerts": {
     "enabled": false
-  },
-  "packageRules": [
-    {
-      "description": "CI gets its Node.js version from .node-version",
-      "matchDepTypes": ["engines"],
-      "enabled": false
-    }
-  ]
+  }
 }

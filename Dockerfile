@@ -1,16 +1,17 @@
-FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
+FROM --platform=$BUILDPLATFORM docker.io/oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS build
 WORKDIR /app
 
-COPY package*.json ./
+COPY package.json bun.lock bunfig.toml ./
+COPY patches ./patches/
 COPY tools/typecheck/package.json ./tools/typecheck/
-COPY scripts/patch-dependencies.js ./scripts/
+COPY scripts/dependency-scanner.ts ./scripts/
 COPY build/deepmerge ./build/deepmerge/
-RUN npm ci
+RUN GIT_ALLOW_PROTOCOL=none bun ci --ignore-scripts
 COPY . .
 RUN mkdir -p /app/.retained-release/assets
 ARG COMMIT_HASH=""
 ARG IS_RELEASE="false"
-RUN NODE_ENV=production COMMIT_HASH=${COMMIT_HASH} IS_RELEASE=${IS_RELEASE} npm run build:with-font
+RUN NODE_ENV=production COMMIT_HASH=${COMMIT_HASH} IS_RELEASE=${IS_RELEASE} bun run build:with-font
 
 
 FROM docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0

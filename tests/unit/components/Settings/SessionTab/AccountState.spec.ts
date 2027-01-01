@@ -18,7 +18,6 @@ vi.mock('/@/lib/websocket', () => ({
   wsListener: { on: vi.fn() }
 }))
 
-vi.mock('/@/lib/notification/notification', () => ({ deleteToken: vi.fn() }))
 vi.mock('/@/lib/telemetry', () => ({ telemetry: { trackAppStarted: vi.fn() } }))
 
 const setup = async () => {

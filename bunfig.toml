@@ -1,0 +1,13 @@
+[install]
+ignoreScripts = true
+auto = "disable"
+exact = true
+linker = "hoisted"
+minimumReleaseAge = 604800
+minimumReleaseAgeExcludes = ["@traptitech/traq", "@traptitech/traq-markdown-it"]
+
+[install.security]
+scanner = "./scripts/dependency-scanner.ts"
+
+[run]
+bun = true
