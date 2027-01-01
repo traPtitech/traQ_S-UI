@@ -1,6 +1,5 @@
 import { ref } from 'vue'
 
-import { setupWebSocket } from '/@/lib/websocket'
 import router, { RouteName } from '/@/router'
 
 import useLoginCheck from './useLoginCheck'
@@ -20,9 +19,6 @@ const useRequireLogin = (afterCheck?: () => void) => {
 
       return
     }
-
-    // eslint-disable-next-line no-console
-    void setupWebSocket().catch(console.error)
 
     afterCheck?.()
     isLoginCheckDone.value = true

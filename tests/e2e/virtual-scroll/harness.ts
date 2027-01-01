@@ -1,3 +1,5 @@
+import type { Message } from '@traptitech/traq'
+
 export interface ChannelFixture {
   scenario?: 'flat' | 'tree'
   view?: 'channels' | 'tree' | 'home'
@@ -21,6 +23,10 @@ declare global {
       setVirtualTimeline: (enabled: boolean) => Promise<void>
       isMonitoring: () => boolean
       setChannelUnread: (id: number) => void
+      signalSocketOpen: () => void
+      signalSocketReady: () => void
+      prefetchChannel: () => void
+      receiveMessage: (message: Message) => void
       loadChannel: (entryId?: string, enabled?: boolean) => Promise<void>
       loadMessages: (
         start: number,

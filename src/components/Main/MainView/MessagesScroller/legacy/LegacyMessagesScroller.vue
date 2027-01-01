@@ -5,6 +5,7 @@
     :class="$style.root"
     @scroll.passive="
       () => {
+        onScroll()
         handleScroll()
         emit('scrollPassive')
       }
@@ -12,22 +13,28 @@
   >
     <div
       v-if="stampsMapFetched"
+      ref="viewportRef"
       :class="$style.viewport"
       data-testid="channel-viewport"
     >
       <MessagesScrollerSeparator
-        v-if="isReachedEnd"
+        v-if="isReachedEnd && !messageIds.length"
         title="これ以上メッセージはありません"
         :class="$style.noMoreSeparator"
       />
-      <template v-for="(messageId, index) in messageIds" :key="messageId">
-        <slot
-          :index="index"
-          :message-id="messageId"
-          :on-change-height="onChangeHeight"
-          :on-entry-message-loaded="onEntryMessageLoaded"
+      <div
+        v-for="(messageId, index) in messageIds"
+        :key="messageId"
+        :data-message-id="messageId"
+        :class="$style.row"
+      >
+        <MessagesScrollerSeparator
+          v-if="index === 0 && isReachedEnd"
+          title="これ以上メッセージはありません"
+          :class="$style.noMoreSeparator"
         />
-      </template>
+        <slot :index="index" :message-id="messageId" />
+      </div>
     </div>
     <div :class="$style.bottomSpacer" />
   </div>
@@ -35,22 +42,26 @@
 
 <script lang="ts">
 import type { ComponentPublicInstance, Ref } from 'vue'
-import { nextTick, onMounted, provide, reactive, shallowRef, watch } from 'vue'
+import { computed, nextTick, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { useEventListener, useThrottleFn } from '@vueuse/core'
+import {
+  useEventListener,
+  useMutationObserver,
+  useThrottleFn
+} from '@vueuse/core'
 
-import { rAF } from '/@/lib/basic/timer'
 import { isMessageScrollerRoute } from '/@/router'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import type { MessageId } from '/@/types/entity-ids'
 
-import useMessageScrollerElementResizeObserver from '../composables/useMessageScrollerElementResizeObserver'
 import type { LoadingDirection } from '../composables/useMessagesFetcher'
+import { useNativeMessageScroll } from '../composables/useNativeMessageScroll'
 
 export interface MessageScrollerInstance extends ComponentPublicInstance {
   $el: HTMLDivElement
+  scrollToLatest(): void
 }
 
 const LOAD_MORE_THRESHOLD = 10
@@ -82,9 +93,6 @@ const useScrollRestoration = (
 
 <script lang="ts" setup>
 import MessagesScrollerSeparator from '../MessagesScrollerSeparator.vue'
-import { legacyMessageObserverKey } from './observer'
-
-provide(legacyMessageObserverKey, true)
 
 const props = withDefaults(
   defineProps<{
@@ -104,6 +112,7 @@ const emit = defineEmits<{
   (e: 'requestLoadFormer'): void
   (e: 'requestLoadLatter'): void
   (e: 'scrollPassive'): void
+  (e: 'latestVisible', id: MessageId | undefined): void
 }>()
 
 const { lastScrollPosition } = useMainViewStore()
@@ -113,98 +122,63 @@ const { lastScrollPosition } = useMainViewStore()
 const { stampsMapFetched } = useStampsStore()
 
 const rootRef = shallowRef<HTMLElement | null>(null)
-const state = reactive({
-  height: 0,
-  scrollTop: lastScrollPosition.value,
-  // 古いメッセージを読み込むとき、読み込み開始直後は高さの調整を無効化する
-  skipResizeAdjustment: false
-})
+const viewportRef = shallowRef<HTMLElement | null>(null)
+const state = { scrollTop: lastScrollPosition.value }
 
-const { onChangeHeight, onEntryMessageLoaded } =
-  useMessageScrollerElementResizeObserver(rootRef, props, state)
-
-onMounted(() => {
-  // 表示されている
-  if (stampsMapFetched.value) {
-    state.height = rootRef.value?.scrollHeight ?? 0
-  }
-})
-
-// マウント後にstampの取得が完了した場合
-watch(
-  stampsMapFetched,
-  async fetched => {
-    if (!fetched || !rootRef.value) return
-
-    await nextTick()
-    const scrollHeight = rootRef.value.scrollHeight
-    rootRef.value.scrollTop = scrollHeight
-    state.height = scrollHeight
-    state.scrollTop = scrollHeight
-  },
-  {
-    flush: 'post'
-  }
+// 旧表示の新着・削除は配列を直接更新するため、変更前の並びも保持する。
+const renderedIds = computed(() =>
+  stampsMapFetched.value ? [...props.messageIds] : []
 )
+
+const updateLatestVisible = () => {
+  const visible = active.value && props.isReachedLatest && isLastRowVisible()
+  emit('latestVisible', visible ? renderedIds.value.at(-1) : undefined)
+}
+
+const { active, onScroll, preservePosition, scrollToLatest, isLastRowVisible } =
+  useNativeMessageScroll(
+    rootRef,
+    viewportRef,
+    renderedIds,
+    {
+      get entryMessageId() {
+        return props.entryMessageId
+      },
+      get hasNewer() {
+        return !props.isReachedLatest
+      }
+    },
+    updateLatestVisible
+  )
 
 watch(
   () => props.messageIds,
-  async (ids, prevIds) => {
-    if (!rootRef.value) return
-    /* state.height の更新を忘れないようにすること */
-
-    const newHeight = rootRef.value.scrollHeight
-    if (
-      props.lastLoadingDirection === 'latest' ||
-      props.lastLoadingDirection === 'former'
-    ) {
-      if (ids.length - prevIds.length === -1) {
-        // 削除された場合は何もしない
-        state.height = newHeight
-        return
-      }
-      // XXX: 追加時にここは0になる
-      if (ids.length - prevIds.length === 0) {
-        const scrollBottom =
-          rootRef.value.scrollTop + rootRef.value.clientHeight
-
-        // 一番下のメッセージあたりを見ているときに、
-        // 新規に一つ追加された場合は一番下までスクロール
-        if (state.height - 50 <= scrollBottom) {
-          rootRef.value.scrollTo({
-            top: newHeight
-          })
-        }
-        state.height = newHeight
-        return
-      }
-      // 上に追加されたときはスクロール位置を変更する。
-      if (props.lastLoadingDirection === 'former') {
-        state.skipResizeAdjustment = true
-        rootRef.value.scrollTo({
-          top: newHeight - state.height
-        })
-        state.height = newHeight
-
-        // 十分に DOMが更新されたら無効化を解除
-        await rAF()
-        await rAF()
-
-        state.skipResizeAdjustment = false
-        return
-      }
-
-      if (props.lastLoadingDirection === 'latest') {
-        // チャンネルを移動したとき、
-        rootRef.value.scrollTo({
-          top: newHeight
-        })
-        state.height = newHeight
-      }
-    } else state.height = newHeight
-  },
-  { deep: true, flush: 'post' }
+  () => {
+    if (props.lastLoadingDirection === 'former') {
+      preservePosition('message')
+    } else if (props.lastLoadingDirection === 'latter') {
+      // 先に届いた新着を基準にすると、その手前に補完した未読を飛ばしてしまう。
+      preservePosition('offset')
+    }
+  }
 )
+
+watch(
+  [() => props.messageIds, stampsMapFetched],
+  () => {
+    if (renderedIds.value.length && props.lastLoadingDirection === 'latest') {
+      scrollToLatest()
+    }
+  },
+  { flush: 'post' }
+)
+
+watch(() => props.isReachedLatest, updateLatestVisible, { flush: 'post' })
+useMutationObserver(viewportRef, updateLatestVisible, {
+  attributes: true,
+  attributeFilter: ['aria-busy'],
+  subtree: true
+})
 
 const requestLoadMessages = () => {
   if (!rootRef.value) return
@@ -234,6 +208,8 @@ const visibilitychangeListener = () => {
 useEventListener(document, 'visibilitychange', visibilitychangeListener)
 
 useScrollRestoration(rootRef, state)
+
+defineExpose({ scrollToLatest })
 </script>
 
 <style lang="scss" module>
@@ -259,9 +235,9 @@ useScrollRestoration(rootRef, state)
   min-height: calc(100% - 12px);
 }
 
-.element {
-  margin: 4px 0;
-  contain: content;
+.row {
+  display: flex;
+  flex-direction: column;
 }
 
 .bottomSpacer {

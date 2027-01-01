@@ -1,4 +1,4 @@
-import { type Ref, effectScope, ref } from 'vue'
+import { effectScope, ref } from 'vue'
 
 import { flushPromises } from '@vue/test-utils'
 
@@ -74,10 +74,10 @@ const startFormerLoad = (newMessageIds = ['b']) => {
   onTestFinished(() => scope.stop())
 
   const former = Promise.withResolvers<string[]>()
-  const fetchLatterMessages = vi.fn(async (latest: Ref<boolean>) => {
-    latest.value = true
-    return newMessageIds
-  })
+  const fetchLatterMessages = vi.fn(async () => ({
+    ids: newMessageIds,
+    hasNewer: false
+  }))
 
   const fetcher = scope.run(() =>
     useMessageFetcher(
@@ -90,7 +90,7 @@ const startFormerLoad = (newMessageIds = ['b']) => {
   )
   if (!fetcher) throw new Error('Inactive scope')
 
-  fetcher.isReachedLatest.value = true
+  fetcher.latestState.value = 'reached'
   const loading = fetcher.onLoadFormerMessagesRequest()
 
   return { fetcher, former, loading, fetchLatterMessages }
@@ -132,7 +132,7 @@ it('再接続後の取得を待つ間に同じチャンネルを開き直した�
   const refresh = fetcher.loadNewMessages()
 
   fetcher.reset()
-  fetcher.isReachedLatest.value = true
+  fetcher.latestState.value = 'reached'
   former.resolve(['a'])
   await Promise.all([loading, refresh])
 

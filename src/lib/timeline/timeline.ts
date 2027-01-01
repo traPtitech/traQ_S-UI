@@ -29,7 +29,11 @@ export interface TimelineCursor {
 export interface TimelineSource {
   order: 'message' | 'clip'
   maxPageSize: number
-  initial(signal: AbortSignal, latest: boolean): Promise<TimelinePage>
+  initial(
+    signal: AbortSignal,
+    latest: boolean,
+    preview?: (snapshot: TimelineSnapshot) => void
+  ): Promise<TimelinePage>
   older(
     cursor: TimelineCursor,
     signal: AbortSignal,
@@ -65,17 +69,11 @@ export interface MessageCache {
 export const createTimeline = (
   source: TimelineSource,
   cache: MessageCache,
-  {
-    limit = MAX_MESSAGES,
-    snapshot
-  }: {
-    limit?: number
-    snapshot?: TimelineSnapshot
-  } = {}
+  { limit = MAX_MESSAGES }: { limit?: number } = {}
 ) => {
   const state = shallowReactive<TimelineState>({
-    ids: snapshot?.ids ?? [],
-    hasOlder: snapshot?.hasOlder ?? false,
+    ids: [],
+    hasOlder: false,
     hasNewer: false,
     synchronized: false,
     loading: null,
@@ -131,8 +129,13 @@ export const createTimeline = (
   ) => {
     switch (direction) {
       case 'initial':
+        return source.initial(signal, false, snapshot => {
+          if (signal.aborted || state.synchronized || state.ids.length) return
+
+          history.preview(snapshot)
+        })
       case 'latest':
-        return source.initial(signal, direction === 'latest')
+        return source.initial(signal, true)
       case 'older': {
         const boundary = history.cursor('oldest')
         if (!state.hasOlder) return

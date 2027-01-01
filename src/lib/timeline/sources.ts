@@ -5,43 +5,52 @@ import {
   DEFAULT_PAGE_SIZE,
   type TimelineCursor,
   TimelineCursorLostError,
+  type TimelinePage,
+  type TimelineSnapshot,
   type TimelineSource
 } from './timeline'
 
+export const fetchChannelPage = async (
+  channelId: ChannelId,
+  order: 'asc' | 'desc',
+  cursor: string | undefined,
+  signal: AbortSignal,
+  limit = DEFAULT_PAGE_SIZE
+): Promise<TimelinePage> => {
+  const { data, headers } = await apis.getMessages(
+    channelId,
+    limit,
+    undefined,
+    order === 'asc' ? cursor : undefined,
+    order === 'desc' ? cursor : undefined,
+    false,
+    order,
+    { signal }
+  )
+  const more = headers['x-traq-more'] === 'true'
+
+  return {
+    messages: order === 'asc' ? data : data.toReversed(),
+    hasOlder: order === 'desc' && more,
+    hasNewer: order === 'asc' && more
+  }
+}
+
 export const channelSource = (
   channelId: ChannelId,
+  openLatest: (
+    channelId: ChannelId,
+    preview?: (snapshot: TimelineSnapshot) => void
+  ) => Promise<TimelinePage>,
   entryId?: MessageId
 ): TimelineSource => {
-  const fetchPage = async (
-    order: 'asc' | 'desc',
-    cursor: string | undefined,
-    signal: AbortSignal,
-    limit = DEFAULT_PAGE_SIZE
-  ) => {
-    const { data, headers } = await apis.getMessages(
-      channelId,
-      limit,
-      undefined,
-      order === 'asc' ? cursor : undefined,
-      order === 'desc' ? cursor : undefined,
-      false,
-      order,
-      { signal }
-    )
-    const more = headers['x-traq-more'] === 'true'
-
-    return {
-      messages: order === 'asc' ? data : data.toReversed(),
-      hasOlder: order === 'desc' && more,
-      hasNewer: order === 'asc' && more
-    }
-  }
-
   return {
     order: 'message',
     maxPageSize: 90,
-    async initial(signal, latest) {
-      if (latest || !entryId) return fetchPage('desc', undefined, signal)
+    async initial(signal, latest, preview) {
+      if (latest) return openLatest(channelId)
+      if (!entryId) return openLatest(channelId, preview)
+
       const { data: entry } = await apis.getMessage(entryId, { signal })
 
       if (entry.channelId !== channelId) {
@@ -49,8 +58,8 @@ export const channelSource = (
       }
 
       const [older, newer] = await Promise.all([
-        fetchPage('desc', entry.createdAt, signal),
-        fetchPage('asc', entry.createdAt, signal)
+        fetchChannelPage(channelId, 'desc', entry.createdAt, signal),
+        fetchChannelPage(channelId, 'asc', entry.createdAt, signal)
       ])
 
       return {
@@ -60,9 +69,9 @@ export const channelSource = (
       }
     },
     older: (cursor, signal, limit) =>
-      fetchPage('desc', cursor.createdAt, signal, limit),
+      fetchChannelPage(channelId, 'desc', cursor.createdAt, signal, limit),
     newer: (cursor, signal, limit) =>
-      fetchPage('asc', cursor?.createdAt, signal, limit)
+      fetchChannelPage(channelId, 'asc', cursor?.createdAt, signal, limit)
   }
 }
 

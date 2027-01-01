@@ -67,7 +67,7 @@ const usePinnedMessages = (channelId: Ref<ChannelId>) => {
   useMittListener(messageMitt, 'unpinMessage', messageId => {
     removePinnedMessage(messageId)
   })
-  useMittListener(wsListener, 'reconnect', async () => {
+  useMittListener(wsListener, 'ready', async () => {
     await fetchPins(channelId.value)
   })
 

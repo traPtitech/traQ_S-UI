@@ -11,9 +11,9 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
 import { arrayToMap } from '/@/lib/basic/map'
-import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { useTrueChangedPromise } from '/@/store/utils/promise'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { StampPalette } from '/@/types/entity'
 import type { StampPaletteId } from '/@/types/entity-ids'
 
@@ -31,11 +31,8 @@ const getStampPalette = createSingleflight(
   ) => Promise<AxiosResponse<StampPalette>>
 )
 
-const getStampPalettes = createSingleflight(
-  apis.getStampPalettes.bind(apis) as unknown as (
-    options?: AxiosRequestConfig
-  ) => Promise<AxiosResponse<StampPalette[]>>
-)
+const getStampPalettes = () =>
+  apis.getStampPalettes() as unknown as Promise<AxiosResponse<StampPalette[]>>
 
 const createStampPaletteSingleflight = createSingleflight(
   apis.createStampPalette.bind(apis) as unknown as (
@@ -92,21 +89,21 @@ const useStampPalettesStorePinia = defineStore('entities/stampPalettes', () => {
     return stampPalette
   }
 
-  const fetchStampPalettes = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && stampPalettesMapFetched.value) {
-      return stampPalettesMap.value
-    }
-
-    const [{ data: fetchedStampPalettes }, shared] = await getStampPalettes()
-    const newStampPalettesMap = arrayToMap(fetchedStampPalettes, 'id')
-    if (!shared) {
-      stampPalettesMap.value = newStampPalettesMap
-      stampPalettesMapFetched.value = true
-    }
-    return newStampPalettesMap
-  }
+  const fetchStampPalettes = useSyncedSnapshot({
+    fetched: stampPalettesMapFetched,
+    load: async () => (await getStampPalettes()).data,
+    apply: data => {
+      stampPalettesMap.value = arrayToMap(data, 'id')
+    },
+    clear: () => {
+      stampPalettesMap.value = new Map()
+    },
+    refreshOn: [
+      'STAMP_PALETTE_CREATED',
+      'STAMP_PALETTE_UPDATED',
+      'STAMP_PALETTE_DELETED'
+    ]
+  })
 
   const createStampPalette = async (
     postStampPaletteRequest: PostStampPaletteRequest
@@ -169,22 +166,6 @@ const useStampPalettesStorePinia = defineStore('entities/stampPalettes', () => {
       stampPalettesMap.value.delete(stampPaletteId)
     }
   }
-
-  wsListener.on('STAMP_PALETTE_CREATED', () => {
-    // eslint-disable-next-line no-console
-    console.error('onStampPaletteCreated: Not implemented')
-  })
-  wsListener.on('STAMP_PALETTE_UPDATED', () => {
-    // eslint-disable-next-line no-console
-    console.error('onStampPaletteUpdated: Not implemented')
-  })
-  wsListener.on('STAMP_PALETTE_DELETED', () => {
-    // eslint-disable-next-line no-console
-    console.error('onStampPaletteDeleted: Not implemented')
-  })
-  wsListener.on('reconnect', () => {
-    fetchStampPalettes({ ignoreCache: true })
-  })
 
   return {
     stampPalettesMap,

@@ -9,10 +9,10 @@ import { computed, ref, shallowRef } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
-import { createSingleflight } from '/@/lib/basic/async'
 import type { NormalizedChannel } from '/@/lib/channelTree'
 import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { wsListener } from '/@/lib/websocket'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 
 import { useChannelsStore } from '../entities/channels'
 import { useUsersStore } from '../entities/users'
@@ -30,9 +30,6 @@ type Room = {
   isWebinar: boolean
 }
 type Rooms = Room[]
-
-/** 同じrevisionの間に重ねて呼ぶと、1回の取得を使い回す */
-const getRooms = createSingleflight((_revision: number) => apis.getRooms())
 
 const useRoomsStorePinia = defineStore('domain/rooms', () => {
   type RoomStates =
@@ -68,40 +65,20 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
       .filter((room): room is Room => !!room.channel && !room.channel.archived)
   )
 
-  /** 一覧の更新か再接続のたびに増やす */
-  let revision = 0
-  /** 今の一覧のrevision。それより前に始めた取得の結果は古い */
-  let shownRevision = 0
-
-  const fetchRooms = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}): Promise<Rooms> => {
-    if (roomsFetched.value && !ignoreCache) {
-      return rooms.value
-    }
-
-    const revisionBeforeFetch = revision
-    const [{ data }, shared] = await getRooms(revisionBeforeFetch)
-    if (!shared && revisionBeforeFetch >= shownRevision) {
-      shownRevision = revisionBeforeFetch
-      roomStates.value = data ?? []
-      roomsFetched.value = true
-    }
-    return rooms.value
-  }
-
-  wsListener.on('QALL_ROOM_STATE_CHANGED', ({ roomStates: states }) => {
-    shownRevision = ++revision
-    roomStates.value = states ?? []
-    roomsFetched.value = true
+  const fetchRooms = useSyncedSnapshot<RoomStates>({
+    fetched: roomsFetched,
+    load: async () => (await apis.getRooms()).data ?? [],
+    apply: data => {
+      roomStates.value = data
+    },
+    clear: () => {
+      roomStates.value = []
+    },
+    changes: ['QALL_ROOM_STATE_CHANGED']
   })
 
-  wsListener.on('reconnect', () => {
-    revision++
-    fetchRooms({ ignoreCache: true }).catch(e => {
-      // eslint-disable-next-line no-console
-      console.error('[Qall] failed to fetch the calls after reconnecting', e)
-    })
+  wsListener.on('QALL_ROOM_STATE_CHANGED', ({ roomStates: states }) => {
+    roomStates.value = states ?? []
   })
 
   return {

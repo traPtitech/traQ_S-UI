@@ -11,9 +11,10 @@ import { createPinia, disposePinia } from 'pinia'
 import type { MockInstance } from 'vitest'
 
 import AuthenticateMainView from '/@/components/Authenticate/AuthenticateMainView.vue'
+import { useWebSocketConnection } from '/@/composables/useWebSocketConnection'
 import apis from '/@/lib/apis'
 import { telemetry } from '/@/lib/telemetry'
-import { setupWebSocket, ws } from '/@/lib/websocket'
+import { ws } from '/@/lib/websocket'
 import router, { RouteName } from '/@/router'
 import { sessionInvalidated, useMeStore } from '/@/store/domain/me'
 import useRequireLogin from '/@/views/composables/useRequireLogin'
@@ -26,8 +27,7 @@ const { on } = vi.hoisted(() => ({ on: vi.fn() }))
 
 vi.mock('/@/lib/websocket', () => ({
   wsListener: { on },
-  ws: { disconnect: vi.fn() },
-  setupWebSocket: vi.fn().mockResolvedValue(undefined)
+  ws: { disconnect: vi.fn(), connect: vi.fn().mockResolvedValue(undefined) }
 }))
 
 vi.mock('/@/components/Authenticate/AuthenticateMainView.vue', () => ({
@@ -68,6 +68,9 @@ const meResponse = {
 
 // App.vue と同じく、認証画面を再利用しながらルートの props を切り替える。
 const AuthRouter = defineComponent({
+  setup() {
+    useWebSocketConnection()
+  },
   template: `
     <router-view v-slot="{ Component }">
       <keep-alive>
@@ -91,7 +94,7 @@ describe('AuthPage', () => {
   }
 
   beforeEach(() => {
-    vi.mocked(setupWebSocket).mockClear()
+    vi.mocked(ws.connect).mockClear()
     vi.mocked(ws.disconnect).mockClear()
     vi.mocked(telemetry.trackAppStarted).mockClear()
     getMe = vi.spyOn(apis, 'getMe').mockRejectedValue({
@@ -427,7 +430,7 @@ describe('AuthPage', () => {
 
     await router.replace(path)
     mountPage()
-    await vi.waitFor(() => expect(setupWebSocket).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(ws.connect).toHaveBeenCalledOnce())
 
     await router.push('/')
     await router.push(path)
@@ -436,7 +439,7 @@ describe('AuthPage', () => {
     )
 
     expect(router.currentRoute.value.query['redirect']).toBe(path)
-    expect(setupWebSocket).toHaveBeenCalledOnce()
+    expect(ws.connect).toHaveBeenCalledOnce()
   })
 
   it.for(['leave', 'reuse', 'abort', 'error'])(
@@ -608,6 +611,7 @@ describe('AuthPage', () => {
     wrapper = mount(
       {
         setup() {
+          useWebSocketConnection()
           useRequireLogin()
           return () => null
         }
@@ -626,7 +630,7 @@ describe('AuthPage', () => {
 
     expect(detail.value).toEqual(me)
     expect(replace).not.toHaveBeenCalled()
-    expect(setupWebSocket).not.toHaveBeenCalled()
+    expect(ws.connect).toHaveBeenCalledTimes(2)
   })
 
   it('shares retries through a prolonged outage without losing the session', async ({

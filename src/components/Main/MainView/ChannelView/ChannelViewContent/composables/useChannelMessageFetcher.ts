@@ -12,13 +12,16 @@ import {
 } from 'vue'
 
 import useMessageFetcher, {
-  type FetchLimit
+  type FetchLimit,
+  type MessagePage
 } from '/@/components/Main/MainView/MessagesScroller/composables/useMessagesFetcher'
+import { useChannelMessageSync } from '/@/composables/message/useChannelMessageSync'
 import { useTimelineReadState } from '/@/composables/message/useTimelineReadState'
 import useMittListener from '/@/composables/utils/useMittListener'
-import apis from '/@/lib/apis'
 import { timestampMicros } from '/@/lib/basic/date'
-import { wsListener } from '/@/lib/websocket'
+import { fetchChannelPage } from '/@/lib/timeline/sources'
+import type { TimelinePage } from '/@/lib/timeline/timeline'
+import { useChannelMessagesCache } from '/@/store/domain/channelMessagesCache'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
@@ -28,16 +31,6 @@ interface PendingLatestLoad {
   deletedIds: Set<MessageId>
 }
 
-interface GetMessagesParams {
-  channelId: string
-  limit?: number
-  offset?: number
-  since?: string
-  until?: string
-  inclusive?: boolean
-  order?: 'asc' | 'desc'
-}
-
 const useChannelMessageFetcher = (
   props: {
     channelId: ChannelId
@@ -45,6 +38,9 @@ const useChannelMessageFetcher = (
   },
   { fetchLimit, waitHeightResolved }: FetchLimit
 ) => {
+  const { openLatest } = useChannelMessagesCache()
+  const visibleId = ref<MessageId>()
+  let view = new AbortController()
   const { extendMessagesMap, messagesMap } = useMessagesStore()
   const { unreadChannelsMapFetched } = useSubscriptionStore()
   const loadedMessageLatestDate = ref<string>()
@@ -72,85 +68,107 @@ const useChannelMessageFetcher = (
     }
   }
 
-  const fetchMessagesByChannelId = async (
-    params: GetMessagesParams,
-    deletedIds?: ReadonlySet<MessageId>
-  ) => {
-    const res = await apis.getMessages(
-      params.channelId,
-      params.limit,
-      params.offset,
-      params.since,
-      params.until,
-      params.inclusive,
-      params.order
-    )
+  const fetchPage = async (
+    order: 'asc' | 'desc',
+    cursor?: string
+  ): Promise<TimelinePage | undefined> => {
+    const { signal } = view
+    await waitHeightResolved
+    if (signal.aborted) return
 
-    const messages = deletedIds
-      ? res.data.filter(message => !deletedIds.has(message.id))
-      : res.data
-    extendMessagesMap(messages)
+    try {
+      if (order === 'desc' && !cursor) {
+        const page = await openLatest(props.channelId, snapshot => {
+          if (signal.aborted || !messagesFetcher.needsInitialPage.value) return
 
-    return {
-      messages,
-      hasMore: res.headers['x-traq-more'] === 'true'
+          messagesFetcher.restore(snapshot.ids.slice(-fetchLimit.value))
+        })
+        if (signal.aborted) return
+
+        // 仮表示と同じく画面の高さに合わせて切り出す。
+        return {
+          ...page,
+          messages: page.messages.slice(-fetchLimit.value),
+          hasOlder: page.hasOlder || page.messages.length > fetchLimit.value
+        }
+      }
+
+      const page = await fetchChannelPage(
+        props.channelId,
+        order,
+        cursor,
+        signal,
+        fetchLimit.value
+      )
+      if (signal.aborted) return
+
+      extendMessagesMap(page.messages)
+
+      return page
+    } catch (error) {
+      if (
+        signal.aborted ||
+        (error instanceof DOMException && error.name === 'AbortError')
+      ) {
+        return
+      }
+
+      throw error
     }
   }
 
   const fetchFormerMessages = async (isReachedEnd: Ref<boolean>) => {
-    await waitHeightResolved
-    const { messages: messagesDesc, hasMore } = await fetchMessagesByChannelId({
-      channelId: props.channelId,
-      limit: fetchLimit.value,
-      order: 'desc',
-      until: loadedMessageOldestDate.value
-    })
+    const page = await fetchPage('desc', loadedMessageOldestDate.value)
+    if (!page) return []
 
-    if (!hasMore) {
-      isReachedEnd.value = true
-    }
+    isReachedEnd.value = !page.hasOlder
+    updateDates(page.messages)
 
-    const messagesAsc = messagesDesc.toReversed()
-    updateDates(messagesAsc)
-
-    return messagesAsc.map(message => message.id)
+    return page.messages.map(message => message.id)
   }
 
-  const fetchLatterMessages = async (
-    isReachedLatest: Ref<boolean>
-  ): Promise<MessageId[]> => {
-    await waitHeightResolved
-    const { messages: messagesAsc, hasMore } = await fetchMessagesByChannelId({
-      channelId: props.channelId,
-      limit: fetchLimit.value,
-      order: 'asc',
-      since: loadedMessageLatestDate.value
-    })
+  const preparePage = async (
+    page: TimelinePage,
+    ids: MessageId[]
+  ): Promise<MessagePage | undefined> => {
+    const { signal } = view
+    await messagesFetcher.renderMessageFromIds(ids)
+    if (signal.aborted) return
 
-    isReachedLatest.value = !hasMore
+    // 描画準備に失敗した投稿も同じ位置から再取得できるようにする。
+    updateDates(page.messages)
 
-    updateDates(messagesAsc)
+    return { ids, hasNewer: page.hasNewer }
+  }
 
-    return messagesAsc.map(message => message.id)
+  const fetchLatterMessages = async () => {
+    const page = await fetchPage('asc', loadedMessageLatestDate.value)
+    if (!page) return
+
+    return preparePage(
+      page,
+      page.messages.map(message => message.id)
+    )
   }
 
   const fetchAroundMessages = async (
     entryMessage: Message,
-    isReachedLatest: Ref<boolean>,
     isReachedEnd: Ref<boolean>
   ) => {
     const date = entryMessage.createdAt
     loadedMessageLatestDate.value = date
     loadedMessageOldestDate.value = date
 
-    await waitHeightResolved
-    const [formerMessageIds, latterMessageIds] = await Promise.all([
+    const [formerMessageIds, page] = await Promise.all([
       fetchFormerMessages(isReachedEnd),
-      fetchLatterMessages(isReachedLatest)
+      fetchPage('asc', date)
     ])
-    return [
+    if (!page) return
+
+    const latterMessageIds = page.messages.map(message => message.id)
+    return preparePage(page, [
       ...new Set([...formerMessageIds, entryMessage.id, ...latterMessageIds])
-    ]
+    ])
   }
 
   const messagesFetcher = useMessageFetcher(
@@ -164,13 +182,15 @@ const useChannelMessageFetcher = (
   const loadLatestMessages = async () => {
     if (pendingLatestLoad) return false
 
-    const channelId = props.channelId
     const wasReachedLatest = messagesFetcher.isReachedLatest.value
     const load: PendingLatestLoad = {
       receivedMessages: [],
       deletedIds: new Set()
     }
     pendingLatestLoad = load
+    if (messagesFetcher.needsInitialPage.value) {
+      messagesFetcher.latestState.value = 'initial'
+    }
 
     try {
       let pendingLoad = messagesFetcher.waitForMessageLoad()
@@ -186,21 +206,23 @@ const useChannelMessageFetcher = (
 
       return await messagesFetcher.runMessageLoad(
         async () => {
-          await waitHeightResolved
+          if (pendingLatestLoad !== load) return
 
-          const { messages: messagesDesc, hasMore } =
-            await fetchMessagesByChannelId(
-              { channelId, limit: fetchLimit.value, order: 'desc' },
-              load.deletedIds
-            )
+          const page = await fetchPage('desc')
+          if (!page || pendingLatestLoad !== load) return
 
-          const messages = messagesDesc.toReversed()
+          const messages = page.messages.filter(
+            message => !load.deletedIds.has(message.id)
+          )
           const ids = messages.map(message => message.id)
 
           await messagesFetcher.renderMessageFromIds(ids)
-          return { messages, ids, hasMore }
+          return { messages, ids, hasMore: page.hasOlder }
         },
-        ({ messages, ids, hasMore }) => {
+        result => {
+          if (!result) return
+
+          const { messages, ids, hasMore } = result
           loadedMessageOldestDate.value = undefined
           loadedMessageLatestDate.value = undefined
           updateDates(messages)
@@ -211,7 +233,7 @@ const useChannelMessageFetcher = (
             messagesMap.value.has(id)
           )
           messagesFetcher.isReachedEnd.value = !hasMore
-          messagesFetcher.isReachedLatest.value = true
+          messagesFetcher.latestState.value = 'reached'
 
           const latestDate = messages.at(-1)?.createdAt
           const loadedIds = new Set(ids)
@@ -236,57 +258,66 @@ const useChannelMessageFetcher = (
     } finally {
       if (pendingLatestLoad === load) {
         pendingLatestLoad = undefined
+        if (messagesFetcher.latestState.value === 'initial') {
+          messagesFetcher.latestState.value = 'initialFailed'
+        }
       }
     }
   }
 
   onScopeDispose(() => {
+    view.abort()
     pendingLatestLoad = undefined
   })
-
-  const reset = () => {
-    pendingLatestLoad = undefined
-    messagesFetcher.reset()
-    loadedMessageOldestDate.value = undefined
-    loadedMessageLatestDate.value = undefined
-  }
 
   const init = () => {
-    messagesFetcher.init()
+    view.abort()
+    view = new AbortController()
+    pendingLatestLoad = undefined
+    messagesFetcher.reset()
+    visibleId.value = undefined
+    loadedMessageOldestDate.value = undefined
+    loadedMessageLatestDate.value = undefined
+
+    if (props.entryMessageId) {
+      messagesFetcher.init()
+
+      return
+    }
+
+    // eslint-disable-next-line no-console
+    void loadLatestMessages().catch(console.error)
   }
 
-  onMounted(() => {
-    reset()
-    init()
-  })
-  watch(
-    () => props.entryMessageId,
-    (newVal, oldVal) => {
-      if (newVal === oldVal) {
-        return
-      }
-      reset()
-      init()
-    }
-  )
-  watch(
-    () => props.channelId,
-    (newVal, oldVal) => {
-      if (newVal === oldVal) {
-        return
-      }
-      reset()
-      init()
-    }
-  )
+  onMounted(init)
+  watch([() => props.channelId, () => props.entryMessageId], init)
 
-  useMittListener(messageMitt, 'addMessage', ({ message }) => {
-    if (props.channelId !== message.channelId) return
-    pendingLatestLoad?.receivedMessages.push(message)
-    if (!messagesFetcher.isReachedLatest.value) return
+  const append = async (message: Message) => {
+    if (pendingLatestLoad) {
+      pendingLatestLoad.receivedMessages.push(message)
+      if (!messagesFetcher.isReachedLatest.value) return
+    }
 
-    messagesFetcher.addNewMessage(message.id, 'message')
-  })
+    // 末尾ページの描画準備中に届いた新着は、ページを反映してから追加する。
+    if (!messagesFetcher.isReachedLatest.value) {
+      const loading = messagesFetcher.waitForMessageLoad()
+      if (!loading) return
+
+      const { signal } = view
+      await loading
+      if (signal.aborted || !messagesFetcher.isReachedLatest.value) return
+    }
+
+    if (
+      !messagesMap.value.has(message.id) ||
+      messagesFetcher.messageIds.value.includes(message.id)
+    ) {
+      return
+    }
+
+    return messagesFetcher.addNewMessage(message.id, 'message')
+  }
+
   useMittListener(messageMitt, 'deleteMessage', messageId => {
     pendingLatestLoad?.deletedIds.add(messageId)
 
@@ -294,12 +325,31 @@ const useChannelMessageFetcher = (
     if (index === -1) return
     messagesFetcher.messageIds.value.splice(index, 1)
   })
-  useMittListener(wsListener, 'reconnect', () => {
-    messagesFetcher.loadNewMessages()
-  })
+
+  const refresh = async () => {
+    try {
+      await messagesFetcher.loadNewMessages()
+
+      // 初回取得が失敗した場合は、差分取得でキャッシュを確定せず最新ページを取り直す。
+      if (messagesFetcher.needsInitialPage.value) await loadLatestMessages()
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('メッセージの再取得に失敗しました', error)
+    }
+  }
+
+  const syncPending = useChannelMessageSync(
+    () => props.channelId,
+    append,
+    refresh,
+    () =>
+      messagesFetcher.latestState.value === 'initialFailed' ||
+      messagesFetcher.latestState.value === 'refreshFailed'
+  )
 
   const { firstUnreadId } = useTimelineReadState(props.channelId, () => {
     if (
+      syncPending.value ||
       !messagesFetcher.isSynchronized.value ||
       !unreadChannelsMapFetched.value
     ) {
@@ -307,25 +357,35 @@ const useChannelMessageFetcher = (
     }
 
     const last = messagesFetcher.messageIds.value.at(-1)
-    if (last) return { type: 'visible', id: last }
-    if (messagesFetcher.isLoading.value) return { type: 'unknown' }
+    if (!last) return { type: 'empty' }
+    if (last !== visibleId.value) return { type: 'unknown' }
 
-    return { type: 'empty' }
+    return { type: 'visible', id: last }
   })
 
   let deactivated = false
 
   onDeactivated(() => {
+    visibleId.value = undefined
     deactivated = true
   })
 
   onActivated(() => {
-    if (deactivated) void messagesFetcher.loadNewMessages()
+    if (deactivated) void refresh()
     deactivated = false
   })
 
   return {
     ...messagesFetcher,
+    onLoadFormerMessagesRequest: () =>
+      messagesFetcher.needsInitialPage.value
+        ? loadLatestMessages()
+        : messagesFetcher.onLoadFormerMessagesRequest(),
+    onLoadLatterMessagesRequest: () =>
+      messagesFetcher.needsInitialPage.value
+        ? loadLatestMessages()
+        : messagesFetcher.onLoadLatterMessagesRequest(),
+    visibleId,
     loadLatestMessages,
     firstUnreadId
   }

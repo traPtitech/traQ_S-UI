@@ -12,6 +12,7 @@ import { isActive } from '/@/lib/user'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { useTrueChangedPromise } from '/@/store/utils/promise'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { UserId } from '/@/types/entity-ids'
 
 import { entityMitt } from './mitt'
@@ -24,7 +25,6 @@ const getUserByName = createSingleflight(
     return { data: res.data[0] }
   }
 )
-const getUsers = createSingleflight(apis.getUsers.bind(apis))
 
 const useUsersStorePinia = defineStore('entities/users', () => {
   const usersMap = ref(new Map<UserId, User>())
@@ -149,22 +149,19 @@ const useUsersStorePinia = defineStore('entities/users', () => {
     return res
   }
 
-  const fetchUsers = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && usersMapFetched.value) {
-      return usersMap.value
-    }
-
-    const [{ data: users }, shared] = await getUsers(true)
-    const newUsersMap = arrayToMap(users, 'id')
-    if (!shared) {
-      usersMap.value = newUsersMap
-      usersMapFetched.value = true
+  const fetchUsers = useSyncedSnapshot({
+    fetched: usersMapFetched,
+    load: async () => (await apis.getUsers(true)).data,
+    apply: data => {
+      usersMap.value = arrayToMap(data, 'id')
       entityMitt.emit('setUsers')
-    }
-    return newUsersMap
-  }
+    },
+    clear: () => {
+      usersMap.value = new Map()
+      userDetailsMap.value.clear()
+    },
+    changes: ['USER_JOINED', 'USER_UPDATED', 'USER_LEFT', 'USER_ICON_UPDATED']
+  })
 
   wsListener.on('USER_JOINED', ({ id }) => {
     fetchUser({ userId: id })
@@ -188,9 +185,6 @@ const useUsersStorePinia = defineStore('entities/users', () => {
     const detail = userDetailsMap.value.get(id)
     if (!detail) return
     userDetailsMap.value.set(id, { ...detail, lastOnline: last_online })
-  })
-  wsListener.on('reconnect', () => {
-    fetchUsers({ ignoreCache: true })
   })
 
   return {

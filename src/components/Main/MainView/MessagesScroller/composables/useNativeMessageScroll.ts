@@ -149,6 +149,17 @@ export const useNativeMessageScroll = (
     baseline = el.scrollTop
   }
 
+  const preservePosition = (by: 'message' | 'offset') => {
+    following = false
+    pendingFollow = false
+
+    if (by === 'offset') {
+      entry = undefined
+      markers = []
+      previousFirst = undefined
+    }
+  }
+
   const scrollToLatest = () => {
     entry = undefined
     following = true
@@ -268,13 +279,11 @@ export const useNativeMessageScroll = (
       clearTimeout(timer)
       motion.reset()
 
-      pendingFollow = false
-      following = false
+      preservePosition('offset')
       initialized = false
       firstId = undefined
-      markers = []
       offsets.clear()
-      previousFirst = undefined
+
       return
     }
 
@@ -311,6 +320,7 @@ export const useNativeMessageScroll = (
     active,
     motion,
     onScroll,
+    preservePosition,
     scrollToLatest,
     getFirstId: () => firstId,
     isLastRowVisible
