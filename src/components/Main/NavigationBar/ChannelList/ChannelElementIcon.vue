@@ -48,7 +48,8 @@ const props = withDefaults(
     isIconMdi?: boolean
     hasNotification?: boolean
     hasNotificationOnChild?: boolean
-    iconName?: 'hash' | 'star-outline' | 'notified' | 'archive'
+    iconName?:
+      'hash' | 'star-outline' | 'notified' | 'archive' | 'message-text-outline'
     iconSize?: number
   }>(),
   {
