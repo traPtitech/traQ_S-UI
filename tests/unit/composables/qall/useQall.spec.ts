@@ -12,6 +12,14 @@ const sdk = vi.hoisted(() => ({ value: {} as Record<string, unknown> }))
 vi.mock('/@/composables/qall/useLiveKitSDK', () => ({
   useLiveKitSDK: () => sdk.value
 }))
+const wsListeners = vi.hoisted(() => new Map<string, () => void>())
+vi.mock('/@/lib/websocket', () => ({
+  wsListener: {
+    on: (name: string, listener: () => void) => {
+      wsListeners.set(name, listener)
+    }
+  }
+}))
 const settings = vi.hoisted(() => ({
   restoringPromise: Promise.resolve(),
   isTtsEnabled: { value: true }
@@ -228,6 +236,16 @@ describe('useQall', () => {
     await joinQall('b')
     expect(joinRoom).toHaveBeenLastCalledWith('b', false)
     expect(callingChannel.value).toBe('b')
+  })
+
+  it('leaves the call when the user logs out', async () => {
+    setSdk({ joinRoom: connect, leaveRoom: leaveWithEndlessSound })
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { joinQall, callingChannel } = useQall()
+    await joinQall('a')
+
+    wsListeners.get('reset')?.()
+    expect(callingChannel.value).toBe('')
   })
 
   it.each([
