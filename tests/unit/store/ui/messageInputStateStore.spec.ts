@@ -1,7 +1,5 @@
 import { File } from 'node:buffer'
 
-import type { Channel } from '@traptitech/traq'
-
 import { effectScope, nextTick } from 'vue'
 
 import { IDBFactory } from 'fake-indexeddb'
@@ -12,6 +10,8 @@ import { assert, vi } from 'vitest'
 import useMessageInputState from '/@/composables/messageInputState/useMessageInputState'
 import useMessageInputStateStatic from '/@/composables/messageInputState/useMessageInputStateStatic'
 import { key, storeName } from '/@/composables/storage/useIndexedDbValue'
+import { rootChannelId } from '/@/lib/channelTree'
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import { createStore } from '/@/lib/storage/indexedDb'
 import { useChannelsStore } from '/@/store/entities/channels'
 import type {
@@ -216,10 +216,10 @@ const messageInputState = (text: string): MessageInputState => ({
   attachments: []
 })
 
-const channel = ({ archived }: { archived: boolean }): Channel => ({
+const channel = ({ archived }: { archived: boolean }): NormalizedChannel => ({
   id: channelId,
   name: 'general',
-  parentId: null,
+  parentId: rootChannelId,
   archived,
   force: false,
   topic: '',

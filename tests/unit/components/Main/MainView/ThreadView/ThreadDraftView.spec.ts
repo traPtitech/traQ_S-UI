@@ -156,10 +156,6 @@ vi.mock(
   }
 )
 vi.mock(
-  '/@/components/Main/MainView/MessagesScroller/MessagesScroller.vue',
-  () => ({ default: () => h('div') })
-)
-vi.mock(
   '/@/components/Main/MainView/MessageInput/MessageInput.vue',
   async () => {
     const { default: usePostMessage } =
@@ -247,8 +243,8 @@ describe('ThreadDraftView', () => {
         threadId: null,
         userId: 'author',
         content: 'parent',
-        createdAt: '',
-        updatedAt: '',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
         pinned: false,
         stamps: []
       }
@@ -414,7 +410,10 @@ describe('ThreadDraftView', () => {
       }>()
       mocks.createThread.mockReturnValueOnce(request.promise)
       mocks.fetchMessage.mockResolvedValue({
-        data: { id: 'parent-message', channelId: 'parent-channel', threadId }
+        data: {
+          ...useMessagesStore().messagesMap.value.get('parent-message'),
+          threadId
+        }
       })
       mocks.getChannel.mockResolvedValue({
         data: createThreadDetail({

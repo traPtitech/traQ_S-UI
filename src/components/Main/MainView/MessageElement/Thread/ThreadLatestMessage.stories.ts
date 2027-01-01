@@ -4,12 +4,13 @@ import { createMemoryHistory, createRouter, routerKey } from 'vue-router'
 
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { setup } from '@storybook/vue3-vite'
+import { useQueryClient } from '@tanstack/vue-query'
 import { fn } from 'storybook/test'
 
 import { initializeMeta } from '/@/lib/apis'
+import { fileMetaOptions } from '/@/queries/messageResources'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
-import { useMessagesStore } from '/@/store/entities/messages'
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 
@@ -90,7 +91,7 @@ const meta = {
       useChannelsStore().bothChannelsMapInitialFetchPromise = Promise.resolve()
       useGroupsStore().userGroupsMapInitialFetchPromise = Promise.resolve()
       useStampsStore().stampsMapInitialFetchPromise = Promise.resolve()
-      useMessagesStore().fileMetaDataMap.value.set(fileId, {
+      useQueryClient().setQueryData(fileMetaOptions(fileId).queryKey, {
         id: fileId,
         name: 'attachment.png',
         mime: 'image/png',

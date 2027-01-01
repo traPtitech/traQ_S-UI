@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils'
 import axios from 'axios'
 import { createPinia, disposePinia } from 'pinia'
 
+import { rootChannelId } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useThreadsStore } from '/@/store/entities/threads'
 
@@ -17,7 +18,7 @@ test('requests and initializes public and DM channels together', async () => {
   const pinia = createPinia()
   onTestFinished(() => disposePinia(pinia))
 
-  const channel = { id: 'general' }
+  const channel = { id: 'general', parentId: rootChannelId }
   const dm = { id: 'dm', userId: 'user' }
   const request = vi.spyOn(axios, 'request').mockResolvedValue({
     data: { public: [channel], dm: [dm] }

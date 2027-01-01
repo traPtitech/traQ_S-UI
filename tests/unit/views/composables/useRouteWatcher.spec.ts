@@ -30,6 +30,12 @@ vi.mock('/@/store/entities/threads', () => ({
     fetchThread: mocks.fetchThread
   })
 }))
+vi.mock('@tanstack/vue-query', () => ({
+  useQueryClient: () => ({ query: mocks.fetchFileMetaData })
+}))
+vi.mock('/@/queries/messageResources', () => ({
+  fileMetaOptions: (id: string) => ({ fileId: id })
+}))
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route }))
 vi.mock('/@/router', async () => ({
   ...(await import('/@/router/routes')),
@@ -74,8 +80,7 @@ vi.mock('/@/store/entities/clipFolders', () => ({
 }))
 vi.mock('/@/store/entities/messages', () => ({
   useMessagesStore: () => ({
-    fetchMessage: mocks.fetchMessage,
-    fetchFileMetaData: mocks.fetchFileMetaData
+    fetchMessage: mocks.fetchMessage
   })
 }))
 vi.mock('/@/store/entities/users', () => ({ useUsersStore: () => ({}) }))

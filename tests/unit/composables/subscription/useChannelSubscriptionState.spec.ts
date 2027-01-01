@@ -988,7 +988,7 @@ describe('useChannelSubscriptionState', () => {
         pageHideHandler(new Event('pagehide'))
       }
 
-      expect(mockCancel).toHaveBeenCalledWith({ upcomingOnly: true })
+      expect(mockCancel).toHaveBeenCalledOnce()
     })
 
     it('should call fastFlushAll when beforeunload fires', async () => {
@@ -1012,7 +1012,7 @@ describe('useChannelSubscriptionState', () => {
         beforeUnloadHandler(new Event('beforeunload'))
       }
 
-      expect(mockCancel).toHaveBeenCalledWith({ upcomingOnly: true })
+      expect(mockCancel).toHaveBeenCalledOnce()
     })
 
     it('should flush previous channel state when channelId changes', async () => {

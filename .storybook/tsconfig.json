@@ -2,7 +2,7 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "types": [
-      "node",
+      "bun",
       "serviceworker",
       "dom-screen-wake-lock",
       "webappsec-credential-management"

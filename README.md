@@ -47,4 +47,4 @@ Production builds publish an OSS license page at `/assets/licenses/<version>/ind
 The build collects license files from bundled dependencies. It also uses source maps and npm archives to append notices for dependencies embedded in prebuilt bundles to the published `NOTICE.txt`.
 
 Keep [supplemental notices](./build/licenses/NOTICE.txt) up to date for assets, copied source files, and packages whose npm distributions omit their license files.
-Run `npm run --silent gen-embedded-licenses` to preview the generated appendix.
+Run `bun run --silent gen-embedded-licenses` to preview the generated appendix.

@@ -31,7 +31,14 @@ vi.mock('/@/store/entities/users', () => ({
   useUsersStore: () => ({ usersMap })
 }))
 vi.mock('/@/store/entities/messages', () => ({
-  useMessagesStore: () => ({ messagesMap })
+  useMessagesStore: () => ({
+    messagesMap,
+    createMessageOwner: () => ({
+      add: vi.fn(),
+      delete: vi.fn(),
+      dispose: vi.fn()
+    })
+  })
 }))
 vi.mock('/@/store/domain/subscription', () => ({
   useSubscriptionStore: () => ({ unreadChannelsMap })

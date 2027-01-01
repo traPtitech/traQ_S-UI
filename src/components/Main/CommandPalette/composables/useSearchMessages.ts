@@ -12,7 +12,6 @@ import {
   toSearchMessageParam
 } from '/@/lib/searchMessage/queryParser'
 import { useCommandPalette } from '/@/store/app/commandPalette'
-import { useMessagesStore } from '/@/store/entities/messages'
 
 const noCurrentChannelError =
   'in:here はチャンネルやスレッドを開いた状態で使用してください'
@@ -57,7 +56,6 @@ const useSearchMessages = () => {
     setSearchPage,
     setSearchSort
   } = useCommandPalette()
-  const { extendMessagesMap } = useMessagesStore()
 
   const currentSortKey = computed({
     get: () => searchState.value.currentSortKey,
@@ -107,9 +105,7 @@ const useSearchMessages = () => {
           return
         }
 
-        if (setSearchResult(request, hits, totalHits)) {
-          extendMessagesMap(hits)
-        }
+        setSearchResult(request, hits, totalHits)
       } catch (error) {
         if (!isCurrent()) return
         apiError.value =

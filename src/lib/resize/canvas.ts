@@ -1,8 +1,9 @@
 import type { Dimensions } from './size'
 
 export const loadImage = (url: string) =>
-  new Promise<HTMLImageElement>(resolve => {
+  new Promise<HTMLImageElement>((resolve, reject) => {
     const $img = new Image()
+
     $img.addEventListener(
       'load',
       () => {
@@ -10,6 +11,8 @@ export const loadImage = (url: string) =>
       },
       { once: true }
     )
+    $img.addEventListener('error', reject, { once: true })
+
     $img.src = url
   })
 

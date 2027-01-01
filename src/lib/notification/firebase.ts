@@ -1,24 +1,21 @@
-import type { FirebaseApp } from 'firebase/app'
-import { initializeApp } from 'firebase/app'
+import { type FirebaseApp, initializeApp } from 'firebase/app'
 
-let _firebaseApp: FirebaseApp | undefined
+let firebaseApp: FirebaseApp | undefined
 
 export const getFirebaseApp = () => {
-  return _firebaseApp
-}
+  if (firebaseApp) return firebaseApp
 
-export const setupFirebaseApp = () => {
   if (window.traQConfig.firebase === undefined) {
     return undefined
   }
 
   try {
-    _firebaseApp = initializeApp(window.traQConfig.firebase)
+    firebaseApp = initializeApp(window.traQConfig.firebase)
+    return firebaseApp
   } catch (e) {
     // eslint-disable-next-line no-console
     console.warn('[Firebase] failed to initialize', e)
   }
-  return _firebaseApp
 }
 
 // https://github.com/traPtitech/traQ/blob/d9ddb993d379c75baef3526b382a923719bad743/service/fcm/impl.go#L106-L114

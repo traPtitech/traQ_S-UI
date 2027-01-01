@@ -1,6 +1,9 @@
 import type { SimpleChannel } from '/@/lib/channel'
 import { channelIdToSimpleChannelPath as libChannelIdToSimpleChannelPath } from '/@/lib/channel'
-import { channelPathToId as channelPathToIdImpl } from '/@/lib/channelTree'
+import {
+  channelPathToId as channelPathToIdImpl,
+  rootChannelId
+} from '/@/lib/channelTree'
 import { constructChannelPath, constructUserPath } from '/@/router'
 import { useChannelTree } from '/@/store/domain/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -96,7 +99,7 @@ const useChannelPath = () => {
     if (self === undefined) {
       return []
     }
-    if (self.parentId === null) {
+    if (self.parentId === rootChannelId) {
       return topLevelChannels.value
         .filter(c => !c.archived && c.id !== id)
         .map(c => c.id)
@@ -122,7 +125,7 @@ const useChannelPath = () => {
     }
     const selfName = self.name
     const parentId = self.parentId
-    if (parentId === null) {
+    if (parentId === rootChannelId) {
       throw new Error(`checkHavingSameNameCousin: No parent channel: ${id}`)
     }
     const parentSiblingIds = channelIdToSiblingIds(parentId)

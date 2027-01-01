@@ -18,7 +18,10 @@ const {
   fetchDefaults: vi.fn(),
   saveThread: vi.fn(),
   saveDefault: vi.fn(),
-  listeners: new Map<string, (event?: { id: string }) => void>()
+  listeners: new Map<
+    string,
+    (event?: { id: string; until?: { id: string; createdAt: string } }) => void
+  >()
 }))
 
 vi.mock('/@/lib/apis', () => ({
@@ -28,6 +31,7 @@ vi.mock('/@/lib/apis', () => ({
     setMyThreadSubscription: saveThread,
     getMyThreadSubscriptionDefaults: fetchDefaults,
     setMyThreadSubscriptionDefault: saveDefault,
+    readChannel: vi.fn(),
     getMyUnreadChannels: vi.fn().mockResolvedValue({ data: [] }),
     getMyChannelSubscriptions: vi.fn().mockResolvedValue({ data: [] })
   }
@@ -524,6 +528,30 @@ describe('new thread messages', () => {
     expect(store.unreadChannelsMap.value.has('thread')).toBe(false)
   })
 
+  it('keeps pending messages after a partial thread read', async () => {
+    const store = setup()
+    const pending = Promise.withResolvers<void>()
+    fetchDetail.mockReturnValue(pending.promise)
+
+    post('1')
+    post('2')
+    await flushPromises()
+
+    listeners.get('MESSAGE_READ')?.({
+      id: 'thread',
+      until: { id: '1', createdAt: '2026-01-01T00:00:01Z' }
+    })
+
+    threadsMap.value.set('thread', { parentId: 'parent' })
+    pending.resolve()
+    await flushPromises()
+
+    expect(store.unreadChannelsMap.value.get('thread')).toMatchObject({
+      count: 1,
+      oldestMessageId: '2'
+    })
+  })
+
   it.each(['read', 'open', 'local', 'later'])(
     'handles %s while resolving a thread',
     async action => {
@@ -538,7 +566,18 @@ describe('new thread messages', () => {
         monitoringChannels.value.add('thread')
         monitoringChannels.value.clear()
       }
-      if (action === 'local') void store.deleteUnreadChannelWithSend('thread')
+      if (action === 'local') {
+        const createdAt = '2026-01-01T00:00:01Z'
+        store.unreadChannelsMap.value.set('thread', {
+          channelId: 'thread',
+          count: 1,
+          noticeable: false,
+          oldestMessageId: '1',
+          since: createdAt,
+          updatedAt: createdAt
+        })
+        await store.readThrough({ channelId: 'thread', id: '1', createdAt })
+      }
       post('2', true)
       await flushPromises()
       threadsMap.value.set('thread', { parentId: 'parent' })

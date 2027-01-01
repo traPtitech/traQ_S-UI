@@ -83,7 +83,7 @@ $topicLeftPadding: 40px;
   align-items: center;
   position: relative;
   height: $elementHeight;
-  padding-right: 4px;
+  padding-right: var(--channel-row-end);
   margin-left: $bgLeftShift;
   z-index: 0;
 }

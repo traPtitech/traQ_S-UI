@@ -1,5 +1,3 @@
-import { computed } from 'vue'
-
 import { mimeToFileType } from '/@/lib/basic/file'
 import { getResizedFile } from '/@/lib/resize'
 import type { MessageInputStateKey } from '/@/store/ui/messageInputStateStore'
@@ -10,9 +8,8 @@ const useMessageInputStateAttachment = (
   channelId: MessageInputStateKey,
   onError: (message: string) => void
 ) => {
-  const { state } = useMessageInputState(channelId)
-
-  const attachments = computed(() => state.attachments)
+  const input = useMessageInputState(channelId)
+  const { state } = input
 
   const addTextToLast = (text: string) => {
     state.text += state.text !== '' ? `\n${text}` : text
@@ -42,7 +39,7 @@ const useMessageInputStateAttachment = (
   }
 
   return {
-    attachments,
+    ...input,
     addTextToLast,
     addAttachment,
     removeAttachmentAt

@@ -1,5 +1,3 @@
-import type { Channel } from '@traptitech/traq'
-
 import { routerKey } from 'vue-router'
 
 import { createTestingPinia } from '@pinia/testing'
@@ -8,6 +6,8 @@ import { AxiosHeaders } from 'axios'
 
 import DraftListDetailsPanelChannel from '/@/components/Main/NavigationBar/EphemeralNavigationContent/DraftList/DraftListDetailsPanelChannel.vue'
 import apis from '/@/lib/apis'
+import { rootChannelId } from '/@/lib/channelTree'
+import type { NormalizedChannel } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 
 import { createThreadDetail } from '../../../mocks/thread'
@@ -19,10 +19,10 @@ vi.mock('/@/lib/markdown/markdown', () => ({
 test('renders a thread draft using its fetched name and UUID link', async () => {
   const pinia = createTestingPinia({ stubActions: false })
   const { channelsMap, bothChannelsMapFetched } = useChannelsStore(pinia)
-  const parent: Channel = {
+  const parent: NormalizedChannel = {
     id: '10000000-0000-4000-8000-000000000001',
     name: 'general',
-    parentId: null,
+    parentId: rootChannelId,
     archived: false,
     force: false,
     topic: '',

@@ -11,6 +11,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import useChannelPath from '/@/composables/useChannelPath'
 import useMittListener from '/@/composables/utils/useMittListener'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
@@ -29,7 +30,7 @@ const props = defineProps<{
 const router = useRouter()
 const { channelIdToLink } = useChannelPath()
 const { threadsMap, fetchThread } = useThreadsStore()
-const { messagesMap, fetchLatestMessage } = useMessagesStore()
+const { fetchLatestMessage } = useMessagesStore()
 const { unreadChannelsMap } = useSubscriptionStore()
 
 const thread = computed(() => threadsMap.value.get(props.threadId))
@@ -37,11 +38,7 @@ const unreadCount = computed(
   () => unreadChannelsMap.value.get(props.threadId)?.count ?? 0
 )
 const latestMessageId = shallowRef<MessageId>()
-const latestMessage = computed(() =>
-  latestMessageId.value
-    ? messagesMap.value.get(latestMessageId.value)
-    : undefined
-)
+const latestMessage = useRetainedMessage(() => latestMessageId.value)
 
 useMittListener(messageMitt, 'addMessage', ({ message }) => {
   if (message.channelId !== props.threadId) return

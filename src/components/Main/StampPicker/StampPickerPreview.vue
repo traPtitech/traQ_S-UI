@@ -1,7 +1,7 @@
 <template>
   <div :class="$style.container">
     <div :class="$style.wrapper">
-      <MarkdownContent :content="rendered" />
+      <MarkdownContent v-if="rendered" :content="rendered" />
     </div>
     <div :class="$style.previewText">
       {{ previewText }}
@@ -12,7 +12,9 @@
 <script lang="ts" setup>
 import type { AnimeEffect, SizeEffect } from '@traptitech/traq-markdown-it'
 
-import { computed, ref, watchEffect } from 'vue'
+import { computed } from 'vue'
+
+import { computedAsync } from '@vueuse/core'
 
 import MarkdownContent from '/@/components/UI/MarkdownContent.vue'
 import { constructStampString } from '/@/lib/markdown/constructStampString'
@@ -29,23 +31,19 @@ const props = defineProps<{
 const { stampsMap } = useStampsStore()
 
 const previewText = computed(() => {
-  if (!props.stampId) {
-    return ''
-  }
+  if (!props.stampId) return ''
 
-  const stampName = stampsMap.value.get(props.stampId)?.name ?? ''
+  const stampName = stampsMap.value.get(props.stampId)?.name
+  if (!stampName) return ''
 
   return constructStampString(stampName, props.sizeEffect, props.animeEffects)
 })
 
-const rendered = ref('')
-watchEffect(async () => {
-  if (!props.stampId) {
-    rendered.value = ''
-    return
-  }
-  rendered.value = (await render(previewText.value)).renderedText
-})
+const rendered = computedAsync(async () => {
+  if (!previewText.value) return ''
+
+  return (await render(previewText.value)).renderedText
+}, '')
 </script>
 
 <style lang="scss" module>

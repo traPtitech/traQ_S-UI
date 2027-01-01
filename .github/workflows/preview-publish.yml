@@ -1,0 +1,192 @@
+name: Publish preview
+run-name: Preview ${{ github.event.workflow_run.head_sha }}
+
+on:
+  workflow_run:
+    workflows: [preview]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  resolve:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.path == '.github/workflows/preview.yml'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      actions: read
+    outputs:
+      number: ${{ steps.resolve.outputs.number }}
+      artifact: ${{ steps.resolve.outputs.artifact }}
+
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        id: resolve
+        with:
+          script: |
+            const run = context.payload.workflow_run
+
+            // fork では workflow_run.pull_requests が空になるため、GitHub 上の head と照合する
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...context.repo,
+              state: 'open',
+              head: `${run.head_repository.owner.login}:${run.head_branch}`
+            })
+
+            const matches = pulls.filter(
+              ({ head }) =>
+                head.repo?.id === run.head_repository.id &&
+                head.ref === run.head_branch &&
+                head.sha === run.head_sha
+            )
+
+            if (matches.length === 0) return
+            if (matches.length !== 1) return core.setFailed('Ambiguous preview target')
+
+            const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+              ...context.repo,
+              run_id: run.id,
+              name: `preview-${run.run_attempt}`
+            })
+
+            if (data.total_count !== 1 || data.artifacts[0].expired) {
+              return core.setFailed('Missing or expired preview image')
+            }
+
+            core.setOutput('number', matches[0].number)
+            core.setOutput('artifact', data.artifacts[0].id)
+
+      - name: Link to deployment review
+        if: >-
+          steps.resolve.outputs.number &&
+          github.event.workflow_run.head_repository.id != github.event.repository.id
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ steps.resolve.outputs.number }}
+          PREVIEW_STATE: pending
+        with: &preview-comment
+          script: |
+            const number = Number(process.env.PR_NUMBER)
+            const issue = { ...context.repo, issue_number: number }
+            const { workflow_run: run } = context.payload
+
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: number
+            })
+
+            if (pr.state !== 'open' || pr.head.sha !== run.head_sha) return
+
+            const marker = '<!-- traq-ui-preview -->'
+            const prod = `https://${number}-prod.traq-preview.trapti.tech/`
+            const dev = `https://${number}-dev.traq-preview.trapti.tech/`
+            const url = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${context.runId}`
+
+            const pending = process.env.PREVIEW_STATE === 'pending'
+            const message = pending
+              ? `Review deployments: ${url}`
+              : `Preview (prod): ${prod}\nPreview (dev): ${dev}`
+            const body = `${marker}\n${message}`
+
+            const comments = await github.paginate(github.rest.issues.listComments, issue)
+            const existing = comments.find(
+              c =>
+                c.user?.login === 'github-actions[bot]' &&
+                (c.body.startsWith(marker) ||
+                  c.body.trimStart().startsWith(`Preview (prod) → ${prod}`))
+            )
+
+            if (!existing) {
+              await github.rest.issues.createComment({ ...issue, body })
+              return
+            }
+
+            if (existing.body === body) return
+
+            await github.rest.issues.updateComment({
+              ...context.repo,
+              comment_id: existing.id,
+              body
+            })
+
+  publish:
+    needs: resolve
+    if: needs.resolve.outputs.number
+    name: 'Publish PR #${{ needs.resolve.outputs.number }} at ${{ github.event.workflow_run.head_sha }}'
+    environment: ${{ github.event.workflow_run.head_repository.id == github.event.repository.id && 'internal-preview' || 'external-preview' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: read
+      packages: write
+    env:
+      PR_NUMBER: ${{ needs.resolve.outputs.number }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+
+    steps:
+      - name: Verify approval and current PR head
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { repository, workflow_run: run } = context.payload
+
+            // Environment の設定漏れによる自動公開を防ぐ
+            if (run.head_repository.id !== repository.id) {
+              const { data: reviews } = await github.request(
+                'GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals',
+                { ...context.repo, run_id: context.runId }
+              )
+
+              const approved = reviews.some(
+                review =>
+                  review.state === 'approved' &&
+                  review.environments.some(env => env.name === 'external-preview')
+              )
+
+              if (!approved) return core.setFailed('Missing external-preview approval')
+            }
+
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: Number(process.env.PR_NUMBER)
+            })
+
+            if (
+              pr.state !== 'open' ||
+              pr.head.sha !== run.head_sha ||
+              pr.head.repo?.id !== run.head_repository.id
+            ) {
+              core.setFailed('Preview target has changed')
+            }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          artifact-ids: ${{ needs.resolve.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/image
+
+      - name: Push multi-platform image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          skopeo copy --all "oci-archive:$RUNNER_TEMP/image/preview.tar" \
+            "docker://ghcr.io/traptitech/traq-ui:preview-$PR_NUMBER-$HEAD_SHA"
+
+  comment:
+    needs: [resolve, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
+          PREVIEW_STATE: published
+        with: *preview-comment

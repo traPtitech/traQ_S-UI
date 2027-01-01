@@ -72,7 +72,7 @@ const isExceeded = computed(
 .container {
   @include color-ui-primary;
   display: grid;
-  grid-template-columns: 1fr 20px;
+  grid-template-columns: minmax(0, 1fr) 20px;
   column-gap: 8px;
   align-items: start;
 }

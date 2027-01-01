@@ -24,14 +24,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: ./.node-version
-          cache: npm
+      - uses: ./.github/actions/setup
 
-      - run: npm ci
-
-      - run: npm run build:with-font
+      - run: bun run build:with-font
         env:
           NODE_ENV: production
           COMMIT_HASH: ${{ github.sha }}
@@ -41,7 +36,7 @@ jobs:
         run: tar -zcvf ./dist.tar.gz ./dist
 
       - name: Create Release and upload dist.tar.gz
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

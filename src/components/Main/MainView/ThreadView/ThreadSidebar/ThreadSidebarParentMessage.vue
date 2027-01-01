@@ -21,21 +21,22 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 
 import { isAxiosError } from 'axios'
 
 import SidebarContentContainer from '/@/components/Main/MainView/PrimaryViewSidebar/SidebarContentContainer.vue'
 import EmptyState from '/@/components/UI/EmptyState.vue'
 import MessagePanel from '/@/components/UI/MessagePanel/MessagePanel.vue'
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import useMittListener from '/@/composables/utils/useMittListener'
 import { constructMessagesPath } from '/@/router'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { MessageId } from '/@/types/entity-ids'
 
 const props = defineProps<{ messageId: MessageId }>()
-const { messagesMap, fetchMessage } = useMessagesStore()
-const message = computed(() => messagesMap.value.get(props.messageId))
+const { fetchMessage } = useMessagesStore()
+const message = useRetainedMessage(() => props.messageId)
 const loadState = ref<'loading' | 'ready' | 'unavailable' | 'failed'>('loading')
 let request = 0
 

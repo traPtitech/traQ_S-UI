@@ -37,12 +37,6 @@
       :typing-users="[]"
     >
       <div :class="$style.content">
-        <MessagesScroller
-          :message-ids="[]"
-          is-reached-end
-          is-reached-latest
-          last-loading-direction="latest"
-        />
         <MessageInput
           ref="messageInput"
           :channel-id="inputKey"
@@ -62,6 +56,7 @@ import { useRouter } from 'vue-router'
 
 import { isAxiosError } from 'axios'
 
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import useMessageInputState from '/@/composables/messageInputState/useMessageInputState'
 import useChannelPath from '/@/composables/useChannelPath'
 import apis from '/@/lib/apis'
@@ -80,7 +75,6 @@ import type { ChannelId, MessageId, ThreadChannelId } from '/@/types/entity-ids'
 
 import ChannelViewContent from '../ChannelView/ChannelViewContent/ChannelViewContent.vue'
 import MessageInput from '../MessageInput/MessageInput.vue'
-import MessagesScroller from '../MessagesScroller/MessagesScroller.vue'
 import PrimaryViewFrame from '../PrimaryViewFrame.vue'
 import ThreadHeader from './ThreadHeader/ThreadHeader.vue'
 
@@ -102,7 +96,7 @@ const { state } = useMessageInputState(inputKey)
 const { threadDrafts, setThreadDraftName, moveThreadDraft } =
   useMessageInputStateStore()
 const { primaryView } = useMainViewStore()
-const { fetchMessage, messagesMap, attachThread } = useMessagesStore()
+const { fetchMessage, attachThread } = useMessagesStore()
 const { fetchThread } = useThreadsStore()
 const { channelIdToPathString } = useChannelPath()
 const router = useRouter()
@@ -172,9 +166,8 @@ const onNameEnter = (event: KeyboardEvent) => {
   saveName()
 }
 
-const existingThreadId = computed(
-  () => messagesMap.value.get(props.parentMessageId)?.threadId
-)
+const parent = useRetainedMessage(() => props.parentMessageId)
+const existingThreadId = computed(() => parent.value?.threadId)
 
 const resolvePostChannelId = async (text: string) => {
   if (createdThread.value) return createdThread.value.id
@@ -265,6 +258,7 @@ watch(
 .content {
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
   flex: 1 1;
   min-width: 0;
   height: 100%;

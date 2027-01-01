@@ -3,6 +3,10 @@ import { resolveBuildVersion } from '../../../build/version'
 describe('resolveBuildVersion', () => {
   const fixedNow = () => new Date('2026-12-25T07:40:00.000Z')
 
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it('returns fixed test values in test mode', () => {
     const runGit = vi.fn()
 
@@ -21,6 +25,23 @@ describe('resolveBuildVersion', () => {
       buildTime: null
     })
 
+    expect(runGit).not.toHaveBeenCalled()
+  })
+
+  it('reads the commit hash and release flag from the process when env is omitted', () => {
+    vi.stubEnv('COMMIT_HASH', 'abcdef1234')
+    vi.stubEnv('IS_RELEASE', 'true')
+    const runGit = vi.fn()
+
+    const result = resolveBuildVersion({
+      packageVersion: '3.35.3',
+      mode: 'production',
+      command: 'build',
+      runGit
+    })
+
+    expect(result.version).toBe('3.35.3')
+    expect(result.commitHash).toBe('abcdef1')
     expect(runGit).not.toHaveBeenCalled()
   })
 
