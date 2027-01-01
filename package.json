@@ -151,6 +151,12 @@
     "vitest": "5.1.2"
   },
   "packageManager": "bun@1.5.0",
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "onFail": "error"
+    }
+  },
   "patchedDependencies": {
     "vue-slider-component@4.0.0-beta.9": "patches/vue-slider-component@4.0.0-beta.9.patch",
     "@vue/content-mapper@4.0.0-alpha.18": "patches/@vue%2Fcontent-mapper@4.0.0-alpha.18.patch",

@@ -7,6 +7,12 @@
       "groupName": "Docker non-major updates"
     },
     {
+      "matchDepNames": ["bun", "docker.io/oven/bun"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "groupName": "Bun",
+      "minimumGroupSize": 3
+    },
+    {
       "matchManagers": ["github-actions"],
       "matchDatasources": ["github-tags", "github-releases"],
       "matchUpdateTypes": ["minor", "patch"],
