@@ -22,8 +22,19 @@ const useClipFoldersStorePinia = defineStore('entities/clipFolders', () => {
   wsListener.on('CLIP_FOLDER_UPDATED', ({ id }) => folders.onChanged(id))
   wsListener.on('CLIP_FOLDER_DELETED', ({ id }) => folders.remove(id))
 
-  const ensureClipFolder = async (id: ClipFolderId) =>
-    clipFoldersMap.value.get(id) ?? folders.refreshOne(id)
+  /** 起動時に個別取得が失敗した場合は一覧の再試行で遷移先を解決 */
+  const ensureClipFolder = async (id: ClipFolderId) => {
+    const cached = clipFoldersMap.value.get(id)
+    if (cached) return cached
+
+    try {
+      return await folders.refreshOne(id)
+    } catch {
+      await folders.waitForAvailable()
+
+      return clipFoldersMap.value.get(id)
+    }
+  }
 
   return {
     clipFoldersMap,

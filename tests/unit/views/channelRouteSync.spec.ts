@@ -5,17 +5,20 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { onTestFinished } from 'vitest'
 
-const { socket, api, replace, open } = await vi.hoisted(async () => ({
+const { socket, api, replace, open, openClip } = await vi.hoisted(async () => ({
   socket: (await import('mitt')).default<Record<string, unknown>>(),
   api: {
     getChannels: vi.fn(),
     getChannel: vi.fn(),
     getMessage: vi.fn(),
     getFile: vi.fn(),
-    waitForUsers: vi.fn()
+    waitForUsers: vi.fn(),
+    getClipFolder: vi.fn(),
+    getClipFolders: vi.fn()
   },
   replace: vi.fn(),
-  open: vi.fn()
+  open: vi.fn(),
+  openClip: vi.fn()
 }))
 const isNavigating = ref(false)
 const authenticatedUserId = ref('me')
@@ -65,7 +68,10 @@ vi.mock('/@/store/app/browserSettings', () => ({
   useBrowserSettings: () => ({ getStartupChannelPath: async () => 'home' })
 }))
 vi.mock('/@/store/ui/mainView', () => ({
-  useMainViewStore: () => ({ changePrimaryViewToChannel: open })
+  useMainViewStore: () => ({
+    changePrimaryViewToChannel: open,
+    changePrimaryViewToClip: openClip
+  })
 }))
 vi.mock('/@/store/ui/modal', () => ({
   useModalStore: () => ({ syncFileModal: vi.fn(), clearModalState: vi.fn() })
@@ -508,4 +514,95 @@ describe('displayed channel path', () => {
     expect(replace).toHaveBeenCalledOnce()
     expect(route.params.channel).toBe('home/new')
   })
+})
+
+describe('clip folder startup', () => {
+  const folder = { id: 'folder' }
+
+  const start = async (detailSucceeds = false) => {
+    const { scope, triggerRouteParamChange, routeWatcherState } =
+      await setupRoute()
+    const { useStartupTasks } =
+      await import('/@/views/composables/useStartupTasks')
+    const { useClipFoldersStore } =
+      await import('/@/store/entities/clipFolders')
+    const tasks = scope.run(useStartupTasks)
+    if (!tasks) throw new Error('Missing startup tasks')
+
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const error = { isAxiosError: true, response: { status: 503 } }
+    api.getClipFolders.mockRejectedValueOnce(error)
+    if (detailSucceeds) {
+      api.getClipFolder.mockResolvedValueOnce({ data: folder })
+    } else {
+      api.getClipFolder.mockRejectedValueOnce(error)
+    }
+
+    route.name = 'clips'
+    route.params.id = folder.id
+    const clips = useClipFoldersStore()
+    tasks.start([clips])
+    triggerRouteParamChange(Promise.resolve())
+    await flushPromises()
+
+    return { tasks, clips, routeWatcherState }
+  }
+
+  it('opens the folder immediately if only the detail succeeds', async () => {
+    const { routeWatcherState } = await start(true)
+    expect(routeWatcherState.view).toBe('main')
+    expect(openClip).toHaveBeenCalledOnce()
+    expect(api.getClipFolders).toHaveBeenCalledOnce()
+  })
+
+  it.each([true, false])(
+    'resolves the view on automatic retry (folder exists: %s)',
+    async exists => {
+      const { routeWatcherState } = await start()
+      expect(routeWatcherState.view).toBe('none')
+      api.getClipFolders.mockResolvedValueOnce({ data: exists ? [folder] : [] })
+      await vi.runAllTimersAsync()
+      expect(routeWatcherState.view).toBe(exists ? 'main' : 'not-found')
+      expect(openClip).toHaveBeenCalledTimes(exists ? 1 : 0)
+      expect(api.getClipFolder).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('resumes on manual retry after exhausting automatic retries', async () => {
+    const { tasks, clips, routeWatcherState } = await start()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    onTestFinished(() => log.mockRestore())
+    api.getClipFolders.mockRejectedValue(new Error('network'))
+    await vi.runAllTimersAsync()
+    expect(tasks.isFailed(clips)).toBe(true)
+    expect(routeWatcherState.view).toBe('none')
+
+    api.getClipFolders.mockResolvedValueOnce({ data: [folder] })
+    tasks.retryFailed()
+    await flushPromises()
+    expect(tasks.isFailed(clips)).toBe(false)
+    expect(openClip).toHaveBeenCalledExactlyOnceWith({
+      clipFolderId: folder.id
+    })
+    expect(routeWatcherState.view).toBe('main')
+  })
+
+  it.each(['navigation', 'logout'])(
+    'ignores the recovered folder after %s',
+    async action => {
+      await start()
+      if (action === 'logout') authenticatedUserId.value = ''
+      else {
+        route.name = 'channel'
+        route.params.id = undefined
+      }
+
+      api.getClipFolders.mockResolvedValueOnce({ data: [folder] })
+      await vi.runAllTimersAsync()
+      expect(openClip).not.toHaveBeenCalled()
+    }
+  )
 })
