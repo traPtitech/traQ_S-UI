@@ -152,6 +152,32 @@ describe('useQall', () => {
     ])
   })
 
+  it('names the cards only of people on several devices, like the list', async () => {
+    const identity = (user: string, n: number) =>
+      `${user}_00000000-0000-4000-8000-00000000000${n}`
+    const participants = ref([
+      { identity: identity('me', 1), isLocal: true },
+      { identity: identity('bob', 2), isLocal: false }
+    ])
+    setSdk({ participants, screenShareTrackSidMap: ref(new Map()) })
+    const { useQall } = await import('/@/composables/qall/useQall')
+    const { cardDeviceLabels } = useQall()
+    expect(cardDeviceLabels.value).toEqual(new Map())
+
+    participants.value = ['me', 'bob', 'me', 'bob'].map((user, i) => ({
+      identity: identity(user, i + 1),
+      isLocal: i === 0
+    }))
+    expect(cardDeviceLabels.value).toEqual(
+      new Map([
+        [identity('me', 1), 'この端末'],
+        [identity('me', 3), '端末2'],
+        [identity('bob', 2), '端末1'],
+        [identity('bob', 4), '端末2']
+      ])
+    )
+  })
+
   it('shows cards for people, not for effects or the sound of a share', async () => {
     const info = (identity: string, kind: string, source = '') =>
       ({ identity, trackPublication: { kind, source } }) as unknown as TrackInfo
