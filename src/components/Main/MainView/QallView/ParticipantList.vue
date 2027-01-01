@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import type { ParticipantDevice } from '/@/composables/qall/useQall'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
+import { labelDevice } from '/@/lib/qall/identity'
 
 const { participant, device, webinar } = defineProps<{
   participant: User
@@ -22,11 +23,7 @@ const emit = defineEmits<{
 
 const { getVolume, savesVolume, setVolume } = useQallVolume()
 
-const deviceLabel = computed(() => {
-  if (device.isLocal) return 'この端末'
-  const { number, count } = device.position
-  return count > 1 ? `端末${number}` : undefined
-})
+const deviceLabel = computed(() => labelDevice(device))
 // 自分の音は鳴らさないので、音量は変えられない
 const hasVolume = computed(() => !device.isLocal && !!device.microphone)
 const volumeLabel = computed(() =>

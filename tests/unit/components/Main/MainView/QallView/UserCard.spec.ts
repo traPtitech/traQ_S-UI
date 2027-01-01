@@ -5,7 +5,8 @@ import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
 
 vi.mock('/@/composables/qall/useQall', () => ({
   useQall: () => ({
-    speakerIdentities: { value: [{ identity: 'user_pc', name: 'user' }] }
+    speakerIdentities: { value: [{ identity: 'user_pc', name: 'user' }] },
+    cardDeviceLabels: { value: new Map() }
   })
 }))
 vi.mock('/@/store/entities/users', () => ({

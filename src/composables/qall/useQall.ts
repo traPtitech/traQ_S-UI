@@ -16,6 +16,7 @@ import {
   type DevicePosition,
   arrangeDevices,
   isSoundboardIdentity,
+  labelDevice,
   userIdFromIdentity
 } from '/@/lib/qall/identity'
 import { LONG_NOTICE_MS } from '/@/lib/qall/notice'
@@ -140,6 +141,16 @@ const participantDevices = computed((): ParticipantDevice[] => {
     microphone: microphones.get(device.identity)
   }))
 })
+
+/** 端末ごとのカードに、参加者の一覧と同じ名前を付ける。1台だけで参加している人には付けない */
+const cardDeviceLabels = computed(
+  () =>
+    new Map(
+      participantDevices.value
+        .filter(device => device.position.count > 1)
+        .map(device => [device.identity, labelDevice(device)])
+    )
+)
 
 // 次の通話の読み上げを止めないよう、通話が終わったらすぐに止める
 watch(
@@ -324,6 +335,7 @@ export const useQall = () => {
     isCameraStarting,
     isScreenShareStarting,
     participantDevices,
+    cardDeviceLabels,
     speakerIdentities,
     selectedSid,
     selectedTrack
