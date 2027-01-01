@@ -10,6 +10,7 @@ import { arrayToMap } from '/@/lib/basic/map'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { useTrueChangedPromise } from '/@/store/utils/promise'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { UserGroupId, UserId } from '/@/types/entity-ids'
 
 import { entityMitt } from './mitt'
@@ -17,7 +18,6 @@ import type { CacheStrategy } from './utils'
 import { fetchWithCacheStrategy } from './utils'
 
 const getUserGroup = createSingleflight(apis.getUserGroup.bind(apis))
-const getUserGroups = createSingleflight(apis.getUserGroups.bind(apis))
 
 const useGroupsStorePinia = defineStore('entities/groups', () => {
   const userGroupsMap = ref(new Map<UserGroupId, UserGroup>())
@@ -119,22 +119,18 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
     return getUserGroupByName(userGroupName)
   }
 
-  const fetchUserGroups = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && userGroupsMapFetched.value) {
-      return userGroupsMap.value
-    }
-
-    const [{ data: userGroups }, shared] = await getUserGroups()
-    const newUserGroupsMap = arrayToMap(userGroups, 'id')
-    if (!shared) {
-      userGroupsMap.value = newUserGroupsMap
-      userGroupsMapFetched.value = true
+  const fetchUserGroups = useSyncedSnapshot({
+    fetched: userGroupsMapFetched,
+    load: async () => (await apis.getUserGroups()).data,
+    apply: data => {
+      userGroupsMap.value = arrayToMap(data, 'id')
       entityMitt.emit('setUserGroups')
-    }
-    return newUserGroupsMap
-  }
+    },
+    clear: () => {
+      userGroupsMap.value = new Map()
+    },
+    changes: ['USER_GROUP_CREATED', 'USER_GROUP_UPDATED', 'USER_GROUP_DELETED']
+  })
 
   wsListener.on('USER_GROUP_CREATED', ({ id }) => {
     fetchUserGroup({ userGroupId: id })
@@ -144,9 +140,6 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
   })
   wsListener.on('USER_GROUP_DELETED', ({ id }) => {
     deleteUserGroup(id)
-  })
-  wsListener.on('reconnect', () => {
-    fetchUserGroups({ ignoreCache: true })
   })
 
   return {

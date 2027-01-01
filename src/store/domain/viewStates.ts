@@ -9,6 +9,7 @@ import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import { useTrueChangedPromise } from '/@/store/utils/promise'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 
 const useViewStatesStorePinia = defineStore('domain/viewStates', () => {
   const viewStates = ref(new Map<string, MyChannelViewState>())
@@ -27,21 +28,22 @@ const useViewStatesStorePinia = defineStore('domain/viewStates', () => {
           .map(vs => vs.channelId)
       )
   )
-  const fetchViewStates = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && viewStatesFetched.value) return
 
-    const res = await apis.getMyViewStates()
-    viewStates.value = new Map(res.data.map(v => [v.key, v]))
-    viewStatesFetched.value = true
-  }
+  const fetchViewStates = useSyncedSnapshot({
+    fetched: viewStatesFetched,
+    load: async () => (await apis.getMyViewStates()).data,
+    apply: data => {
+      viewStates.value = new Map(data.map(v => [v.key, v]))
+    },
+    clear: () => {
+      viewStates.value.clear()
+    },
+    changes: ['USER_VIEWSTATE_CHANGED']
+  })
 
   wsListener.on('USER_VIEWSTATE_CHANGED', ({ view_states: newViewStates }) => {
     viewStates.value = new Map(newViewStates.map(v => [v.key, v]))
-  })
-  wsListener.on('reconnect', () => {
-    fetchViewStates({ ignoreCache: true })
+    viewStatesFetched.value = true
   })
 
   return {
