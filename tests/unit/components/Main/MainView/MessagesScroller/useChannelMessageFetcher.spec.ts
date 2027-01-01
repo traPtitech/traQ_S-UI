@@ -26,7 +26,7 @@ vi.mock('/@/store/ui/mainView', () => ({
   useMainViewStore: () => ({ lastScrollPosition: ref(0) })
 }))
 vi.mock('/@/store/entities/stamps', () => ({
-  useStampsStore: () => ({ stampsMapFetched: ref(true) })
+  useStampsStore: () => ({ stampsAvailable: ref(true) })
 }))
 vi.mock('/@/lib/apis', () => ({ default: { getMessages } }))
 vi.mock('/@/lib/websocket', () => ({
@@ -41,9 +41,9 @@ vi.mock('/@/lib/websocket', () => ({
 vi.mock('/@/composables/useWindowForeground', () => ({
   useWindowForeground: () => ref(true)
 }))
-vi.mock('/@/store/domain/subscription', () => ({
-  useSubscriptionStore: () => ({
-    unreadChannelsMapFetched: ref(true),
+vi.mock('/@/store/domain/unread', () => ({
+  useUnreadStore: () => ({
+    unreadChannelsAvailable: ref(true),
     unreadChannelsMap: unread,
     refreshUnreadChannel: vi.fn(),
     readThrough

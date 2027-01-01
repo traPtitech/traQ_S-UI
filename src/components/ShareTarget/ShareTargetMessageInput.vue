@@ -51,10 +51,10 @@ import { useToastStore } from '/@/store/ui/toast'
 import useAttachments from '../Main/MainView/MessageInput/composables/useAttachments'
 import useTextStampPickerInvoker from '../Main/MainView/composables/useTextStampPickerInvoker'
 
-const { fetchStampHistory } = useStampHistory()
-const { fetchStampRecommendations } = useStampRecommendations()
-const { fetchStamps } = useStampsStore()
-const { fetchStampPalettes } = useStampPalettesStore()
+const { ensureStampHistory } = useStampHistory()
+const { ensureStampRecommendations } = useStampRecommendations()
+const { ensureStamps } = useStampsStore()
+const { ensureStampPalettes } = useStampPalettesStore()
 const { addErrorToast } = useToastStore()
 
 const {
@@ -81,10 +81,10 @@ const { toggleStampPicker } = useTextStampPickerInvoker(
 )
 
 // スタンプピッカーに必要
-fetchStamps()
-fetchStampPalettes()
-fetchStampHistory()
-fetchStampRecommendations()
+ensureStamps()
+ensureStampPalettes()
+ensureStampHistory()
+ensureStampRecommendations()
 
 const id = useId()
 </script>

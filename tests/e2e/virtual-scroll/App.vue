@@ -100,6 +100,7 @@ import { useChannelMessagesCache } from '/@/store/domain/channelMessagesCache'
 import { useMeStore } from '/@/store/domain/me'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
@@ -124,10 +125,11 @@ document.body.style.setProperty(
 )
 
 const channels = useChannelsStore()
-channels.bothChannelsMapFetched.value = true
+channels.channelsAvailable.value = true
 
 const settings = useBrowserSettings()
 const subscription = useSubscriptionStore()
+const unreadStore = useUnreadStore()
 const { visibleLatest } = useViewStateSenderStore()
 const { starredChannelSet } = useStarredChannels()
 // フラグの提供期間に依存せず両方の表示を検証する。
@@ -165,9 +167,9 @@ const roots = computed(() =>
 )
 
 const ready = Promise.all([
-  useUsersStore().fetchUsers(),
-  useGroupsStore().fetchUserGroups(),
-  useStampsStore().fetchStamps(),
+  useUsersStore().ensureUsers(),
+  useGroupsStore().ensureUserGroups(),
+  useStampsStore().ensureStamps(),
   me.fetchMe()
 ]).then(async () => {
   // 実際の起動順に合わせ、チャンネル検索の前に Markdown レンダラーを初期化する。
@@ -176,7 +178,7 @@ const ready = Promise.all([
 })
 
 const setUnread = async (count: number) => {
-  subscription.unreadChannelsMap.value = new Map(
+  unreadStore.unreadChannelsMap.value = new Map(
     Array.from({ length: count }, (_, index) => {
       const id = flatId(index + 1)
 
@@ -214,7 +216,9 @@ window.virtualScrollHarness = {
 
     const data = createChannels(fixture)
     channels.channelsMap.value = new Map(data.map(c => [c.id, c]))
-    subscription.subscriptionMap.value = new Map(data.map(c => [c.id, 1]))
+    subscription.subscriptionMap.value.clear()
+    for (const channel of data)
+      subscription.subscriptionMap.value.set(channel.id, 1)
     starredChannelSet.value = new Set(fixture.starredChannelIds)
 
     settings.filterStarChannel.value = false
@@ -239,7 +243,7 @@ window.virtualScrollHarness = {
 
   setChannelUnread(id) {
     const since = new Date(id * 1000).toISOString()
-    subscription.unreadChannelsMap.value.set('test', {
+    unreadStore.unreadChannelsMap.value.set('test', {
       channelId: 'test',
       count: 1,
       oldestMessageId: String(id),
@@ -267,7 +271,7 @@ window.virtualScrollHarness = {
 
   async loadChannel(id, enabled = true) {
     await updateFeatureFlagStatus('message_scroll_anchor', enabled)
-    subscription.unreadChannelsMapFetched.value = true
+    unreadStore.unreadChannelsAvailable.value = true
     if (!me.detail.value) throw new Error('Missing user')
     useUsersStore().usersMap.value.set('me', me.detail.value)
     window.virtualScrollHarness.setChannelUnread(30)

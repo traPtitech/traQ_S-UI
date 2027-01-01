@@ -5,80 +5,31 @@ import { ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
-import { createSingleflight } from '/@/lib/basic/async'
-import { arrayToMap } from '/@/lib/basic/map'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useTrueChangedPromise } from '/@/store/utils/promise'
-import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
+import { useEntityCollection } from '/@/store/utils/resource/useEntityCollection'
 import type { ClipFolderId } from '/@/types/entity-ids'
-
-import type { CacheStrategy } from './utils'
-import { fetchWithCacheStrategy } from './utils'
-
-const getClipFolder = createSingleflight(apis.getClipFolder.bind(apis))
 
 const useClipFoldersStorePinia = defineStore('entities/clipFolders', () => {
   const clipFoldersMap = ref(new Map<ClipFolderId, ClipFolder>())
-  const clipFoldersMapFetched = ref(false)
-  const clipFoldersMapInitialFetchPromise = useTrueChangedPromise(
-    clipFoldersMapFetched
-  )
-
-  const fetchClipFolder = async ({
-    clipFolderId,
-    cacheStrategy = 'waitForAllFetch'
-  }: {
-    clipFolderId: ClipFolderId
-    cacheStrategy?: CacheStrategy
-  }) => {
-    const clipFolder = await fetchWithCacheStrategy(
-      cacheStrategy,
-      clipFoldersMap,
-      clipFolderId,
-      clipFoldersMapFetched.value,
-      clipFoldersMapInitialFetchPromise,
-      getClipFolder,
-      clipFolder => {
-        clipFoldersMap.value.set(clipFolder.id, clipFolder)
-      }
-    )
-    return clipFolder
-  }
-
-  const fetchClipFolders = useSyncedSnapshot({
-    fetched: clipFoldersMapFetched,
-    load: async () => (await apis.getClipFolders()).data,
-    apply: data => {
-      clipFoldersMap.value = arrayToMap(data, 'id')
-    },
-    clear: () => {
-      clipFoldersMap.value = new Map()
-    },
-    changes: [
-      'CLIP_FOLDER_CREATED',
-      'CLIP_FOLDER_UPDATED',
-      'CLIP_FOLDER_DELETED'
-    ]
+  const folders = useEntityCollection({
+    entities: clipFoldersMap,
+    loadAll: async () => (await apis.getClipFolders()).data,
+    loadOne: async id => (await apis.getClipFolder(id)).data
   })
 
-  wsListener.on('CLIP_FOLDER_CREATED', ({ id }) => {
-    fetchClipFolder({ clipFolderId: id })
-  })
-  wsListener.on('CLIP_FOLDER_UPDATED', ({ id }) => {
-    fetchClipFolder({
-      clipFolderId: id,
-      cacheStrategy: 'forceFetch'
-    })
-  })
-  wsListener.on('CLIP_FOLDER_DELETED', ({ id }) => {
-    clipFoldersMap.value.delete(id)
-  })
+  wsListener.on('CLIP_FOLDER_CREATED', ({ id }) => folders.onChanged(id))
+  wsListener.on('CLIP_FOLDER_UPDATED', ({ id }) => folders.onChanged(id))
+  wsListener.on('CLIP_FOLDER_DELETED', ({ id }) => folders.remove(id))
+
+  const ensureClipFolder = async (id: ClipFolderId) =>
+    clipFoldersMap.value.get(id) ?? folders.refreshOne(id)
 
   return {
     clipFoldersMap,
-    fetchClipFolder,
-    fetchClipFolders
+    ensureClipFolder,
+    ensureClipFolders: folders.ensure,
+    refreshClipFolders: folders.refresh
   }
 })
 

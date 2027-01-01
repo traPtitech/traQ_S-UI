@@ -5,26 +5,15 @@ import { computed, ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
-import { createSingleflight } from '/@/lib/basic/async'
-import { arrayToMap } from '/@/lib/basic/map'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useTrueChangedPromise } from '/@/store/utils/promise'
-import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
+import { useEntityCollection } from '/@/store/utils/resource/useEntityCollection'
 import type { UserGroupId, UserId } from '/@/types/entity-ids'
 
 import { entityMitt } from './mitt'
-import type { CacheStrategy } from './utils'
-import { fetchWithCacheStrategy } from './utils'
-
-const getUserGroup = createSingleflight(apis.getUserGroup.bind(apis))
 
 const useGroupsStorePinia = defineStore('entities/groups', () => {
   const userGroupsMap = ref(new Map<UserGroupId, UserGroup>())
-  const userGroupsMapFetched = ref(false)
-  const userGroupsMapInitialFetchPromise =
-    useTrueChangedPromise(userGroupsMapFetched)
-
   const gradeGroups = computed(() =>
     [...userGroupsMap.value.values()].filter(group => group.type === 'grade')
   )
@@ -50,111 +39,48 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
     )
   }
 
-  const setUserGroup = (userGroup: UserGroup) => {
-    userGroupsMap.value.set(userGroup.id, userGroup)
-    entityMitt.emit('setUserGroup')
-  }
-
-  const deleteUserGroup = (userGroupId: UserGroupId) => {
-    userGroupsMap.value.delete(userGroupId)
-    entityMitt.emit('deleteUserGroup')
-  }
-
-  const fetchUserGroup = async ({
-    userGroupId,
-    cacheStrategy = 'waitForAllFetch'
-  }: {
-    userGroupId: UserGroupId
-    cacheStrategy?: CacheStrategy
-  }) => {
-    const userGroup = await fetchWithCacheStrategy(
-      cacheStrategy,
-      userGroupsMap,
-      userGroupId,
-      userGroupsMapFetched.value,
-      userGroupsMapInitialFetchPromise,
-      getUserGroup,
-      setUserGroup
-    )
-    return userGroup
-  }
-
-  const fetchUserGroupByName = async ({
-    userGroupName,
-    cacheStrategy = 'waitForAllFetch'
-  }: {
-    userGroupName: string
-    cacheStrategy?: CacheStrategy
-  }): Promise<UserGroup | undefined> => {
-    // userGroupNameが空のものは存在しないので弾く
-    if (userGroupName === '') {
-      return undefined
-    }
-
-    const existing = getUserGroupByName(userGroupName)
-
-    if (existing) {
-      if (cacheStrategy === 'forceFetch') {
-        return fetchUserGroup({
-          userGroupId: existing.id,
-          cacheStrategy: 'forceFetch'
-        })
-      }
-      return existing
-    }
-
-    // キャッシュに存在してなかったかつ、全取得が完了してない場合は
-    // 全取得を待って含まれてるか確認する
-    if (!userGroupsMapFetched.value && cacheStrategy === 'waitForAllFetch') {
-      await userGroupsMapInitialFetchPromise
-
-      const res = getUserGroupByName(userGroupName)
-      if (res) {
-        return res
-      }
-    }
-
-    // それでもなかったら、グループ全体を再取得する
-    await fetchUserGroups({ ignoreCache: true })
-    return getUserGroupByName(userGroupName)
-  }
-
-  const fetchUserGroups = useSyncedSnapshot({
-    fetched: userGroupsMapFetched,
-    load: async () => (await apis.getUserGroups()).data,
-    apply: data => {
-      userGroupsMap.value = arrayToMap(data, 'id')
-      entityMitt.emit('setUserGroups')
-    },
-    clear: () => {
-      userGroupsMap.value = new Map()
-    },
-    changes: ['USER_GROUP_CREATED', 'USER_GROUP_UPDATED', 'USER_GROUP_DELETED']
+  const groups = useEntityCollection({
+    entities: userGroupsMap,
+    loadAll: async () => (await apis.getUserGroups()).data,
+    loadOne: async id => (await apis.getUserGroup(id)).data,
+    onReplace: () => entityMitt.emit('setUserGroups'),
+    onUpsert: () => entityMitt.emit('setUserGroup'),
+    onRemove: () => entityMitt.emit('deleteUserGroup')
   })
 
-  wsListener.on('USER_GROUP_CREATED', ({ id }) => {
-    fetchUserGroup({ userGroupId: id })
-  })
-  wsListener.on('USER_GROUP_UPDATED', ({ id }) => {
-    fetchUserGroup({ userGroupId: id, cacheStrategy: 'forceFetch' })
-  })
-  wsListener.on('USER_GROUP_DELETED', ({ id }) => {
-    deleteUserGroup(id)
-  })
+  const ensureUserGroupByName = async (name: string) => {
+    if (!name) return
+
+    const cached = getUserGroupByName(name)
+    if (cached) return cached
+
+    await groups.ensure()
+    const group = getUserGroupByName(name)
+    if (group) return group
+
+    // 名前で検索できる API がないため一覧から取得
+    await groups.refresh()
+    return getUserGroupByName(name)
+  }
+
+  wsListener.on('USER_GROUP_CREATED', ({ id }) => groups.onChanged(id))
+  wsListener.on('USER_GROUP_UPDATED', ({ id }) => groups.onChanged(id))
+  wsListener.on('USER_GROUP_DELETED', ({ id }) => groups.remove(id))
 
   return {
     userGroupsMap,
-    userGroupsMapInitialFetchPromise,
+    waitForUserGroups: groups.waitForAvailable,
     gradeGroups,
     teamGroups,
     getGradeGroupsByUserId,
     getTeamGroupsByUserId,
     getUserGroupByName,
-    setUserGroup,
-    fetchUserGroup,
-    fetchUserGroups,
-    fetchUserGroupByName,
-    userGroupsMapFetched
+    setUserGroup: groups.upsert,
+    ensureUserGroup: groups.ensureOne,
+    ensureUserGroups: groups.ensure,
+    refreshUserGroups: groups.refresh,
+    ensureUserGroupByName,
+    userGroupsAvailable: groups.available
   }
 })
 

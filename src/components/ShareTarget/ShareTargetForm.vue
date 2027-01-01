@@ -44,9 +44,9 @@ const emit = defineEmits<{
 const { detail } = useMeStore()
 const homeChannelId = computed(() => detail.value?.homeChannel ?? nilUuid)
 
-const { fetchChannels } = useChannelsStore()
+const { ensureChannels } = useChannelsStore()
 // 投稿先チャンネルとメッセージでの置換に必要
-fetchChannels()
+ensureChannels()
 const { channelOptions } = useChannelOptions('-----')
 
 const channelId = ref<ChannelId>(nilUuid)
@@ -59,10 +59,10 @@ watch(
 )
 
 // メッセージでの置換に必要
-const { fetchUsers } = useUsersStore()
-fetchUsers()
-const { fetchUserGroups } = useGroupsStore()
-fetchUserGroups()
+const { ensureUsers } = useUsersStore()
+ensureUsers()
+const { ensureUserGroups } = useGroupsStore()
+ensureUserGroups()
 
 // FIXME: 親子関係なのにprovide-injectを乱用してるの微妙
 const { state } = useMessageInputState('share-target')

@@ -1,6 +1,5 @@
 import { computed, ref, toRaw, watch } from 'vue'
 
-import mitt from 'mitt'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import { channelIdToPathString } from '/@/lib/channel'
@@ -13,21 +12,12 @@ import {
 import router, { rewriteChannelPath } from '/@/router'
 import { entityMitt } from '/@/store/entities/mitt'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import type { ChannelId } from '/@/types/entity-ids'
 
 import { useChannelsStore } from '../entities/channels'
 import { useStarredChannels } from './starredChannels'
 import { useSubscriptionStore } from './subscription'
 
-type ChannelTreeEventMap = {
-  created: { id: ChannelId; path: string }
-  moved: { id: ChannelId; newPath: string; oldPath: string }
-}
-
-export const channelTreeMitt = mitt<ChannelTreeEventMap>()
-
-// 循環参照を回避するためにこっちに書く
-channelTreeMitt.on('moved', ({ oldPath, newPath }) => {
+const redirectMovedChannel = (oldPath: string, newPath: string) => {
   const nowPath = router.currentRoute.value.path
   const rewrittenPath = rewriteChannelPath(nowPath, { oldPath, newPath })
   if (rewrittenPath === null) {
@@ -37,7 +27,7 @@ channelTreeMitt.on('moved', ({ oldPath, newPath }) => {
   router.replace({
     path: rewrittenPath
   })
-})
+}
 
 const useChannelTreePinia = defineStore('domain/channelTree', () => {
   const subscriptionStore = useSubscriptionStore()
@@ -115,16 +105,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
   entityMitt.on('setChannels', () => {
     constructAllTrees()
   })
-  entityMitt.on('addChannel', channel => {
-    // 新規追加のときはホームに表示されることはないのでhomeChannelTree構築しない
-    constructChannelTree()
-
-    const path = channelIdToPathString(
-      channel.id,
-      channelsStore.channelsMap.value
-    )
-    channelTreeMitt.emit('created', { id: channel.id, path })
-  })
+  entityMitt.on('addChannel', constructChannelTree)
   entityMitt.on('updateChannel', ({ newChannel, oldChannel, oldPath }) => {
     // 名前も親チャンネルもアーカイブ状態も変わっていないなら構造は変わらない
     if (
@@ -145,7 +126,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
         newChannel.id,
         channelsStore.channelsMap.value
       )
-      channelTreeMitt.emit('moved', { id: newChannel.id, oldPath, newPath })
+      redirectMovedChannel(oldPath, newPath)
     }
   })
 

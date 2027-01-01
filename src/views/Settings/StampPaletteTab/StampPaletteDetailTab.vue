@@ -48,7 +48,7 @@ const { paletteId } = defineProps<{
   paletteId: StampPaletteId
 }>()
 
-const { fetchStampPalette, stampPalettesMap } = useStampPalettesStore()
+const { ensureStampPalette, stampPalettesMap } = useStampPalettesStore()
 const { addInfoToast, addErrorToast } = useToastStore()
 const { myId } = useMeStore()
 
@@ -83,7 +83,7 @@ const isStampPaletteFetched = ref(false)
 
 onBeforeMount(async () => {
   try {
-    await fetchStampPalette({ stampPaletteId: paletteId })
+    await ensureStampPalette(paletteId)
   } catch (e: unknown) {
     setStampPaletteFetchErrorMessage(e)
   } finally {

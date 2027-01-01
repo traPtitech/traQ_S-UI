@@ -12,6 +12,7 @@ import { isEmbeddedLink } from '/@/lib/markdown/markdown'
 import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
+import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 import type {
   Attachment,
@@ -20,9 +21,7 @@ import type {
 import { useToastStore } from '/@/store/ui/toast'
 import type { ChannelId } from '/@/types/entity-ids'
 
-/**
- * @param progress アップロード進行状況 0～1
- */
+/** アップロードの進捗を 0〜1 の割合で通知 */
 type ProgressCallback = (progress: number) => void
 
 const uploadAttachments = async (
@@ -34,9 +33,7 @@ const uploadAttachments = async (
   for (const [i, attachment] of attachments.entries()) {
     responses.push(
       await apis.postFile(attachment.file, channelId, {
-        /**
-         * https://github.com/axios/axios#request-config
-         */
+        // https://github.com/axios/axios#request-config
         onUploadProgress(e: AxiosProgressEvent) {
           if (e.total === undefined || e.total === 0) return
           onProgress((i + e.loaded / e.total) / attachments.length)
@@ -73,6 +70,13 @@ export const createContent = async (
   return joinContents('\n\n', [embeddedText, embeddedUrls])
 }
 
+/**
+ * 入力中の本文と添付ファイルを指定のチャンネルに投稿
+ *
+ * 初期データの取得中は意図しない遅延送信を防ぐため下書きを残して再送を案内
+ *
+ * @param inputStateKey 共有画面などで投稿先と下書きの保存先を分けるためのキー
+ */
 const usePostMessage = (
   channelId: MessageInputStateKey,
   inputStateKey = channelId
@@ -80,10 +84,10 @@ const usePostMessage = (
   const { getMessageInputState } = useMessageInputStateStatic()
   const { channelPathStringToId, channelIdToShortPathString } = useChannelPath()
   const { addErrorToast } = useToastStore()
-  const { bothChannelsMapInitialFetchPromise, channelsMap } = useChannelsStore()
-  const { usersMapInitialFetchPromise, findUserByName } = useUsersStore()
-  const { userGroupsMapInitialFetchPromise, getUserGroupByName } =
-    useGroupsStore()
+  const { channelsAvailable, channelsMap } = useChannelsStore()
+  const { stampsAvailable } = useStampsStore()
+  const { usersAvailable, findUserByName } = useUsersStore()
+  const { userGroupsAvailable, getUserGroupByName } = useGroupsStore()
 
   const isForce = computed(() => channelsMap.value.get(unref(channelId))?.force)
   const confirmString = computed(
@@ -98,49 +102,47 @@ const usePostMessage = (
   const progress = ref(0)
 
   const postMessage = async () => {
-    // awaitによって変化しないようにあえてリアクティブでないものを取得する
+    // 送信中にチャンネルが切り替わっても投稿先と下書きの対応を維持
     const { state, isEmpty, clearState } = getMessageInputState(inputStateKey)
-    // awaitの前でunrefしておかないと別のチャンネルに投稿されうる
     const cId = unref(channelId)
 
     if (isPosting.value || isEmpty) return false
 
-    if (isForce.value && !confirm(confirmString.value)) {
-      // 強制通知チャンネルでconfirmをキャンセルしたときは何もしない
+    if (
+      !usersAvailable.value ||
+      !userGroupsAvailable.value ||
+      !channelsAvailable.value ||
+      (!stampsAvailable.value && state.text.trimEnd() !== '')
+    ) {
+      addErrorToast('初期データの取得後にもう一度送信してください')
       return false
     }
 
-    await Promise.all([
-      usersMapInitialFetchPromise,
-      userGroupsMapInitialFetchPromise,
-      bothChannelsMapInitialFetchPromise
-    ])
+    if (isForce.value && !confirm(confirmString.value)) return false
 
-    const embeddedText = embedInternalLink(state.text, {
-      getUser: findUserByName,
-      getGroup: getUserGroupByName,
-      getChannel: path => {
-        try {
-          const id = channelPathStringToId(path)
-          return { id }
-        } catch {
-          return undefined
-        }
-      }
-    })
-
-    const dummyFileUrls = state.attachments.map(() =>
-      buildFilePathForPost(nilUuid)
-    )
-    const dummyText = await createContent(embeddedText, dummyFileUrls)
-    if (countLength(dummyText) > MESSAGE_MAX_LENGTH) {
-      addErrorToast('メッセージが長すぎます')
-      return
-    }
-
-    let posted = false
+    isPosting.value = true
     try {
-      isPosting.value = true
+      const embeddedText = embedInternalLink(state.text, {
+        getUser: findUserByName,
+        getGroup: getUserGroupByName,
+        getChannel: path => {
+          try {
+            const id = channelPathStringToId(path)
+            return { id }
+          } catch {
+            return undefined
+          }
+        }
+      })
+
+      const dummyFileUrls = state.attachments.map(() =>
+        buildFilePathForPost(nilUuid)
+      )
+      const dummyText = await createContent(embeddedText, dummyFileUrls)
+      if (countLength(dummyText) > MESSAGE_MAX_LENGTH) {
+        addErrorToast('メッセージが長すぎます')
+        return false
+      }
 
       const fileUrls = await uploadAttachments(state.attachments, cId, p => {
         progress.value = p
@@ -151,17 +153,17 @@ const usePostMessage = (
       })
 
       clearState()
-      posted = true
+      return true
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error('メッセージ送信に失敗しました', e)
 
       addErrorToast(formatResizeError(e, 'メッセージ送信に失敗しました'))
+      return false
     } finally {
       isPosting.value = false
       progress.value = 0
     }
-    return posted
   }
   return { postMessage, isPosting, progress }
 }

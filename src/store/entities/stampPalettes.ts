@@ -10,94 +10,58 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
-import { arrayToMap } from '/@/lib/basic/map'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useTrueChangedPromise } from '/@/store/utils/promise'
-import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
+import { useEntityCollection } from '/@/store/utils/resource/useEntityCollection'
 import type { StampPalette } from '/@/types/entity'
 import type { StampPaletteId } from '/@/types/entity-ids'
-
-import type { CacheStrategy } from './utils'
-import { fetchWithCacheStrategy } from './utils'
 
 // FIXME: 型定義では `StampPalette['stamps']` は `Set<string>` だが，実際には `Array<string>` が返る
 // openapi-generator のバグだが，どのように修正されるかわからないので一旦型の上書きによって対応する
 // https://github.com/traPtitech/traQ_S-UI/issues/4612
 
-const getStampPalette = createSingleflight(
-  apis.getStampPalette.bind(apis) as unknown as (
-    paletteId?: StampPaletteId,
-    options?: AxiosRequestConfig
-  ) => Promise<AxiosResponse<StampPalette>>
-)
-
 const getStampPalettes = () =>
   apis.getStampPalettes() as unknown as Promise<AxiosResponse<StampPalette[]>>
 
-const createStampPaletteSingleflight = createSingleflight(
-  apis.createStampPalette.bind(apis) as unknown as (
-    postStampPaletteRequest?: PostStampPaletteRequest,
-    options?: AxiosRequestConfig
-  ) => Promise<AxiosResponse<StampPalette>>
-)
+const createMutations = () => {
+  const createStampPaletteSingleflight = createSingleflight(
+    apis.createStampPalette.bind(apis) as unknown as (
+      postStampPaletteRequest?: PostStampPaletteRequest,
+      options?: AxiosRequestConfig
+    ) => Promise<AxiosResponse<StampPalette>>
+  )
 
-const editStampPaletteSingleflight = createSingleflight(
-  apis.editStampPalette.bind(apis)
-)
+  const editStampPaletteSingleflight = createSingleflight(
+    apis.editStampPalette.bind(apis)
+  )
 
-const deleteStampPaletteSingleflight = createSingleflight(
-  apis.deleteStampPalette.bind(apis)
-)
+  const deleteStampPaletteSingleflight = createSingleflight(
+    apis.deleteStampPalette.bind(apis)
+  )
+
+  return {
+    createStampPaletteSingleflight,
+    editStampPaletteSingleflight,
+    deleteStampPaletteSingleflight
+  }
+}
 
 const useStampPalettesStorePinia = defineStore('entities/stampPalettes', () => {
   const stampPalettesMap = ref(new Map<StampPaletteId, StampPalette>())
-  const stampPalettesMapFetched = ref(false)
-  const stampPalettesMapInitialFetchPromise = useTrueChangedPromise(
-    stampPalettesMapFetched
-  )
-
   const nonEmptyStampPaletteIds = computed(() =>
     [...stampPalettesMap.value.values()]
       .filter(palette => palette.stamps?.length > 0)
       .map(palette => palette.id)
   )
 
-  const fetchStampPalette = async ({
-    stampPaletteId,
-    cacheStrategy = 'waitForAllFetch'
-  }: {
-    stampPaletteId: StampPaletteId
-    cacheStrategy?: CacheStrategy
-  }) => {
-    const stampPalette = await fetchWithCacheStrategy(
-      cacheStrategy,
-      stampPalettesMap,
-      stampPaletteId,
-      stampPalettesMapFetched.value,
-      stampPalettesMapInitialFetchPromise,
-      getStampPalette,
-      fetchedStampPalette => {
-        stampPalettesMap.value.set(stampPaletteId, fetchedStampPalette)
-      }
-    )
-    if (stampPalette) {
-      return {
-        ...stampPalette,
-        stamps: stampPalette.stamps ?? []
-      }
-    }
-    return stampPalette
-  }
-
-  const fetchStampPalettes = useSyncedSnapshot({
-    fetched: stampPalettesMapFetched,
-    load: async () => (await getStampPalettes()).data,
-    apply: data => {
-      stampPalettesMap.value = arrayToMap(data, 'id')
+  let mutations = createMutations()
+  const palettes = useEntityCollection({
+    onClear: () => {
+      mutations = createMutations()
     },
-    clear: () => {
-      stampPalettesMap.value = new Map()
-    },
+    entities: stampPalettesMap,
+    loadAll: async () => (await getStampPalettes()).data,
+    loadOne: async id =>
+      (await apis.getStampPalette(id)).data as unknown as StampPalette,
     refreshOn: [
       'STAMP_PALETTE_CREATED',
       'STAMP_PALETTE_UPDATED',
@@ -115,11 +79,15 @@ const useStampPalettesStorePinia = defineStore('entities/stampPalettes', () => {
       description: postStampPaletteRequest.description,
       stamps: Array.from(postStampPaletteRequest.stamps)
     }
+    const current = mutations
+
     const [{ data: createdStampPalette }, shared] =
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await createStampPaletteSingleflight(apiRequestPayload as any)
+      await current.createStampPaletteSingleflight(apiRequestPayload as any)
+    if (current !== mutations)
+      throw new DOMException('Session changed', 'AbortError')
     if (!shared) {
-      stampPalettesMap.value.set(createdStampPalette.id, createdStampPalette)
+      palettes.upsert(createdStampPalette)
     }
     return createdStampPalette
   }
@@ -137,12 +105,13 @@ const useStampPalettesStorePinia = defineStore('entities/stampPalettes', () => {
         ? Array.from(patchStampPaletteRequest.stamps)
         : undefined
     }
-    const [_, shared] = await editStampPaletteSingleflight(
+    const current = mutations
+    const [_, shared] = await current.editStampPaletteSingleflight(
       stampPaletteId,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       apiRequestPayload as any
     )
-    if (shared) return
+    if (shared || current !== mutations) return
     const paletteToUpdate = stampPalettesMap.value.get(stampPaletteId)
     if (paletteToUpdate) {
       if (apiRequestPayload.name) {
@@ -155,23 +124,26 @@ const useStampPalettesStorePinia = defineStore('entities/stampPalettes', () => {
         paletteToUpdate.stamps = apiRequestPayload.stamps
       }
       paletteToUpdate.updatedAt = new Date().toISOString()
-      stampPalettesMap.value.set(stampPaletteId, paletteToUpdate)
-      fetchStampPalette({ stampPaletteId, cacheStrategy: 'forceFetch' })
+      palettes.upsert(paletteToUpdate)
+      palettes.onChanged(stampPaletteId)
     }
   }
 
   const deleteStampPalette = async (stampPaletteId: StampPaletteId) => {
-    const [_, shared] = await deleteStampPaletteSingleflight(stampPaletteId)
-    if (!shared && stampPalettesMap.value.has(stampPaletteId)) {
-      stampPalettesMap.value.delete(stampPaletteId)
+    const current = mutations
+    const [_, shared] =
+      await current.deleteStampPaletteSingleflight(stampPaletteId)
+    if (!shared && current === mutations) {
+      palettes.remove(stampPaletteId)
     }
   }
 
   return {
     stampPalettesMap,
     nonEmptyStampPaletteIds,
-    fetchStampPalette,
-    fetchStampPalettes,
+    ensureStampPalette: palettes.ensureOne,
+    ensureStampPalettes: palettes.ensure,
+    refreshStampPalettes: palettes.refresh,
     createStampPalette,
     editStampPalette,
     deleteStampPalette

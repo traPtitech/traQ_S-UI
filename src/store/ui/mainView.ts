@@ -113,10 +113,9 @@ const useMainViewStorePinia = defineStore('ui/mainView', () => {
   }) => {
     const DMChannel = channelsStore.dmChannelsMap.value.get(channelId)
     if (DMChannel) {
-      const user = await usersStore.fetchUser({
-        userId: DMChannel.userId,
-        cacheStrategy: 'useCache'
-      })
+      const user =
+        usersStore.usersMap.value.get(DMChannel.userId) ??
+        (await usersStore.ensureUserDetail(DMChannel.userId))
       if (!user) {
         throw new Error('user not found')
       }

@@ -40,11 +40,11 @@ const props = defineProps<{
   updatedAt: string
 }>()
 
-const { usersMap, fetchUser } = useUsersStore()
+const { usersMap, ensureUser } = useUsersStore()
 
 const user = computed(() => usersMap.value.get(props.userId))
 if (user.value === undefined) {
-  fetchUser({ userId: props.userId })
+  ensureUser(props.userId)
 }
 
 const createdDate = computed(() =>

@@ -81,11 +81,11 @@ const emit = defineEmits<{
   (e: 'clickContextMenuButton', _e: MouseEvent): void
 }>()
 
-const { usersMap, fetchUser } = useUsersStore()
+const { usersMap, ensureUser } = useUsersStore()
 
 const userState = computed(() => usersMap.value.get(props.message.userId))
 if (userState.value === undefined) {
-  fetchUser({ userId: props.message.userId })
+  ensureUser(props.message.userId)
 }
 
 const { channelIdToShortPathString } = useChannelPath()

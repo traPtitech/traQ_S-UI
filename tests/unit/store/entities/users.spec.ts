@@ -36,8 +36,8 @@ describe('useUsersStore', () => {
     ]
     mockGetUsers.mockResolvedValue({ data: users })
 
-    const { fetchUsers, usersMap } = useUsersStore()
-    await fetchUsers()
+    const { ensureUsers, usersMap } = useUsersStore()
+    await ensureUsers()
 
     expect(mockGetUsers).toHaveBeenCalledOnce()
     expect(mockGetUsers).toHaveBeenCalledWith(true)
@@ -52,8 +52,8 @@ describe('useUsersStore', () => {
       const detail = createUserDetail('user')
       mockGetUser.mockResolvedValue({ data: detail })
 
-      const { fetchUserDetail, userDetailsMap, usersMap } = setupStore()
-      const res = await fetchUserDetail({ userId: 'user' })
+      const { ensureUserDetail, userDetailsMap, usersMap } = setupStore()
+      const res = await ensureUserDetail('user')
 
       expect(res).toEqual(detail)
       expect(mockGetUser).toHaveBeenCalledWith('user')
@@ -61,30 +61,31 @@ describe('useUsersStore', () => {
       expect(usersMap.value.get('user')).toEqual(detail)
     })
 
-    it('returns the cached detail without requesting with useCache', async () => {
+    it('returns the cached detail without a second request', async () => {
       mockGetUser.mockResolvedValue({ data: createUserDetail('user') })
 
-      const { fetchUserDetail } = setupStore()
-      await fetchUserDetail({ userId: 'user' })
-      await fetchUserDetail({ userId: 'user', cacheStrategy: 'useCache' })
+      const { ensureUserDetail } = setupStore()
+      await ensureUserDetail('user')
+      await ensureUserDetail('user')
 
       expect(mockGetUser).toHaveBeenCalledOnce()
     })
 
-    it('requests again and replaces the cache with forceFetch', async () => {
+    it('requests again and replaces the cache on refresh', async () => {
       mockGetUser
         .mockResolvedValueOnce({ data: createUserDetail('user', 'old bio') })
         .mockResolvedValueOnce({ data: createUserDetail('user', 'new bio') })
 
-      const { fetchUserDetail, userDetailsMap } = setupStore()
-      await fetchUserDetail({ userId: 'user' })
-      await fetchUserDetail({ userId: 'user', cacheStrategy: 'forceFetch' })
+      const { ensureUserDetail, refreshUserDetail, userDetailsMap } =
+        setupStore()
+      await ensureUserDetail('user')
+      await refreshUserDetail('user')
 
       expect(mockGetUser).toHaveBeenCalledTimes(2)
       expect(userDetailsMap.value.get('user')?.bio).toBe('new bio')
     })
 
-    it('shares a request between fetchUser and fetchUserDetail', async () => {
+    it('shares a request between ensureUser and refreshUserDetail', async () => {
       const detail = createUserDetail('user')
       let resolve!: (value: { data: UserDetail }) => void
       mockGetUser.mockReturnValue(
@@ -93,15 +94,12 @@ describe('useUsersStore', () => {
         })
       )
 
-      const { fetchUser, fetchUserDetail, userDetailsMap } = setupStore()
-      const userPromise = fetchUser({
-        userId: 'user',
-        cacheStrategy: 'forceFetch'
-      })
-      const detailPromise = fetchUserDetail({
-        userId: 'user',
-        cacheStrategy: 'forceFetch'
-      })
+      const { ensureUser, refreshUserDetail, userDetailsMap, ensureUsers } =
+        setupStore()
+      mockGetUsers.mockResolvedValue({ data: [] })
+      await ensureUsers()
+      const userPromise = ensureUser('user')
+      const detailPromise = refreshUserDetail('user')
       resolve({ data: detail })
       await Promise.all([userPromise, detailPromise])
 
@@ -114,8 +112,8 @@ describe('useUsersStore', () => {
         .mockResolvedValueOnce({ data: createUserDetail('user', 'old bio') })
         .mockResolvedValueOnce({ data: createUserDetail('user', 'new bio') })
 
-      const { fetchUserDetail, userDetailsMap } = setupStore()
-      await fetchUserDetail({ userId: 'user' })
+      const { ensureUserDetail, userDetailsMap } = setupStore()
+      await ensureUserDetail('user')
       getWsHandler('USER_UPDATED')({ id: 'user' })
 
       await vi.waitFor(() => {
@@ -126,8 +124,8 @@ describe('useUsersStore', () => {
     it('refetches the detail on USER_TAGS_UPDATED only for cached users', async () => {
       mockGetUser.mockResolvedValue({ data: createUserDetail('user') })
 
-      const { fetchUserDetail } = setupStore()
-      await fetchUserDetail({ userId: 'user' })
+      const { ensureUserDetail } = setupStore()
+      await ensureUserDetail('user')
       mockGetUser.mockClear()
 
       const handler = getWsHandler('USER_TAGS_UPDATED')
@@ -139,11 +137,27 @@ describe('useUsersStore', () => {
       expect(mockGetUser).toHaveBeenCalledWith('user')
     })
 
+    it('refreshes a pending detail after a tag edit', async () => {
+      const old = Promise.withResolvers<{ data: UserDetail }>()
+      const detail = createUserDetail('user', 'updated')
+      mockGetUser
+        .mockReturnValueOnce(old.promise)
+        .mockResolvedValueOnce({ data: detail })
+      const store = setupStore()
+      const lookup = store.ensureUserDetail('user')
+      mockWsOn.mock.calls.find(([name]) => name === 'USER_TAGS_UPDATED')?.[1]({
+        id: 'user'
+      })
+      old.resolve({ data: createUserDetail('user', 'old') })
+      await expect(lookup).resolves.toEqual(detail)
+      expect(store.userDetailsMap.value.get('user')).toEqual(detail)
+    })
+
     it('updates lastOnline on USER_OFFLINE without requesting', async () => {
       mockGetUser.mockResolvedValue({ data: createUserDetail('user') })
 
-      const { fetchUserDetail, userDetailsMap } = setupStore()
-      await fetchUserDetail({ userId: 'user' })
+      const { ensureUserDetail, userDetailsMap } = setupStore()
+      await ensureUserDetail('user')
       mockGetUser.mockClear()
 
       getWsHandler('USER_OFFLINE')({
@@ -160,8 +174,8 @@ describe('useUsersStore', () => {
     it('deletes the cached detail on USER_LEFT', async () => {
       mockGetUser.mockResolvedValue({ data: createUserDetail('user') })
 
-      const { fetchUserDetail, userDetailsMap } = setupStore()
-      await fetchUserDetail({ userId: 'user' })
+      const { ensureUserDetail, userDetailsMap } = setupStore()
+      await ensureUserDetail('user')
       getWsHandler('USER_LEFT')({ id: 'user' })
 
       expect(userDetailsMap.value.has('user')).toBe(false)

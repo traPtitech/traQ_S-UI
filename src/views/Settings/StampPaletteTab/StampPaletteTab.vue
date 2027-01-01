@@ -70,17 +70,17 @@ const quickReactionOptions = computed(() =>
   }))
 )
 
-const { fetchStamps } = useStampsStore()
-fetchStamps()
-const { fetchStampPalettes } = useStampPalettesStore()
-fetchStampPalettes()
+const { ensureStamps } = useStampsStore()
+ensureStamps()
+const { ensureStampPalettes } = useStampPalettesStore()
+ensureStampPalettes()
 // 説明のレンダリングに必要
-const { fetchChannels } = useChannelsStore()
-fetchChannels()
-const { fetchUsers } = useUsersStore()
-fetchUsers()
-const { fetchUserGroups } = useGroupsStore()
-fetchUserGroups()
+const { ensureChannels } = useChannelsStore()
+ensureChannels()
+const { ensureUsers } = useUsersStore()
+ensureUsers()
+const { ensureUserGroups } = useGroupsStore()
+ensureUserGroups()
 </script>
 
 <style lang="scss" module>

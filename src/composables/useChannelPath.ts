@@ -17,8 +17,7 @@ import { useUsersStore } from '../store/entities/users'
 const MAX_SHORT_PATH_LENGTH = 20
 
 const useChannelPath = () => {
-  const { channelsMap, dmChannelsMap, bothChannelsMapFetched } =
-    useChannelsStore()
+  const { channelsMap, dmChannelsMap, channelsAvailable } = useChannelsStore()
   const { usersMap } = useUsersStore()
   const { channelTree, topLevelChannels } = useChannelTree()
 
@@ -52,7 +51,7 @@ const useChannelPath = () => {
       return libChannelIdToSimpleChannelPath(id, channelsMap.value)
     }
 
-    if (!bothChannelsMapFetched.value) return null
+    if (!channelsAvailable.value) return null
     throw new Error(`channelIdToPath: No channel: ${id}`)
   }
 
@@ -66,7 +65,7 @@ const useChannelPath = () => {
     id: ChannelId | DMChannelId,
     hashed = false
   ) => {
-    if (!bothChannelsMapFetched.value) return null
+    if (!channelsAvailable.value) return null
     if (dmChannelsMap.value.has(id)) return dmChannelIdToPathString(id, hashed)
     return (hashed ? '#' : '') + channelIdToPath(id)?.join('/')
   }
@@ -156,7 +155,7 @@ const useChannelPath = () => {
     }
 
     if (!channelsMap.value.has(id)) {
-      if (!bothChannelsMapFetched.value) return null
+      if (!channelsAvailable.value) return null
       throw new Error(`channelIdToShortPathString: No channel: ${id}`)
     }
 
@@ -280,7 +279,7 @@ const useChannelPath = () => {
   })
 
   const channelIdToLink = (id: ChannelId | DMChannelId) => {
-    if (!bothChannelsMapFetched.value) return null
+    if (!channelsAvailable.value) return null
 
     const pathString = channelIdToPathString(id, false) as string
     if (dmChannelsMap.value.has(id)) {

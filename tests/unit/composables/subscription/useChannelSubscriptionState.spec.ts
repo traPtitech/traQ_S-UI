@@ -1,83 +1,49 @@
 import { ChannelSubscribeLevel } from '@traptitech/traq'
 
 import { type Ref, computed, nextTick, ref } from 'vue'
+import { effectScope } from 'vue'
 
-import useChannelSubscriptionState, {
-  CACHE_EXPIRE_TIME
-} from '/@/composables/subscription/useChannelSubscriptionState'
-import { IterableCache } from '/@/lib/cache'
+import useChannelSubscriptionState from '/@/composables/subscription/useChannelSubscriptionState'
+import { useChannelSubscriptions } from '/@/store/domain/useChannelSubscriptions'
 import type { ChannelId } from '/@/types/entity-ids'
 
 const mockSubscriptionMap: Ref<Map<ChannelId, ChannelSubscribeLevel>> = ref(
   new Map()
 )
 
+let subscriptions: ReturnType<typeof useChannelSubscriptions>
+let scope: ReturnType<typeof effectScope>
+
 vi.mock('/@/store/domain/subscription', () => ({
   useSubscriptionStore: () => ({
-    getSubscriptionLevel: (channelId: ChannelId) =>
-      mockSubscriptionMap.value.get(channelId) ?? ChannelSubscribeLevel.none,
-    changeSubscriptionLevel: (
-      channelId: ChannelId,
-      level: ChannelSubscribeLevel
-    ) => {
-      const newMap = new Map(mockSubscriptionMap.value)
-      newMap.set(channelId, level)
-      mockSubscriptionMap.value = newMap
-    }
+    ...subscriptions,
+    getSubscriptionLevel: (id: ChannelId) =>
+      subscriptions.subscriptionMap.value.get(id) ??
+      mockSubscriptionMap.value.get(id) ??
+      ChannelSubscribeLevel.none
   })
 }))
 
 const {
   mockSetChannelSubscribeLevel,
   mockBeaconDispatcher,
-  mockCreateBeaconDispatcher,
-  mockFlush,
-  mockCancel,
-  mockFlushableDebounce
+  mockCreateBeaconDispatcher
 } = vi.hoisted(() => {
-  const mockSetChannelSubscribeLevel = vi.fn().mockResolvedValue({})
-  const mockBeaconDispatcher = vi.fn().mockResolvedValue({})
-  const mockCreateBeaconDispatcher = vi
-    .fn()
-    .mockResolvedValue(() => mockBeaconDispatcher())
-
-  const mockFlush = vi.fn().mockReturnValue(Promise.resolve())
-  const mockCancel = vi.fn()
-  const mockFlushableDebounce = vi.fn().mockImplementation((_delay, fn) => {
-    const debounced = Object.assign(
-      vi.fn().mockImplementation((...args: unknown[]) => fn(...args)),
-      {
-        flush: mockFlush,
-        cancel: mockCancel
-      }
-    )
-    return debounced
-  })
-
+  const mockBeaconDispatcher = vi.fn().mockResolvedValue(undefined)
   return {
-    mockSetChannelSubscribeLevel,
+    mockSetChannelSubscribeLevel: vi.fn().mockResolvedValue({}),
     mockBeaconDispatcher,
-    mockCreateBeaconDispatcher,
-    mockFlush,
-    mockCancel,
-    mockFlushableDebounce
+    mockCreateBeaconDispatcher: vi.fn().mockResolvedValue(mockBeaconDispatcher)
   }
 })
 
 vi.mock('/@/lib/apis', () => ({
-  default: {
-    setChannelSubscribeLevel: mockSetChannelSubscribeLevel
-  },
-  BASE_PATH: '/api/v3',
-  WEBSOCKET_ENDPOINT: '/api/v3/ws'
+  default: { setChannelSubscribeLevel: mockSetChannelSubscribeLevel }
 }))
 
-vi.mock('/@/lib/beacon', () => ({
-  default: mockCreateBeaconDispatcher
-}))
-
-vi.mock('/@/lib/flushableDebounce', () => ({
-  default: mockFlushableDebounce
+vi.mock('/@/lib/beacon', () => ({ default: mockCreateBeaconDispatcher }))
+vi.mock('/@/lib/websocket', async () => ({
+  wsListener: (await import('mitt')).default()
 }))
 
 describe('useChannelSubscriptionState', () => {
@@ -123,12 +89,14 @@ describe('useChannelSubscriptionState', () => {
     mockSetChannelSubscribeLevel.mockClear()
     mockBeaconDispatcher.mockClear()
     mockCreateBeaconDispatcher.mockClear()
-    mockFlush.mockClear()
-    mockCancel.mockClear()
-    mockFlushableDebounce.mockClear()
+    scope = effectScope()
+    scope.run(() => {
+      subscriptions = useChannelSubscriptions()
+    })
   })
 
   afterEach(() => {
+    scope.stop()
     vi.useRealTimers()
     vi.clearAllMocks()
     windowAddEventListenerSpy.mockRestore()
@@ -274,7 +242,7 @@ describe('useChannelSubscriptionState', () => {
       await changeSubscriptionLevel(ChannelSubscribeLevel.subscribed)
       await nextTick()
 
-      expect(mockSubscriptionMap.value.get(channel2)).toBe(
+      expect(subscriptions.getSubscriptionLevel(channel2)).toBe(
         ChannelSubscribeLevel.subscribed
       )
       expect(mockSubscriptionMap.value.get(channel1)).toBe(
@@ -845,43 +813,35 @@ describe('useChannelSubscriptionState', () => {
         ChannelSubscribeLevel.subscribed
       )
 
-      expect(mockSubscriptionMap.value.get(channel)).toBe(
+      expect(subscriptions.getSubscriptionLevel(channel)).toBe(
         ChannelSubscribeLevel.subscribed
       )
     })
 
-    it('should expire cache after CACHE_EXPIRE_TIME', async () => {
-      const channel = 'expire-test' as ChannelId
+    it('shares the debounce across components and releases it after saving', async () => {
+      const id = ref(testChannelId)
+      const header = useChannelSubscriptionState(id)
+      const modal = useChannelSubscriptionState(id)
 
-      mockSubscriptionMap.value = new Map([
-        [channel, ChannelSubscribeLevel.none]
-      ])
+      await header.changeSubscriptionLevel(ChannelSubscribeLevel.none)
+      await modal.changeToNextSubscriptionLevel()
+      expect(header.currentChannelSubscription.value).toBe(
+        ChannelSubscribeLevel.subscribed
+      )
 
-      const deleteSpy = vi.spyOn(IterableCache.prototype, 'delete')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(mockBeaconDispatcher).toHaveBeenCalledOnce()
+      expect(mockCreateBeaconDispatcher).toHaveBeenLastCalledWith(
+        expect.any(Function),
+        testChannelId,
+        {
+          level: ChannelSubscribeLevel.subscribed
+        }
+      )
 
-      const channelIdRef = ref(channel)
-      const { changeSubscriptionLevel } =
-        useChannelSubscriptionState(channelIdRef)
-
-      await changeSubscriptionLevel(ChannelSubscribeLevel.subscribed)
-      await nextTick()
-
-      const blurHandlers = windowEventHandlers.get('blur')
-      const blurHandler = blurHandlers?.[0]
-      if (typeof blurHandler === 'function') {
-        blurHandler(new Event('blur'))
-      }
-
-      expect(deleteSpy).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(CACHE_EXPIRE_TIME - 100)
-      expect(deleteSpy).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(200) // Total > CACHE_EXPIRE_TIME
-
-      expect(deleteSpy).toHaveBeenCalledWith(channel)
-
-      deleteSpy.mockRestore()
+      await modal.changeSubscriptionLevel(ChannelSubscribeLevel.none)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(mockBeaconDispatcher).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -914,7 +874,7 @@ describe('useChannelSubscriptionState', () => {
         value: false
       })
 
-      expect(mockFlush).toHaveBeenCalled()
+      expect(mockBeaconDispatcher).toHaveBeenCalled()
     })
 
     it('should not call flushAll when visibilitychange fires (document.hidden = false)', async () => {
@@ -930,7 +890,7 @@ describe('useChannelSubscriptionState', () => {
 
       const visibilityHandler = visibilityHandlers?.[0]
 
-      mockFlush.mockClear()
+      mockBeaconDispatcher.mockClear()
 
       Object.defineProperty(document, 'hidden', {
         configurable: true,
@@ -941,7 +901,7 @@ describe('useChannelSubscriptionState', () => {
         visibilityHandler(new Event('visibilitychange'))
       }
 
-      expect(mockFlush).not.toHaveBeenCalled()
+      expect(mockBeaconDispatcher).not.toHaveBeenCalled()
     })
 
     it('should call flushAll when blur event fires', async () => {
@@ -958,16 +918,16 @@ describe('useChannelSubscriptionState', () => {
 
       const blurHandler = blurHandlers?.[0]
 
-      mockFlush.mockClear()
+      mockBeaconDispatcher.mockClear()
 
       if (typeof blurHandler === 'function') {
         blurHandler(new Event('blur'))
       }
 
-      expect(mockFlush).toHaveBeenCalled()
+      expect(mockBeaconDispatcher).toHaveBeenCalled()
     })
 
-    it('should call fastFlushAll when pagehide fires', async () => {
+    it('should dispatch immediately when pagehide fires', async () => {
       const channelIdRef = ref(testChannelId)
       const { changeSubscriptionLevel } =
         useChannelSubscriptionState(channelIdRef)
@@ -981,17 +941,16 @@ describe('useChannelSubscriptionState', () => {
       const pageHideHandler = pageHideHandlers?.[0]
 
       // Clear mocks before test
-      mockCancel.mockClear()
       mockBeaconDispatcher.mockClear()
 
       if (typeof pageHideHandler === 'function') {
         pageHideHandler(new Event('pagehide'))
       }
 
-      expect(mockCancel).toHaveBeenCalledOnce()
+      expect(mockBeaconDispatcher).toHaveBeenCalledOnce()
     })
 
-    it('should call fastFlushAll when beforeunload fires', async () => {
+    it('should dispatch immediately when beforeunload fires', async () => {
       const channelIdRef = ref(testChannelId)
       const { changeSubscriptionLevel } =
         useChannelSubscriptionState(channelIdRef)
@@ -1005,14 +964,13 @@ describe('useChannelSubscriptionState', () => {
       const beforeUnloadHandler = beforeUnloadHandlers?.[0]
 
       // Clear mocks before test
-      mockCancel.mockClear()
       mockBeaconDispatcher.mockClear()
 
       if (typeof beforeUnloadHandler === 'function') {
         beforeUnloadHandler(new Event('beforeunload'))
       }
 
-      expect(mockCancel).toHaveBeenCalledOnce()
+      expect(mockBeaconDispatcher).toHaveBeenCalledOnce()
     })
 
     it('should flush previous channel state when channelId changes', async () => {
@@ -1031,12 +989,12 @@ describe('useChannelSubscriptionState', () => {
       await changeSubscriptionLevel(ChannelSubscribeLevel.subscribed)
       await nextTick()
 
-      mockFlush.mockClear()
+      mockBeaconDispatcher.mockClear()
 
       channelIdRef.value = channel2
       await nextTick()
 
-      expect(mockFlush).toHaveBeenCalled()
+      expect(mockBeaconDispatcher).toHaveBeenCalled()
     })
   })
 })

@@ -1,7 +1,9 @@
 import { createTestingPinia } from '@pinia/testing'
 import { vi } from 'vitest'
 
-import { createContent } from '/@/components/Main/MainView/MessageInput/composables/usePostMessage'
+import usePostMessage, {
+  createContent
+} from '/@/components/Main/MainView/MessageInput/composables/usePostMessage'
 import { nilUuid } from '/@/lib/basic/uuid'
 
 const EMBEDDING_ORIGIN = 'https://q.example.com'
@@ -16,6 +18,76 @@ vi.mock('/@/lib/markdown/markdown', () => ({
     }
   })
 }))
+
+const { stampsReady, groupsReady, send, toast, clearState } = vi.hoisted(
+  () => ({
+    groupsReady: { value: false },
+    stampsReady: { value: true },
+    send: vi.fn(),
+    toast: vi.fn(),
+    clearState: vi.fn()
+  })
+)
+vi.mock('/@/lib/apis', () => ({ default: { postMessage: send } }))
+vi.mock('/@/store/ui/toast', () => ({
+  useToastStore: () => ({ addErrorToast: toast })
+}))
+vi.mock('/@/store/entities/stamps', () => ({
+  useStampsStore: () => ({ stampsAvailable: stampsReady })
+}))
+vi.mock('/@/store/entities/users', () => ({
+  useUsersStore: () => ({ usersAvailable: { value: true } })
+}))
+vi.mock('/@/store/entities/groups', () => ({
+  useGroupsStore: () => ({ userGroupsAvailable: groupsReady })
+}))
+vi.mock('/@/store/entities/channels', () => ({
+  useChannelsStore: () => ({
+    channelsAvailable: { value: true },
+    channelsMap: { value: new Map() }
+  })
+}))
+vi.mock('/@/composables/useChannelPath', () => ({ default: () => ({}) }))
+vi.mock('/@/composables/messageInputState/useMessageInputStateStatic', () => ({
+  default: () => ({
+    getMessageInputState: () => ({
+      state: { text: 'hello', attachments: [] },
+      isEmpty: false,
+      clearState
+    })
+  })
+}))
+vi.mock('/@/lib/markdown/internalLinkEmbedder', () => ({
+  replace: (text: string) => text
+}))
+
+it.each(['groups', 'stamps'])(
+  'keeps the draft until %s are ready and the user resends',
+  async missing => {
+    vi.clearAllMocks()
+    stampsReady.value = missing !== 'stamps'
+    groupsReady.value = missing !== 'groups'
+    const { postMessage, isPosting } = usePostMessage('channel')
+    await expect(postMessage()).resolves.toBe(false)
+    expect(toast).toHaveBeenCalledOnce()
+    expect(isPosting.value).toBe(false)
+    stampsReady.value = true
+    groupsReady.value = true
+    await Promise.resolve()
+    expect(send).not.toHaveBeenCalled()
+    expect(clearState).not.toHaveBeenCalled()
+
+    const posting = postMessage()
+    expect(isPosting.value).toBe(true)
+    await expect(postMessage()).resolves.toBe(false)
+    await expect(posting).resolves.toBe(true)
+    expect(send).toHaveBeenCalledExactlyOnceWith('channel', {
+      content: 'hello'
+    })
+    expect(clearState).toHaveBeenCalledOnce()
+    expect(isPosting.value).toBe(false)
+  }
+)
 
 describe('usePostMessage', () => {
   describe('createContent', () => {

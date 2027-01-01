@@ -48,11 +48,11 @@ describe('useStampList', () => {
     stampsMap.value = new Map(['a', 'b', 'c'].map(id => [id, createStamp(id)]))
     vi.mocked(useStampRecommendations, { partial: true }).mockReturnValue({
       stampRecommendations: computed(() => topStampIds.value),
-      stampRecommendationsFetched: topStampIdsFetched
+      stampRecommendationsAvailable: topStampIdsFetched
     })
     vi.mocked(useStampsStore, { partial: true }).mockReturnValue({
       stampsMap,
-      stampsMapFetched: ref(true)
+      stampsAvailable: ref(true)
     })
     vi.mocked(useStampCategory, { partial: true }).mockReturnValue({
       traQStampCategory: ref({ name: 'traq', stampIds: ['a', 'b', 'c'] }),

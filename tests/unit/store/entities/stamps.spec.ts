@@ -17,12 +17,12 @@ vi.mock('/@/lib/websocket', async () => ({
 it('reuses Unicode stamps only within the authenticated session', async () => {
   const events = wsListener as typeof wsListener &
     Emitter<Record<string, unknown>>
-  const { fetchStamps, stampsMap, stampsMapInitialFetchPromise } =
+  const { ensureStamps, stampsMap, waitForStamps } =
     useStampsStore(createPinia())
   getStamps.mockImplementation(async (_, type) => ({ data: [{ id: type }] }))
 
-  await fetchStamps()
-  await stampsMapInitialFetchPromise
+  await ensureStamps()
+  await waitForStamps()
   events.emit('ready', undefined)
   await flushPromises()
 
@@ -36,11 +36,11 @@ it('reuses Unicode stamps only within the authenticated session', async () => {
   events.emit('reset', undefined)
   expect(stampsMap.value.size).toBe(0)
   const ready = vi.fn()
-  void stampsMapInitialFetchPromise.then(ready)
+  void waitForStamps().then(ready)
   await flushPromises()
   expect(ready).not.toHaveBeenCalled()
 
-  await fetchStamps()
+  await ensureStamps()
   expect(ready).toHaveBeenCalledOnce()
   expect(getStamps.mock.calls.slice(-2).map(([, type]) => type)).toEqual([
     'unicode',

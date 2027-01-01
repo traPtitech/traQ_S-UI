@@ -82,10 +82,10 @@ const emit = defineEmits<{
   (e: 'rendered'): void
 }>()
 
-const { usersMap, fetchUser } = useUsersStore()
+const { usersMap, ensureUser } = useUsersStore()
 
 // 検索によって出てきたメッセージなので、ユーザーが取得できていない場合がある
-fetchUser({ userId: props.message.userId })
+ensureUser(props.message.userId)
 
 const user = computed(() => usersMap.value.get(props.message.userId))
 

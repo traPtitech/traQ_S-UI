@@ -6,10 +6,12 @@ import { isDefined } from '/@/lib/basic/array'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useChannelsStore } from '/@/store/entities/channels'
 
 const useChannelsWithNotification = () => {
-  const { unreadChannelsMap, subscriptionMap } = useSubscriptionStore()
+  const { unreadChannelsMap } = useUnreadStore()
+  const { subscriptionMap } = useSubscriptionStore()
   const { channelsMap, dmChannelsMap } = useChannelsStore()
   const starredChannelStore = useStarredChannels()
 

@@ -30,7 +30,7 @@
         />
       </div>
       <div
-        v-else-if="allAddableStamps.length === 0 && stampsMapFetched"
+        v-else-if="allAddableStamps.length === 0 && stampsAvailable"
         :class="$style.emptyState"
       >
         追加できるスタンプがありません
@@ -61,18 +61,18 @@ const currentStampIds = defineModel<StampId[]>('current-stamp-ids', {
   required: true
 })
 
-const { stampsMap, stampsMapFetched } = useStampsStore()
-const { fetchStampHistory } = useStampHistory()
-const { fetchStampRecommendations } = useStampRecommendations()
+const { stampsMap, stampsAvailable } = useStampsStore()
+const { ensureStampHistory } = useStampHistory()
+const { ensureStampRecommendations } = useStampRecommendations()
 const { topStampIds } = useTopStampIds()
 const { filterState } = useStampFilter()
 
 const displayCount = ref(ITEMS_PER_LOAD)
 
-fetchStampHistory()
-fetchStampRecommendations()
+ensureStampHistory()
+ensureStampRecommendations()
 const allAddableStamps = computed(() => {
-  if (!stampsMapFetched.value) {
+  if (!stampsAvailable.value) {
     return []
   }
   return (

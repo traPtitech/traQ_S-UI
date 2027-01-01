@@ -45,13 +45,13 @@ const props = withDefaults(
 )
 
 const { detail, myId } = useMeStore()
-const { usersMap, fetchUser } = useUsersStore()
+const { usersMap, ensureUser } = useUsersStore()
 
 watch(
   () => props.userId,
   userId => {
     if (!userId) return
-    fetchUser({ userId })
+    ensureUser(userId)
   },
   { immediate: true }
 )

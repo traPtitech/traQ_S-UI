@@ -18,7 +18,7 @@ import { computed } from 'vue'
 import OptionalRouterLink from '/@/components/UI/OptionalRouterLink.vue'
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import { constructUserPath } from '/@/router'
-import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useChannelsStore } from '/@/store/entities/channels'
 
 import UsersElementUserName from './UsersElementUserName.vue'
@@ -27,7 +27,7 @@ const props = defineProps<{
   user: User
 }>()
 
-const { unreadChannelsMap } = useSubscriptionStore()
+const { unreadChannelsMap } = useUnreadStore()
 const { userIdToDmChannelIdMap } = useChannelsStore()
 
 const dmChannelPath = computed(() => {

@@ -22,7 +22,7 @@ import { timestampMicros } from '/@/lib/basic/date'
 import { fetchChannelPage } from '/@/lib/timeline/sources'
 import type { TimelinePage } from '/@/lib/timeline/timeline'
 import { useChannelMessagesCache } from '/@/store/domain/channelMessagesCache'
-import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
 
@@ -31,6 +31,11 @@ interface PendingLatestLoad {
   deletedIds: Set<MessageId>
 }
 
+/**
+ * チャンネルのメッセージ履歴を取得して新着と同期
+ *
+ * キャッシュの仮表示で既読が進むのを防ぐため同期後に `visibleId` と履歴の末尾を照合
+ */
 const useChannelMessageFetcher = (
   props: {
     channelId: ChannelId
@@ -42,7 +47,7 @@ const useChannelMessageFetcher = (
   const visibleId = ref<MessageId>()
   let view = new AbortController()
   const { extendMessagesMap, messagesMap } = useMessagesStore()
-  const { unreadChannelsMapFetched } = useSubscriptionStore()
+  const { unreadChannelsAvailable } = useUnreadStore()
   const loadedMessageLatestDate = ref<string>()
   const loadedMessageOldestDate = ref<string>()
 
@@ -85,7 +90,6 @@ const useChannelMessageFetcher = (
         })
         if (signal.aborted) return
 
-        // 仮表示と同じく画面の高さに合わせて切り出す。
         return {
           ...page,
           messages: page.messages.slice(-fetchLimit.value),
@@ -135,7 +139,7 @@ const useChannelMessageFetcher = (
     await messagesFetcher.renderMessageFromIds(ids)
     if (signal.aborted) return
 
-    // 描画準備に失敗した投稿も同じ位置から再取得できるようにする。
+    // 失敗時に同じ位置から再取得できるよう描画準備の完了後に境界を更新
     updateDates(page.messages)
 
     return { ids, hasNewer: page.hasNewer }
@@ -228,7 +232,7 @@ const useChannelMessageFetcher = (
           updateDates(messages)
 
           messagesFetcher.lastLoadingDirection.value = 'latest'
-          // 描画準備中に削除された投稿を一覧に戻さない。
+          // 描画準備中に削除された投稿の復活を防止
           messagesFetcher.messageIds.value = ids.filter(id =>
             messagesMap.value.has(id)
           )
@@ -298,7 +302,7 @@ const useChannelMessageFetcher = (
       if (!messagesFetcher.isReachedLatest.value) return
     }
 
-    // 末尾ページの描画準備中に届いた新着は、ページを反映してから追加する。
+    // 末尾ページの反映で新着が消えるのを防ぐため読み込み完了を待つ
     if (!messagesFetcher.isReachedLatest.value) {
       const loading = messagesFetcher.waitForMessageLoad()
       if (!loading) return
@@ -330,7 +334,7 @@ const useChannelMessageFetcher = (
     try {
       await messagesFetcher.loadNewMessages()
 
-      // 初回取得が失敗した場合は、差分取得でキャッシュを確定せず最新ページを取り直す。
+      // 初回取得に失敗した場合は差分だけでは履歴が欠けるため最新ページを再取得
       if (messagesFetcher.needsInitialPage.value) await loadLatestMessages()
     } catch (error) {
       // eslint-disable-next-line no-console
@@ -351,7 +355,7 @@ const useChannelMessageFetcher = (
     if (
       syncPending.value ||
       !messagesFetcher.isSynchronized.value ||
-      !unreadChannelsMapFetched.value
+      !unreadChannelsAvailable.value
     ) {
       return { type: 'unknown' }
     }

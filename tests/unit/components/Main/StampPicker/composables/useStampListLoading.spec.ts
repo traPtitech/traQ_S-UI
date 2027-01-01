@@ -52,7 +52,7 @@ vi.mock('/@/store/entities/stamps', () => ({
 
 describe('useStampList with stamp stores', () => {
   const stampsMap = ref(new Map<string, Stamp>())
-  const stampsMapFetched = ref(true)
+  const stampsAvailable = ref(true)
   const scopes: ReturnType<typeof effectScope>[] = []
 
   const openPicker = (
@@ -70,11 +70,11 @@ describe('useStampList with stamp stores', () => {
     vi.useFakeTimers()
     mockGetRecommendations.mockReset()
     mockGetHistory.mockReset()
-    stampsMapFetched.value = true
+    stampsAvailable.value = true
     stampsMap.value = new Map(stamps.map(stamp => [stamp.id, stamp]))
     vi.mocked(useStampsStore, { partial: true }).mockReturnValue({
       stampsMap,
-      stampsMapFetched
+      stampsAvailable
     })
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -103,10 +103,10 @@ describe('useStampList with stamp stores', () => {
           { stampId: 'b', datetime: new Date(1000).toISOString() }
         ]
       })
-      const { recordStampUsage, fetchStampRecommendations } =
+      const { recordStampUsage, ensureStampRecommendations } =
         useStampRecommendations()
-      const { upsertLocalStampHistory, fetchStampHistory } = useStampHistory()
-      await Promise.all([fetchStampRecommendations(), fetchStampHistory()])
+      const { upsertLocalStampHistory, ensureStampHistory } = useStampHistory()
+      await Promise.all([ensureStampRecommendations(), ensureStampHistory()])
       const picker = openPicker(type)
       expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['a', 'b'])
 
@@ -139,9 +139,9 @@ describe('useStampList with stamp stores', () => {
         { stampId: 'a', datetime: new Date(1000).toISOString() }
       ]
     })
-    await useStampRecommendations().fetchStampRecommendations()
-    const { fetchStampHistory, upsertLocalStampHistory } = useStampHistory()
-    await fetchStampHistory()
+    await useStampRecommendations().ensureStampRecommendations()
+    const { ensureStampHistory, upsertLocalStampHistory } = useStampHistory()
+    await ensureStampHistory()
     const picker = openPicker()
     expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['a', 'b'])
 
@@ -155,19 +155,19 @@ describe('useStampList with stamp stores', () => {
   })
 
   it.each(['recommendation', 'history'] as const)(
-    'accepts the fetched list after local usage (active tab: %s)',
+    'merges the fetched list with newer local usage (active tab: %s)',
     async type => {
       const recommendations = Promise.withResolvers<RecommendationsResponse>()
       const history = Promise.withResolvers<HistoryResponse>()
       mockGetRecommendations.mockReturnValue(recommendations.promise)
       mockGetHistory.mockReturnValue(history.promise)
-      const { recordStampUsage, fetchStampRecommendations } =
+      const { recordStampUsage, ensureStampRecommendations } =
         useStampRecommendations()
-      const { upsertLocalStampHistory, fetchStampHistory } = useStampHistory()
+      const { upsertLocalStampHistory, ensureStampHistory } = useStampHistory()
       const fetching =
         type === 'recommendation'
-          ? fetchStampRecommendations()
-          : fetchStampHistory()
+          ? ensureStampRecommendations()
+          : ensureStampHistory()
       const picker = openPicker(type)
 
       picker.filterState.query = 'cc'
@@ -192,16 +192,14 @@ describe('useStampList with stamp stores', () => {
       })
       await fetching
       await nextTick()
-      expect(picker.stamps.value.map(stamp => stamp.id)).toEqual([
-        'a',
-        'b',
-        'c'
-      ])
+      expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(
+        type === 'history' ? ['c', 'a', 'b'] : ['a', 'b', 'c']
+      )
     }
   )
 
   it('waits for all stamps before freezing fetched recommendations', async () => {
-    stampsMapFetched.value = false
+    stampsAvailable.value = false
     stampsMap.value.delete('a')
     stampsMap.value.delete('b')
     mockGetRecommendations.mockResolvedValue({
@@ -211,12 +209,12 @@ describe('useStampList with stamp stores', () => {
       }))
     })
     const picker = openPicker()
-    await useStampRecommendations().fetchStampRecommendations()
+    await useStampRecommendations().ensureStampRecommendations()
     await nextTick()
     expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['c'])
 
     stampsMap.value = new Map(stamps.map(stamp => [stamp.id, stamp]))
-    stampsMapFetched.value = true
+    stampsAvailable.value = true
     await nextTick()
     expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['a', 'b', 'c'])
   })

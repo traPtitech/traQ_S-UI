@@ -15,13 +15,13 @@ const props = defineProps<{
   userId: UserId
 }>()
 
-const { usersMap, fetchUser } = useUsersStore()
+const { usersMap, ensureUser } = useUsersStore()
 
 const user = computed(() => usersMap.value.get(props.userId))
 const name = computed(() => '@' + (user.value?.name ?? 'unknown'))
 const displayName = computed(() => user.value?.displayName ?? 'unknown')
 if (user.value === undefined) {
-  fetchUser({ userId: props.userId })
+  ensureUser(props.userId)
 }
 </script>
 

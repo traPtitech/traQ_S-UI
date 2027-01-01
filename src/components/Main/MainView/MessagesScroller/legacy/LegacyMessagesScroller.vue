@@ -12,7 +12,7 @@
     "
   >
     <div
-      v-if="stampsMapFetched"
+      v-if="stampsAvailable"
       ref="viewportRef"
       :class="$style.viewport"
       data-testid="channel-viewport"
@@ -119,15 +119,15 @@ const { lastScrollPosition } = useMainViewStore()
 
 // メッセージスタンプ表示時にスタンプが存在していないと
 // 場所が確保されないくてずれてしまうので、取得完了を待つ
-const { stampsMapFetched } = useStampsStore()
+const { stampsAvailable } = useStampsStore()
 
 const rootRef = shallowRef<HTMLElement | null>(null)
 const viewportRef = shallowRef<HTMLElement | null>(null)
 const state = { scrollTop: lastScrollPosition.value }
 
-// 旧表示の新着・削除は配列を直接更新するため、変更前の並びも保持する。
+// 新着や削除で配列が直接更新されても変更前の並びと比較できるようにコピー
 const renderedIds = computed(() =>
-  stampsMapFetched.value ? [...props.messageIds] : []
+  stampsAvailable.value ? [...props.messageIds] : []
 )
 
 const updateLatestVisible = () => {
@@ -157,14 +157,14 @@ watch(
     if (props.lastLoadingDirection === 'former') {
       preservePosition('message')
     } else if (props.lastLoadingDirection === 'latter') {
-      // 先に届いた新着を基準にすると、その手前に補完した未読を飛ばしてしまう。
+      // 先に届いた新着の手前に補完した未読を飛ばさないよう位置を維持
       preservePosition('offset')
     }
   }
 )
 
 watch(
-  [() => props.messageIds, stampsMapFetched],
+  [() => props.messageIds, stampsAvailable],
   () => {
     if (renderedIds.value.length && props.lastLoadingDirection === 'latest') {
       scrollToLatest()

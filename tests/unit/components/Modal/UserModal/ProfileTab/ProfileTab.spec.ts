@@ -10,20 +10,20 @@ import ProfileTab from '/@/components/Modal/UserModal/ProfileTab/ProfileTab.vue'
 import { getFullDayWithTimeString } from '/@/lib/basic/date'
 import type { UserId } from '/@/types/entity-ids'
 
-const { mockFetchOnlineUsers } = vi.hoisted(() => ({
-  mockFetchOnlineUsers: vi.fn()
+const { mockEnsureOnlineUsers } = vi.hoisted(() => ({
+  mockEnsureOnlineUsers: vi.fn()
 }))
 
 const lastOnlineAt = ref(new Map<UserId, string>())
 const onlineUsers = ref(new Set<UserId>())
-const onlineUsersFetched = ref(false)
+const onlineUsersAvailable = ref(false)
 
 vi.mock('/@/store/domain/onlineUsers', () => ({
   useOnlineUsers: () => ({
     lastOnlineAt,
     onlineUsers,
-    onlineUsersFetched,
-    fetchOnlineUsers: mockFetchOnlineUsers
+    onlineUsersAvailable,
+    ensureOnlineUsers: mockEnsureOnlineUsers
   })
 }))
 
@@ -65,8 +65,8 @@ describe('ProfileTab', () => {
   beforeEach(() => {
     lastOnlineAt.value = new Map()
     onlineUsers.value = new Set()
-    onlineUsersFetched.value = true
-    mockFetchOnlineUsers.mockReset().mockResolvedValue(new Set())
+    onlineUsersAvailable.value = true
+    mockEnsureOnlineUsers.mockReset().mockResolvedValue(undefined)
   })
 
   it.each([
@@ -112,13 +112,13 @@ describe('ProfileTab', () => {
   it.each([false, true])(
     'waits for the initial online status (online: %s)',
     async isOnline => {
-      onlineUsersFetched.value = false
+      onlineUsersAvailable.value = false
       const wrapper = mountProfile(earlier)
 
       expect(wrapper.findComponent(LastOnline).exists()).toBe(false)
 
       if (isOnline) onlineUsers.value.add(user.id)
-      onlineUsersFetched.value = true
+      onlineUsersAvailable.value = true
       await nextTick()
 
       expect(wrapper.findComponent(LastOnline).exists()).toBe(!isOnline)
@@ -129,7 +129,7 @@ describe('ProfileTab', () => {
     lastOnlineAt.value.set(user.id, earlier)
     const wrapper = mountProfile()
 
-    expect(mockFetchOnlineUsers).toHaveBeenCalledOnce()
+    expect(mockEnsureOnlineUsers).toHaveBeenCalledOnce()
     expect(wrapper.getComponent(LastOnline).get('p').text()).toBe(
       getFullDayWithTimeString(new Date(earlier))
     )

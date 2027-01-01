@@ -3,7 +3,7 @@ import { computed, reactive } from 'vue'
 import { useQall } from '/@/composables/qall/useQall'
 import { isDefined } from '/@/lib/basic/array'
 import type { ThemeClaim } from '/@/lib/styles'
-import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useAudioController } from '/@/store/ui/audioController'
 import { useMainViewStore } from '/@/store/ui/mainView'
@@ -82,7 +82,7 @@ export const ephemeralItems: Record<
 }
 
 const useNavigationSelectorEntry = () => {
-  const { unreadChannelsMap } = useSubscriptionStore()
+  const { unreadChannelsMap } = useUnreadStore()
   const { channelsMap, dmChannelsMap } = useChannelsStore()
   const { hasInputChannel } = useMessageInputStateStore()
   const { fileId } = useAudioController()

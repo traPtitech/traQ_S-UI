@@ -3,7 +3,7 @@ import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useMainViewActivity } from '/@/composables/mainView/useMainViewActivity'
 import { useWindowForeground } from '/@/composables/useWindowForeground'
 import { timestampMicros } from '/@/lib/basic/date'
-import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useViewStateSenderStore } from '/@/store/domain/viewStateSenderStore'
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'
@@ -11,12 +11,20 @@ import type { ChannelId, MessageId } from '/@/types/entity-ids'
 type TimelineEnd =
   { type: 'unknown' } | { type: 'empty' } | { type: 'visible'; id: MessageId }
 
+/**
+ * 履歴の末尾の表示状態に応じて既読位置と閲覧状態を更新
+ *
+ * 前面で同期済みの末尾が見えているときだけ既読を進める
+ *
+ * @param getEnd 同期中や末尾が画面外のときは `unknown` を返す
+ * 同期済みの履歴が空の場合は未読を再照合できるよう `empty` を返す
+ */
 export const useTimelineReadState = (
   channelId: ChannelId,
   getEnd: () => TimelineEnd
 ) => {
   const { unreadChannelsMap, readThrough, refreshUnreadChannel } =
-    useSubscriptionStore()
+    useUnreadStore()
   const { messagesMap } = useMessagesStore()
   const { visibleLatest } = useViewStateSenderStore()
   const active = useMainViewActivity()
@@ -47,7 +55,7 @@ export const useTimelineReadState = (
     const message = visibleEnd.value
     if (!message) return
 
-    // 再接続時は未読一覧が履歴の補完より先に届くことがある。
+    // 再接続時に未読一覧が先に届くと履歴の末尾はまだ古い
     if (
       unread.value &&
       timestampMicros(unread.value.updatedAt) >
@@ -59,7 +67,8 @@ export const useTimelineReadState = (
     return message
   })
 
-  // 末尾の削除を取り逃した場合も照合する。同じ時刻の応答で再取得を繰り返さない。
+  // 末尾の削除を取り逃した場合に備えて未読を再照合
+  // 同じ応答での再取得ループを防ぐため更新時刻を監視
   watch(
     [visibleEnd, () => unread.value?.updatedAt],
     ([end, updatedAt]) => {

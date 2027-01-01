@@ -53,9 +53,9 @@ describe('useStampRecommendations', () => {
     mockGetMyStampRecommendations.mockReturnValueOnce(request.promise)
     const store = useStampRecommendations(createPinia())
 
-    const first = store.fetchStampRecommendations()
-    const second = store.fetchStampRecommendations()
-    const forced = store.fetchStampRecommendations({ ignoreCache: true })
+    const first = store.ensureStampRecommendations()
+    const second = store.ensureStampRecommendations()
+    const forced = store.refreshStampRecommendations()
     expect(mockGetMyStampRecommendations).toHaveBeenCalledOnce()
 
     request.resolve({
@@ -66,16 +66,27 @@ describe('useStampRecommendations', () => {
     })
     await Promise.all([first, second, forced])
     expect(store.stampRecommendations.value).toEqual(['b', 'a'])
-    await store.fetchStampRecommendations()
+    await store.ensureStampRecommendations()
     expect(mockGetMyStampRecommendations).toHaveBeenCalledOnce()
+  })
+
+  it('keeps local usage recorded during a request', async () => {
+    const store = useStampRecommendations(createPinia())
+    mockGetMyStampRecommendations.mockResolvedValueOnce({
+      data: [{ stampId: 'b', score: 2 }]
+    })
+    const loading = store.ensureStampRecommendations()
+    store.recordStampUsage('a')
+    await loading
+    expect(store.stampRecommendations.value).toEqual(['b', 'a'])
   })
 
   it('can explicitly refresh a completed request', async () => {
     mockGetMyStampRecommendations.mockResolvedValue({ data: [] })
     const store = useStampRecommendations(createPinia())
 
-    await store.fetchStampRecommendations()
-    await store.fetchStampRecommendations({ ignoreCache: true })
+    await store.ensureStampRecommendations()
+    await store.refreshStampRecommendations()
 
     expect(mockGetMyStampRecommendations).toHaveBeenCalledTimes(2)
   })
@@ -85,17 +96,17 @@ describe('useStampRecommendations', () => {
     mockGetMyStampRecommendations.mockReturnValueOnce(request.promise)
     const store = useStampRecommendations(createPinia())
 
-    const first = expect(store.fetchStampRecommendations()).rejects.toThrow(
+    const first = expect(store.ensureStampRecommendations()).rejects.toThrow(
       'network error'
     )
-    const second = expect(store.fetchStampRecommendations()).rejects.toThrow(
+    const second = expect(store.ensureStampRecommendations()).rejects.toThrow(
       'network error'
     )
     request.reject(new Error('network error'))
     await Promise.all([first, second])
 
     mockGetMyStampRecommendations.mockResolvedValueOnce({ data: [] })
-    await store.fetchStampRecommendations()
+    await store.ensureStampRecommendations()
 
     expect(mockGetMyStampRecommendations).toHaveBeenCalledTimes(2)
   })

@@ -6,39 +6,18 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { createSingleflight } from '/@/lib/basic/async'
-import { arrayToMap } from '/@/lib/basic/map'
 import type { ActiveUser } from '/@/lib/user'
 import { isActive } from '/@/lib/user'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useTrueChangedPromise } from '/@/store/utils/promise'
-import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
+import { useEntityCollection } from '/@/store/utils/resource/useEntityCollection'
 import type { UserId } from '/@/types/entity-ids'
 
 import { entityMitt } from './mitt'
-import type { CacheStrategy } from './utils'
-import { fetchWithCacheStrategy } from './utils'
-
-const getUserByName = createSingleflight(
-  async (name: string): Promise<{ data: User | undefined }> => {
-    const res = await apis.getUsers(undefined, name)
-    return { data: res.data[0] }
-  }
-)
 
 const useUsersStorePinia = defineStore('entities/users', () => {
   const usersMap = ref(new Map<UserId, User>())
-  const usersMapFetched = ref(false)
-  const usersMapInitialFetchPromise = useTrueChangedPromise(usersMapFetched)
   const userDetailsMap = ref(new Map<UserId, UserDetail>())
-
-  // GET /users/:userID は UserDetail を返すので、取得したら詳細のキャッシュにも保存する
-  // singleflight の中で保存するので、他の取得とまとめられた場合も保存は1回だけになる
-  const getUser = createSingleflight(async (userId: UserId) => {
-    const res = await apis.getUser(userId)
-    userDetailsMap.value.set(userId, res.data)
-    return res
-  })
 
   const activeUsersMap = computed(
     () =>
@@ -55,133 +34,65 @@ const useUsersStorePinia = defineStore('entities/users', () => {
       user => user?.name.toLowerCase() === loweredName
     )
   }
-  const setUser = (user: User) => {
-    usersMap.value.set(user.id, user)
-    entityMitt.emit('setUser')
-  }
-  const deleteUser = (userId: UserId) => {
-    usersMap.value.delete(userId)
-    userDetailsMap.value.delete(userId)
-    entityMitt.emit('deleteUser')
-  }
 
-  const fetchUser = async ({
-    userId,
-    cacheStrategy = 'waitForAllFetch'
-  }: {
-    userId: UserId
-    cacheStrategy?: CacheStrategy
-  }) => {
-    const user = await fetchWithCacheStrategy(
-      cacheStrategy,
-      usersMap,
-      userId,
-      usersMapFetched.value,
-      usersMapInitialFetchPromise,
-      getUser,
-      setUser
-    )
+  let session = 0
+  const users = useEntityCollection({
+    entities: usersMap,
+    loadAll: async () => (await apis.getUsers(true)).data,
+    loadOne: async id => (await apis.getUser(id)).data,
+    onDetail: detail => userDetailsMap.value.set(detail.id, detail),
+    onReplace: () => entityMitt.emit('setUsers'),
+    onUpsert: () => entityMitt.emit('setUser'),
+    onRemove: id => {
+      userDetailsMap.value.delete(id)
+      entityMitt.emit('deleteUser')
+    },
+    onClear: () => {
+      session++
+      userDetailsMap.value.clear()
+    }
+  })
+
+  const ensureUserDetail = async (id: UserId) =>
+    userDetailsMap.value.get(id) ?? users.refreshOne(id)
+
+  const getUserByName = createSingleflight(
+    async (name: string, current: number) => {
+      const { data } = await apis.getUsers(undefined, name)
+      if (session !== current) return
+      return data[0]
+    }
+  )
+
+  const ensureUserByName = async (name: string) => {
+    if (!name) return
+
+    const cached = findUserByName(name)
+    if (cached) return cached
+
+    const [user, shared] = await getUserByName(name, session)
+    if (!user) return
+
+    const existing = usersMap.value.get(user.id)
+    if (existing) return existing
+    if (!shared) users.upsert(user)
+
     return user
   }
 
-  /**
-   * ユーザーの詳細を取得する
-   * APIから取得したときは usersMap と userDetailsMap の両方を更新する
-   */
-  const fetchUserDetail = async ({
-    userId,
-    cacheStrategy = 'useCache'
-  }: {
-    userId: UserId
-    cacheStrategy?: Exclude<CacheStrategy, 'waitForAllFetch'>
-  }): Promise<UserDetail> => {
-    if (cacheStrategy === 'useCache') {
-      const cached = userDetailsMap.value.get(userId)
-      if (cached) {
-        return cached
-      }
-    }
+  wsListener.on('USER_JOINED', ({ id }) => users.onChanged(id))
+  wsListener.on('USER_UPDATED', ({ id }) => users.onChanged(id))
+  wsListener.on('USER_LEFT', ({ id }) => users.remove(id))
+  wsListener.on('USER_ICON_UPDATED', ({ id }) => users.onChanged(id))
 
-    const [{ data: res }, isShared] = await getUser(userId)
-    // 他の取得とまとめられていた場合は既にcommitされてるためcommitしない
-    if (!isShared) {
-      setUser(res)
-    }
-    return res
-  }
-
-  const fetchUserByName = async ({
-    userName,
-    cacheStrategy = 'waitForAllFetch'
-  }: {
-    userName: string
-    cacheStrategy?: CacheStrategy
-  }) => {
-    // userNameが空のものは存在しないので弾く
-    if (userName === '') {
-      return undefined
-    }
-
-    // キャッシュを利用する場合はこのブロックに入る
-    if (cacheStrategy === 'useCache' || cacheStrategy === 'waitForAllFetch') {
-      const res = findUserByName(userName)
-      if (res) {
-        return res
-      }
-
-      // キャッシュに存在してなかったかつ、全取得が完了してない場合は
-      // 全取得を待って含まれてるか確認する
-      if (cacheStrategy === 'waitForAllFetch' && !usersMapFetched.value) {
-        await usersMapInitialFetchPromise
-
-        const res = findUserByName(userName)
-        if (res) {
-          return res
-        }
-      }
-    }
-
-    const [{ data: res }, isShared] = await getUserByName(userName)
-    // 他の取得とまとめられていた場合は既にcommitされてるためcommitしない
-    if (!isShared && res) {
-      setUser(res)
-    }
-    return res
-  }
-
-  const fetchUsers = useSyncedSnapshot({
-    fetched: usersMapFetched,
-    load: async () => (await apis.getUsers(true)).data,
-    apply: data => {
-      usersMap.value = arrayToMap(data, 'id')
-      entityMitt.emit('setUsers')
-    },
-    clear: () => {
-      usersMap.value = new Map()
-      userDetailsMap.value.clear()
-    },
-    changes: ['USER_JOINED', 'USER_UPDATED', 'USER_LEFT', 'USER_ICON_UPDATED']
-  })
-
-  wsListener.on('USER_JOINED', ({ id }) => {
-    fetchUser({ userId: id })
-  })
-  wsListener.on('USER_UPDATED', ({ id }) => {
-    fetchUser({ userId: id, cacheStrategy: 'forceFetch' })
-  })
-  wsListener.on('USER_LEFT', ({ id }) => {
-    deleteUser(id)
-  })
-  wsListener.on('USER_ICON_UPDATED', ({ id }) => {
-    fetchUser({ userId: id, cacheStrategy: 'forceFetch' })
-  })
   wsListener.on('USER_TAGS_UPDATED', ({ id }) => {
-    // 詳細を取得したことのあるユーザーだけ取り直す
-    if (!userDetailsMap.value.has(id)) return
-    fetchUserDetail({ userId: id, cacheStrategy: 'forceFetch' })
+    if (userDetailsMap.value.has(id) || users.isFetching(id)) {
+      users.onChanged(id)
+    }
   })
+
   wsListener.on('USER_OFFLINE', ({ id, last_online }) => {
-    // 最終オンライン日時だけの更新では USER_UPDATED が来ないので、ここで反映する
+    // 最終オンライン日時だけの変更は USER_UPDATED の対象外
     const detail = userDetailsMap.value.get(id)
     if (!detail) return
     userDetailsMap.value.set(id, { ...detail, lastOnline: last_online })
@@ -189,14 +100,17 @@ const useUsersStorePinia = defineStore('entities/users', () => {
 
   return {
     usersMap,
-    usersMapInitialFetchPromise,
+    usersAvailable: users.available,
+    waitForUsers: users.waitForAvailable,
     userDetailsMap,
     activeUsersMap,
     findUserByName,
-    fetchUser,
-    fetchUserDetail,
-    fetchUserByName,
-    fetchUsers
+    ensureUser: users.ensureOne,
+    ensureUserDetail,
+    refreshUserDetail: users.refreshOne,
+    ensureUserByName,
+    ensureUsers: users.ensure,
+    refreshUsers: users.refresh
   }
 })
 

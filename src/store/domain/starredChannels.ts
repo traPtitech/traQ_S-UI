@@ -5,38 +5,45 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
+import { useResource } from '/@/store/utils/resource/useResource'
 import type { ChannelId } from '/@/types/entity-ids'
 
 const useStarredChannelsPinia = defineStore('domain/starredChannels', () => {
   const starredChannelSet = ref(new Set<ChannelId>())
-  const starredChannelSetFetched = ref(false)
 
-  const fetchStarredChannels = useSyncedSnapshot({
-    fetched: starredChannelSetFetched,
+  const starredChannelsResource = useResource({
     load: async () => (await apis.getMyStars()).data,
-    apply: data => {
-      starredChannelSet.value = new Set(data)
+    createBuffer: () => new Map<ChannelId, boolean>(),
+    apply: (data, changes) => {
+      const next = new Set(data)
+
+      for (const [id, starred] of changes) {
+        if (starred) next.add(id)
+        else next.delete(id)
+      }
+
+      starredChannelSet.value = next
     },
     clear: () => {
       starredChannelSet.value.clear()
-    },
-    changes: ['CHANNEL_STARED', 'CHANNEL_UNSTARED', 'CHANNEL_DELETED']
+    }
   })
 
-  wsListener.on('CHANNEL_STARED', ({ id }) => {
-    starredChannelSet.value.add(id)
-  })
-  wsListener.on('CHANNEL_UNSTARED', ({ id }) => {
-    starredChannelSet.value.delete(id)
-  })
-  wsListener.on('CHANNEL_DELETED', ({ id }) => {
-    starredChannelSet.value.delete(id)
-  })
+  const setStarred = (id: ChannelId, starred: boolean) => {
+    starredChannelsResource.buffer?.set(id, starred)
+
+    if (starred) starredChannelSet.value.add(id)
+    else starredChannelSet.value.delete(id)
+  }
+
+  wsListener.on('CHANNEL_STARED', ({ id }) => setStarred(id, true))
+  wsListener.on('CHANNEL_UNSTARED', ({ id }) => setStarred(id, false))
+  wsListener.on('CHANNEL_DELETED', ({ id }) => setStarred(id, false))
 
   return {
     starredChannelSet,
-    fetchStarredChannels
+    ensureStarredChannels: starredChannelsResource.ensure,
+    refreshStarredChannels: starredChannelsResource.refresh
   }
 })
 

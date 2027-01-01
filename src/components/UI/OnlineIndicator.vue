@@ -32,9 +32,9 @@ const props = withDefaults(
   }
 )
 
-const { onlineUsers, fetchOnlineUsers } = useOnlineUsers()
+const { onlineUsers, ensureOnlineUsers } = useOnlineUsers()
 
-fetchOnlineUsers().catch(() => void 0)
+ensureOnlineUsers().catch(() => void 0)
 
 const isOnline = computed(() => onlineUsers.value.has(props.userId))
 
