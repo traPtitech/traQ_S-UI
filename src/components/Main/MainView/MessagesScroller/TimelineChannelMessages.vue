@@ -23,6 +23,7 @@
         :is-archived="isArchived"
         :is-entry-message="messageId === entryMessageId"
         :pinned-user-id="pinnedUsers.get(messageId)"
+        @vue:mounted="measureStartup('message-mounted')"
       />
     </template>
   </TimelineView>
@@ -36,6 +37,7 @@ import { computed, onDeactivated, ref, useTemplateRef } from 'vue'
 import { useChannelTimeline } from '/@/composables/message/useTimeline'
 import { useTimelineReadState } from '/@/composables/message/useTimelineReadState'
 import { getFullDayString } from '/@/lib/basic/date'
+import { measureStartup } from '/@/lib/startup'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useMessagesStore } from '/@/store/entities/messages'
 import type { ChannelId, MessageId } from '/@/types/entity-ids'

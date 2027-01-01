@@ -17,7 +17,7 @@ vi.mock('/@/store', () => ({ default: {} }))
 vi.mock('/@/markdown-bridge', () => ({ setupGlobalFuncs }))
 vi.mock('/@/lib/stampCache', () => ({ deleteStampCacheIDB: vi.fn() }))
 
-it('waits for metadata before initializing the app', async () => {
+it('starts route loading while waiting for metadata before mounting', async () => {
   const meta = Promise.withResolvers<void>()
   initializeMeta.mockReturnValue(meta.promise)
 
@@ -25,7 +25,9 @@ it('waits for metadata before initializing the app', async () => {
 
   expect(initializeMeta).toHaveBeenCalledOnce()
   expect(setupGlobalFuncs).not.toHaveBeenCalled()
-  expect(createApp).not.toHaveBeenCalled()
+  expect(createApp).toHaveBeenCalledOnce()
+  expect(app.use).toHaveBeenCalled()
+  expect(app.mount).not.toHaveBeenCalled()
 
   meta.resolve()
 

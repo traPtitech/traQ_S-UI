@@ -34,6 +34,7 @@
           :is-archived="isArchived"
           :is-entry-message="messageId === entryMessageId"
           :pinned-user-id="messagePinnedUserMap.get(messageId)"
+          @vue:mounted="measureStartup('message-mounted')"
         />
       </template>
     </MessagesScroller>
@@ -54,6 +55,7 @@ import MessagesScroller, {
 import ScrollLoadingBar from '/@/components/Main/MainView/ScrollLoadingBar.vue'
 import { getFullDayString } from '/@/lib/basic/date'
 import { unrefElement } from '/@/lib/dom/unrefElement'
+import { measureStartup } from '/@/lib/startup'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useToastStore } from '/@/store/ui/toast'
