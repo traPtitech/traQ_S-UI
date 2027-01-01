@@ -47,9 +47,10 @@ const useOnlineUsersPinia = defineStore('domain/onlineUsers', () => {
 
   return {
     onlineUsers: readonly(onlineUsers),
-    onlineUsersAvailable: readonly(presence.available),
     lastOnlineAt: readonly(lastOnlineAt),
-    ensureOnlineUsers: presence.ensure
+
+    available: readonly(presence.available),
+    ensure: presence.ensure
   }
 })
 

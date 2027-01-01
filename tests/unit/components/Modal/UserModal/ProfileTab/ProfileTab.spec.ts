@@ -16,14 +16,14 @@ const { mockEnsureOnlineUsers } = vi.hoisted(() => ({
 
 const lastOnlineAt = ref(new Map<UserId, string>())
 const onlineUsers = ref(new Set<UserId>())
-const onlineUsersAvailable = ref(false)
+const available = ref(false)
 
 vi.mock('/@/store/domain/onlineUsers', () => ({
   useOnlineUsers: () => ({
     lastOnlineAt,
     onlineUsers,
-    onlineUsersAvailable,
-    ensureOnlineUsers: mockEnsureOnlineUsers
+    available,
+    ensure: mockEnsureOnlineUsers
   })
 }))
 
@@ -65,7 +65,7 @@ describe('ProfileTab', () => {
   beforeEach(() => {
     lastOnlineAt.value = new Map()
     onlineUsers.value = new Set()
-    onlineUsersAvailable.value = true
+    available.value = true
     mockEnsureOnlineUsers.mockReset().mockResolvedValue(undefined)
   })
 
@@ -112,13 +112,13 @@ describe('ProfileTab', () => {
   it.each([false, true])(
     'waits for the initial online status (online: %s)',
     async isOnline => {
-      onlineUsersAvailable.value = false
+      available.value = false
       const wrapper = mountProfile(earlier)
 
       expect(wrapper.findComponent(LastOnline).exists()).toBe(false)
 
       if (isOnline) onlineUsers.value.add(user.id)
-      onlineUsersAvailable.value = true
+      available.value = true
       await nextTick()
 
       expect(wrapper.findComponent(LastOnline).exists()).toBe(!isOnline)

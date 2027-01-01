@@ -52,7 +52,7 @@ vi.mock('/@/store/entities/stamps', () => ({
 
 describe('useStampList with stamp stores', () => {
   const stampsMap = ref(new Map<string, Stamp>())
-  const stampsAvailable = ref(true)
+  const available = ref(true)
   const scopes: ReturnType<typeof effectScope>[] = []
 
   const openPicker = (
@@ -70,11 +70,11 @@ describe('useStampList with stamp stores', () => {
     vi.useFakeTimers()
     mockGetRecommendations.mockReset()
     mockGetHistory.mockReset()
-    stampsAvailable.value = true
+    available.value = true
     stampsMap.value = new Map(stamps.map(stamp => [stamp.id, stamp]))
     vi.mocked(useStampsStore, { partial: true }).mockReturnValue({
       stampsMap,
-      stampsAvailable
+      available
     })
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -103,9 +103,10 @@ describe('useStampList with stamp stores', () => {
           { stampId: 'b', datetime: new Date(1000).toISOString() }
         ]
       })
-      const { recordStampUsage, ensureStampRecommendations } =
+      const { recordStampUsage, ensure: ensureStampRecommendations } =
         useStampRecommendations()
-      const { upsertLocalStampHistory, ensureStampHistory } = useStampHistory()
+      const { upsertLocalStampHistory, ensure: ensureStampHistory } =
+        useStampHistory()
       await Promise.all([ensureStampRecommendations(), ensureStampHistory()])
       const picker = openPicker(type)
       expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['a', 'b'])
@@ -139,8 +140,9 @@ describe('useStampList with stamp stores', () => {
         { stampId: 'a', datetime: new Date(1000).toISOString() }
       ]
     })
-    await useStampRecommendations().ensureStampRecommendations()
-    const { ensureStampHistory, upsertLocalStampHistory } = useStampHistory()
+    await useStampRecommendations().ensure()
+    const { upsertLocalStampHistory, ensure: ensureStampHistory } =
+      useStampHistory()
     await ensureStampHistory()
     const picker = openPicker()
     expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['a', 'b'])
@@ -161,9 +163,10 @@ describe('useStampList with stamp stores', () => {
       const history = Promise.withResolvers<HistoryResponse>()
       mockGetRecommendations.mockReturnValue(recommendations.promise)
       mockGetHistory.mockReturnValue(history.promise)
-      const { recordStampUsage, ensureStampRecommendations } =
+      const { recordStampUsage, ensure: ensureStampRecommendations } =
         useStampRecommendations()
-      const { upsertLocalStampHistory, ensureStampHistory } = useStampHistory()
+      const { upsertLocalStampHistory, ensure: ensureStampHistory } =
+        useStampHistory()
       const fetching =
         type === 'recommendation'
           ? ensureStampRecommendations()
@@ -199,7 +202,7 @@ describe('useStampList with stamp stores', () => {
   )
 
   it('waits for all stamps before freezing fetched recommendations', async () => {
-    stampsAvailable.value = false
+    available.value = false
     stampsMap.value.delete('a')
     stampsMap.value.delete('b')
     mockGetRecommendations.mockResolvedValue({
@@ -209,12 +212,12 @@ describe('useStampList with stamp stores', () => {
       }))
     })
     const picker = openPicker()
-    await useStampRecommendations().ensureStampRecommendations()
+    await useStampRecommendations().ensure()
     await nextTick()
     expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['c'])
 
     stampsMap.value = new Map(stamps.map(stamp => [stamp.id, stamp]))
-    stampsAvailable.value = true
+    available.value = true
     await nextTick()
     expect(picker.stamps.value.map(stamp => stamp.id)).toEqual(['a', 'b', 'c'])
   })

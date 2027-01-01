@@ -119,7 +119,7 @@ const { lastScrollPosition } = useMainViewStore()
 
 // メッセージスタンプ表示時にスタンプが存在していないと
 // 場所が確保されないくてずれてしまうので、取得完了を待つ
-const { stampsAvailable } = useStampsStore()
+const { available: stampsAvailable } = useStampsStore()
 
 const rootRef = shallowRef<HTMLElement | null>(null)
 const viewportRef = shallowRef<HTMLElement | null>(null)

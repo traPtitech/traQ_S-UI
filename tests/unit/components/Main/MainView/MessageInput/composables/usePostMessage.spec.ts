@@ -51,17 +51,17 @@ vi.mock('/@/store/ui/toast', () => ({
   useToastStore: () => ({ addErrorToast: toast })
 }))
 vi.mock('/@/store/entities/stamps', () => ({
-  useStampsStore: () => ({ stampsAvailable: stampsReady })
+  useStampsStore: () => ({ available: stampsReady })
 }))
 vi.mock('/@/store/entities/users', () => ({
-  useUsersStore: () => ({ usersAvailable: usersReady })
+  useUsersStore: () => ({ available: usersReady })
 }))
 vi.mock('/@/store/entities/groups', () => ({
-  useGroupsStore: () => ({ userGroupsAvailable: groupsReady })
+  useGroupsStore: () => ({ available: groupsReady })
 }))
 vi.mock('/@/store/entities/channels', () => ({
   useChannelsStore: vi.fn(() => ({
-    channelsAvailable: channelsReady,
+    available: channelsReady,
     isChannelUpdating: () => false,
     channelsMap: { value: new Map() }
   }))
@@ -181,12 +181,12 @@ describe('post readiness', () => {
     const destination = ref(channel.id)
     const { canPostMessage, postMessage, postReadiness } = setup(destination)
 
-    const loading = store.ensureChannels()
+    const loading = store.ensure()
     socket.emit('CHANNEL_UPDATED', { id: channel.id })
     list.resolve({ data: { public: [channel, other], dm: [] } })
     await loading
 
-    expect(store.channelsAvailable.value).toBe(true)
+    expect(store.available.value).toBe(true)
 
     const expectOnlyDestinationBlocked = async () => {
       expect(postReadiness.value).toBe('loading')

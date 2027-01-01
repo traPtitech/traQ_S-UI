@@ -61,16 +61,14 @@ const currentStampIds = defineModel<StampId[]>('current-stamp-ids', {
   required: true
 })
 
-const { stampsMap, stampsAvailable } = useStampsStore()
-const { ensureStampHistory } = useStampHistory()
-const { ensureStampRecommendations } = useStampRecommendations()
+const { stampsMap, available: stampsAvailable } = useStampsStore()
 const { topStampIds } = useTopStampIds()
 const { filterState } = useStampFilter()
 
 const displayCount = ref(ITEMS_PER_LOAD)
 
-ensureStampHistory()
-ensureStampRecommendations()
+useStampHistory().ensure()
+useStampRecommendations().ensure()
 const allAddableStamps = computed(() => {
   if (!stampsAvailable.value) {
     return []

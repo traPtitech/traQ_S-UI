@@ -60,27 +60,23 @@ describe('onlineUsers store', () => {
 
     const pinia = createPinia()
     setActivePinia(pinia)
-    const {
-      ensureOnlineUsers,
-      lastOnlineAt,
-      onlineUsers,
-      onlineUsersAvailable
-    } = useOnlineUsers(pinia)
-    expect(onlineUsersAvailable.value).toBe(false)
-    const fetch = ensureOnlineUsers()
+    const { ensure, lastOnlineAt, onlineUsers, available } =
+      useOnlineUsers(pinia)
+    expect(available.value).toBe(false)
+    const fetch = ensure()
 
     mockWsListener.emit('USER_ONLINE', { id: becameOnline })
     mockWsListener.emit('USER_OFFLINE', {
       id: initiallyOnline,
       last_online: offlineAt
     })
-    expect(onlineUsersAvailable.value).toBe(false)
+    expect(available.value).toBe(false)
     resolveFetch({ data: [initiallyOnline, stayedOnline] })
 
     await fetch
     expect(onlineUsers.value).toEqual(new Set([becameOnline, stayedOnline]))
     expect(lastOnlineAt.value).toEqual(new Map([[initiallyOnline, offlineAt]]))
-    expect(onlineUsersAvailable.value).toBe(true)
+    expect(available.value).toBe(true)
   })
 
   it('keeps the online status unknown after a failed initial fetch until a retry succeeds', async () => {
@@ -90,13 +86,13 @@ describe('onlineUsers store', () => {
       .mockResolvedValueOnce({ data: [] })
     const pinia = createPinia()
     setActivePinia(pinia)
-    const { ensureOnlineUsers, onlineUsersAvailable } = useOnlineUsers(pinia)
+    const { ensure, available } = useOnlineUsers(pinia)
 
-    await expect(ensureOnlineUsers()).rejects.toBe(error)
-    expect(onlineUsersAvailable.value).toBe(false)
+    await expect(ensure()).rejects.toBe(error)
+    expect(available.value).toBe(false)
 
-    await ensureOnlineUsers()
-    expect(onlineUsersAvailable.value).toBe(true)
+    await ensure()
+    expect(available.value).toBe(true)
   })
 
   it('ignores a snapshot from before reconnect and keeps tracking live updates', async () => {
@@ -112,9 +108,8 @@ describe('onlineUsers store', () => {
 
     const pinia = createPinia()
     setActivePinia(pinia)
-    const { ensureOnlineUsers, onlineUsers, onlineUsersAvailable } =
-      useOnlineUsers(pinia)
-    const initialFetch = ensureOnlineUsers()
+    const { ensure, onlineUsers, available } = useOnlineUsers(pinia)
+    const initialFetch = ensure()
 
     mockWsListener.emit('ready', undefined)
     expect(mockGetOnlineUsers).toHaveBeenCalledTimes(2)
@@ -122,16 +117,16 @@ describe('onlineUsers store', () => {
     initialRequest.resolve({ data: [staleUser] })
     await initialFetch
     expect(onlineUsers.value.has(staleUser)).toBe(false)
-    expect(onlineUsersAvailable.value).toBe(false)
+    expect(available.value).toBe(false)
 
     mockWsListener.emit('USER_ONLINE', { id: becameOnline })
-    const reconnectFetch = ensureOnlineUsers()
+    const reconnectFetch = ensure()
     expect(mockGetOnlineUsers).toHaveBeenCalledTimes(2)
 
     reconnectRequest.resolve({ data: [currentUser] })
     await reconnectFetch
     expect(onlineUsers.value).toEqual(new Set([currentUser, becameOnline]))
-    expect(onlineUsersAvailable.value).toBe(true)
+    expect(available.value).toBe(true)
   })
 
   it('preserves an offline timestamp across a refresh', async () => {
@@ -143,12 +138,12 @@ describe('onlineUsers store', () => {
 
     const pinia = createPinia()
     setActivePinia(pinia)
-    const { ensureOnlineUsers, lastOnlineAt } = useOnlineUsers(pinia)
-    await ensureOnlineUsers()
+    const { ensure, lastOnlineAt } = useOnlineUsers(pinia)
+    await ensure()
 
     mockWsListener.emit('USER_OFFLINE', { id: userId, last_online: offlineAt })
     mockWsListener.emit('ready', undefined)
-    await ensureOnlineUsers()
+    await ensure()
 
     expect(lastOnlineAt.value.get(userId)).toBe(offlineAt)
   })
@@ -162,8 +157,8 @@ describe('onlineUsers store', () => {
     vi.setSystemTime(browserTime)
     const pinia = createPinia()
     setActivePinia(pinia)
-    const { ensureOnlineUsers, lastOnlineAt } = useOnlineUsers(pinia)
-    await ensureOnlineUsers()
+    const { ensure, lastOnlineAt } = useOnlineUsers(pinia)
+    await ensure()
     mockWsListener.emit('USER_ONLINE', { id: userId })
     mockWsListener.emit('PING', null)
     expect(lastOnlineAt.value.size).toBe(0)
@@ -174,9 +169,8 @@ describe('onlineUsers store', () => {
     mockGetOnlineUsers.mockResolvedValueOnce({ data: [userId] })
     const pinia = createPinia()
     setActivePinia(pinia)
-    const { ensureOnlineUsers, onlineUsers, lastOnlineAt } =
-      useOnlineUsers(pinia)
-    await ensureOnlineUsers()
+    const { ensure, onlineUsers, lastOnlineAt } = useOnlineUsers(pinia)
+    await ensure()
 
     mockWsListener.emit('USER_OFFLINE', { id: userId })
 
@@ -193,16 +187,16 @@ describe('onlineUsers store', () => {
 
     const pinia = createPinia()
     setActivePinia(pinia)
-    const { ensureOnlineUsers, onlineUsersAvailable } = useOnlineUsers(pinia)
-    await ensureOnlineUsers()
+    const { ensure, available } = useOnlineUsers(pinia)
+    await ensure()
 
     mockWsListener.emit('ready', undefined)
 
-    expect(onlineUsersAvailable.value).toBe(false)
+    expect(available.value).toBe(false)
 
     reconnectRequest.resolve({ data: [] })
-    await ensureOnlineUsers()
-    expect(onlineUsersAvailable.value).toBe(true)
+    await ensure()
+    expect(available.value).toBe(true)
   })
 
   it('retries a failed refresh on the next connection only within the requesting session', async () => {
@@ -212,28 +206,25 @@ describe('onlineUsers store', () => {
       .mockRejectedValueOnce(new Error('temporary network failure'))
       .mockResolvedValueOnce({ data: [userId] })
 
-    const { ensureOnlineUsers, onlineUsers, onlineUsersAvailable } =
-      useOnlineUsers(createPinia())
+    const { ensure, onlineUsers, available } = useOnlineUsers(createPinia())
 
     mockWsListener.emit('ready', undefined)
     expect(mockGetOnlineUsers).not.toHaveBeenCalled()
-    await ensureOnlineUsers()
+    await ensure()
 
     mockWsListener.emit('ready', undefined)
-    await expect(ensureOnlineUsers()).rejects.toThrow(
-      'temporary network failure'
-    )
-    expect(onlineUsersAvailable.value).toBe(false)
+    await expect(ensure()).rejects.toThrow('temporary network failure')
+    expect(available.value).toBe(false)
 
     mockWsListener.emit('ready', undefined)
     expect(mockGetOnlineUsers).toHaveBeenCalledTimes(3)
-    await vi.waitFor(() => expect(onlineUsersAvailable.value).toBe(true))
+    await vi.waitFor(() => expect(available.value).toBe(true))
     expect(onlineUsers.value).toEqual(new Set([userId]))
 
     mockWsListener.emit('reset', undefined)
     mockWsListener.emit('ready', undefined)
     expect(mockGetOnlineUsers).toHaveBeenCalledTimes(3)
-    expect(onlineUsersAvailable.value).toBe(false)
+    expect(available.value).toBe(false)
   })
 
   it('retries a failed reconnect snapshot when a profile requests online status', async () => {
@@ -247,17 +238,16 @@ describe('onlineUsers store', () => {
 
     const pinia = createPinia()
     setActivePinia(pinia)
-    const { ensureOnlineUsers, onlineUsers, onlineUsersAvailable } =
-      useOnlineUsers(pinia)
-    await ensureOnlineUsers()
+    const { ensure, onlineUsers, available } = useOnlineUsers(pinia)
+    await ensure()
 
     mockWsListener.emit('ready', undefined)
-    await expect(ensureOnlineUsers()).rejects.toBe(error)
-    expect(onlineUsersAvailable.value).toBe(false)
+    await expect(ensure()).rejects.toBe(error)
+    expect(available.value).toBe(false)
 
-    await ensureOnlineUsers()
+    await ensure()
     expect(onlineUsers.value).toEqual(new Set([userId]))
-    expect(onlineUsersAvailable.value).toBe(true)
+    expect(available.value).toBe(true)
     expect(mockGetOnlineUsers).toHaveBeenCalledTimes(3)
   })
 })

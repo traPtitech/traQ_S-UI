@@ -69,7 +69,6 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
 
   return {
     userGroupsMap,
-    waitForUserGroups: groups.waitForAvailable,
     gradeGroups,
     teamGroups,
     getGradeGroupsByUserId,
@@ -77,10 +76,12 @@ const useGroupsStorePinia = defineStore('entities/groups', () => {
     getUserGroupByName,
     setUserGroup: groups.upsert,
     ensureUserGroup: groups.ensureOne,
-    ensureUserGroups: groups.ensure,
-    refreshUserGroups: groups.refresh,
     ensureUserGroupByName,
-    userGroupsAvailable: groups.available
+
+    available: groups.available,
+    ensure: groups.ensure,
+    refresh: groups.refresh,
+    waitForAvailable: groups.waitForAvailable
   }
 })
 

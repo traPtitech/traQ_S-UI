@@ -124,18 +124,19 @@ document.body.style.setProperty(
   isWebKit() ? 'inline-size layout paint style' : 'strict'
 )
 
-const channels = useChannelsStore()
-channels.channelsAvailable.value = true
+const { channelsMap, available: channelsAvailable } = useChannelsStore()
+channelsAvailable.value = true
 
 const settings = useBrowserSettings()
-const subscription = useSubscriptionStore()
-const unreadStore = useUnreadStore()
+const { subscriptionMap } = useSubscriptionStore()
+const { unreadChannelsMap, available: unreadChannelsAvailable } =
+  useUnreadStore()
 const { visibleLatest } = useViewStateSenderStore()
 const { starredChannelSet } = useStarredChannels()
 // フラグの提供期間に依存せず両方の表示を検証する。
 featureFlagDescriptions.message_scroll_anchor.endAt.setFullYear(9999)
 const { updateFeatureFlagStatus } = useFeatureFlagSettings()
-const me = useMeStore()
+const { detail: myDetail, fetchMe } = useMeStore()
 const { shouldShowModal, currentState: currentModal } = useModalStore()
 const route = useRoute()
 const router = useRouter()
@@ -159,18 +160,21 @@ const scrollElement = ref<HTMLElement | null>(null)
 
 const roots = computed(() =>
   constructTreeFromIds(
-    [...channels.channelsMap.value.values()]
+    [...channelsMap.value.values()]
       .filter(c => c.parentId === rootChannelId)
       .map(c => c.id),
-    channels.channelsMap.value
+    channelsMap.value
   )
 )
 
+const { usersMap, ensure: ensureUsers } = useUsersStore()
+const { userGroupsMap, ensure: ensureUserGroups } = useGroupsStore()
+
 const ready = Promise.all([
-  useUsersStore().ensureUsers(),
-  useGroupsStore().ensureUserGroups(),
-  useStampsStore().ensureStamps(),
-  me.fetchMe()
+  ensureUsers(),
+  ensureUserGroups(),
+  useStampsStore().ensure(),
+  fetchMe()
 ]).then(async () => {
   // 実際の起動順に合わせ、チャンネル検索の前に Markdown レンダラーを初期化する。
   // 各トピックの非同期描画による高さの変化もテスト対象に含める。
@@ -178,7 +182,7 @@ const ready = Promise.all([
 })
 
 const setUnread = async (count: number) => {
-  unreadStore.unreadChannelsMap.value = new Map(
+  unreadChannelsMap.value = new Map(
     Array.from({ length: count }, (_, index) => {
       const id = flatId(index + 1)
 
@@ -215,17 +219,16 @@ window.virtualScrollHarness = {
     await ready
 
     const data = createChannels(fixture)
-    channels.channelsMap.value = new Map(data.map(c => [c.id, c]))
-    subscription.subscriptionMap.value.clear()
-    for (const channel of data)
-      subscription.subscriptionMap.value.set(channel.id, 1)
+    channelsMap.value = new Map(data.map(c => [c.id, c]))
+    subscriptionMap.value.clear()
+    for (const channel of data) subscriptionMap.value.set(channel.id, 1)
     starredChannelSet.value = new Set(fixture.starredChannelIds)
 
     settings.filterStarChannel.value = false
     settings.showArchivedChannels.value = false
 
-    if (me.detail.value) {
-      me.detail.value = { ...me.detail.value, homeChannel: data[0]?.id ?? null }
+    if (myDetail.value) {
+      myDetail.value = { ...myDetail.value, homeChannel: data[0]?.id ?? null }
     }
 
     entityMitt.emit('setChannels')
@@ -243,7 +246,7 @@ window.virtualScrollHarness = {
 
   setChannelUnread(id) {
     const since = new Date(id * 1000).toISOString()
-    unreadStore.unreadChannelsMap.value.set('test', {
+    unreadChannelsMap.value.set('test', {
       channelId: 'test',
       count: 1,
       oldestMessageId: String(id),
@@ -271,9 +274,9 @@ window.virtualScrollHarness = {
 
   async loadChannel(id, enabled = true) {
     await updateFeatureFlagStatus('message_scroll_anchor', enabled)
-    unreadStore.unreadChannelsAvailable.value = true
-    if (!me.detail.value) throw new Error('Missing user')
-    useUsersStore().usersMap.value.set('me', me.detail.value)
+    unreadChannelsAvailable.value = true
+    if (!myDetail.value) throw new Error('Missing user')
+    usersMap.value.set('me', myDetail.value)
     window.virtualScrollHarness.setChannelUnread(30)
     entry.value = id
     view.value = 'channel'
@@ -308,13 +311,13 @@ window.virtualScrollHarness = {
   },
   async loadGroups({ managesAllGroups = true, path = groupsPath } = {}) {
     await ready
-    if (!me.detail.value) throw new Error('Missing logged-in user')
+    if (!myDetail.value) throw new Error('Missing logged-in user')
 
-    me.detail.value = {
-      ...me.detail.value,
+    myDetail.value = {
+      ...myDetail.value,
       permissions: managesAllGroups ? [UserPermission.AllUserGroupsAdmin] : []
     }
-    useGroupsStore().userGroupsMap.value = new Map(
+    userGroupsMap.value = new Map(
       createGroups().map(group => [group.id, group])
     )
 
@@ -326,7 +329,7 @@ window.virtualScrollHarness = {
   },
 
   async renameGroup(id, name) {
-    const groups = useGroupsStore().userGroupsMap.value
+    const groups = userGroupsMap.value
     const group = groups.get(id)
     if (!group) throw new Error(`Unknown group: ${id}`)
 
@@ -335,7 +338,7 @@ window.virtualScrollHarness = {
   },
 
   async setTopic(id, topic) {
-    const channel = channels.channelsMap.value.get(id)
+    const channel = channelsMap.value.get(id)
     if (!channel) throw new Error(`Unknown channel: ${id}`)
 
     channel.topic = topic

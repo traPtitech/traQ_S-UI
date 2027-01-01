@@ -64,8 +64,8 @@ const useViewStatesStorePinia = defineStore('domain/viewStates', () => {
     monitoringChannels,
     onMonitoringChange: monitoringChanges.on,
 
-    ensureViewStates: viewStatesResource.ensure,
-    refreshViewStates: viewStatesResource.refresh,
+    ensure: viewStatesResource.ensure,
+    refresh: viewStatesResource.refresh,
     waitForCurrentSync: viewStatesResource.waitForCurrentSync
   }
 })

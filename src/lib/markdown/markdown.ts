@@ -69,16 +69,11 @@ const loadMd = async () => {
 export const prepareMarkdown = () => {
   if (initialization) return initialization
 
-  const { waitForUsers } = useUsersStore()
-  const { waitForUserGroups } = useGroupsStore()
-  const { waitForChannels } = useChannelsStore()
-  const { waitForStamps } = useStampsStore()
-
   initialization = Promise.all([
-    waitForUsers(),
-    waitForUserGroups(),
-    waitForChannels(),
-    waitForStamps(),
+    useUsersStore().waitForAvailable(),
+    useGroupsStore().waitForAvailable(),
+    useChannelsStore().waitForAvailable(),
+    useStampsStore().waitForAvailable(),
     loadMd()
   ]).then(
     () => {

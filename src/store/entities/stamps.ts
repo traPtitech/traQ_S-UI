@@ -65,12 +65,13 @@ const useStampsStorePinia = defineStore('entities/stamps', () => {
 
   return {
     stampsMap,
-    stampsAvailable: stamps.available,
-    waitForStamps: stamps.waitForAvailable,
     initialRecentStamps,
     getStampByName,
-    ensureStamps: stamps.ensure,
-    refreshStamps: stamps.refresh
+
+    available: stamps.available,
+    ensure: stamps.ensure,
+    refresh: stamps.refresh,
+    waitForAvailable: stamps.waitForAvailable
   }
 })
 

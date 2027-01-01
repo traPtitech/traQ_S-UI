@@ -17,7 +17,11 @@ import { useUsersStore } from '../store/entities/users'
 const MAX_SHORT_PATH_LENGTH = 20
 
 const useChannelPath = () => {
-  const { channelsMap, dmChannelsMap, channelsAvailable } = useChannelsStore()
+  const {
+    channelsMap,
+    dmChannelsMap,
+    available: channelsAvailable
+  } = useChannelsStore()
   const { usersMap } = useUsersStore()
   const { channelTree, topLevelChannels } = useChannelTree()
 

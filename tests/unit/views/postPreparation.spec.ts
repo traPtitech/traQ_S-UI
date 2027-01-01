@@ -26,24 +26,24 @@ vi.mock('/@/composables/storage/useIndexedDbValue', () => ({
   ) => [reactive(initial)]
 }))
 vi.mock('/@/store/entities/users', () => ({
-  useUsersStore: () => ({ usersAvailable: ref(true), ensureUsers: done })
+  useUsersStore: () => ({ available: ref(true), ensure: done })
 }))
 vi.mock('/@/store/entities/groups', () => ({
   useGroupsStore: () => ({
-    userGroupsAvailable: available,
-    ensureUserGroups: load,
-    refreshUserGroups: retry
+    available: available,
+    ensure: load,
+    refresh: retry
   })
 }))
 vi.mock('/@/store/entities/stamps', () => ({
-  useStampsStore: () => ({ stampsAvailable: ref(true), ensureStamps: done })
+  useStampsStore: () => ({ available: ref(true), ensure: done })
 }))
 vi.mock('/@/store/entities/channels', () => ({
   useChannelsStore: () => ({
-    channelsAvailable: ref(true),
+    available: ref(true),
     channelsMap: ref(new Map()),
     isChannelUpdating: (id: string) => updatingChannel.value === id,
-    ensureChannels: done
+    ensure: done
   })
 }))
 vi.mock('/@/store/entities/stampPalettes', () => ({

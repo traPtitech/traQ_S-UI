@@ -77,7 +77,7 @@ const useBrowserSettingsPinia = defineStore('app/browserSettings', () => {
     strictStarredChannelTree: false
   }
 
-  const { channelsMap, waitForChannels } = useChannelsStore()
+  const { channelsMap, waitForAvailable: waitForChannels } = useChannelsStore()
   const { channelPathStringToId, channelIdToPathString } = useChannelPath()
 
   const [state, migrationPromise] = useLocalStorageValue(

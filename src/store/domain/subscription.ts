@@ -11,7 +11,7 @@ import type { ChannelId } from '/@/types/entity-ids'
 import { useChannelSubscriptions } from './useChannelSubscriptions'
 
 const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
-  const channelsStore = useChannelsStore()
+  const { channelsMap } = useChannelsStore()
   const subscriptions = useChannelSubscriptions()
   const { subscriptionMap, getSubscriptionLevel } = subscriptions
 
@@ -21,8 +21,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
         [...subscriptionMap.value.entries()]
           .filter(
             ([id, level]) =>
-              channelsStore.channelsMap.value.has(id) &&
-              level !== ChannelSubscribeLevel.none
+              channelsMap.value.has(id) && level !== ChannelSubscribeLevel.none
           )
           .map(([id]) => id)
       )

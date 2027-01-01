@@ -36,7 +36,7 @@ const emit = defineEmits<{ back: [] }>()
 const router = useRouter()
 const { isMobile } = useResponsive()
 const { myId, canManageGroup } = useGroupManagementPermissions()
-const { userGroupsMap, userGroupsAvailable } = useGroupsStore()
+const { userGroupsMap, available: userGroupsAvailable } = useGroupsStore()
 
 const group = computed(() => {
   const candidate = userGroupsMap.value.get(props.groupId)

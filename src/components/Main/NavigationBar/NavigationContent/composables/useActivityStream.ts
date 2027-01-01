@@ -85,7 +85,7 @@ const buildTimeline = (
 const useActivityStream = () => {
   const { activityMode: mode } = useBrowserSettings()
   const { isChannelSubscribed } = useSubscriptionStore()
-  const { channelsMap, waitForChannels } = useChannelsStore()
+  const { channelsMap, waitForAvailable: waitForChannels } = useChannelsStore()
   const timeline = shallowRef<ActivityTimelineMessage[]>([])
   const requests = createRefreshController({
     createBuffer: () => new Array<Change>(),

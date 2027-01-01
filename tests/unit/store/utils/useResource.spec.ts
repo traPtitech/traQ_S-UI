@@ -6,6 +6,7 @@ import { onTestFinished } from 'vitest'
 
 import { wsListener } from '/@/lib/websocket'
 import { useResource } from '/@/store/utils/resource/useResource'
+import { useStartupTasks } from '/@/views/composables/useStartupTasks'
 
 vi.mock('/@/lib/websocket', async () => ({
   wsListener: (await import('mitt')).default()
@@ -339,6 +340,26 @@ describe('background sync recovery', () => {
       if (action === 'replace') expect(apply).toHaveBeenLastCalledWith(2)
     }
   )
+
+  it('shares one retry budget when a startup retry joins a ready sync', async () => {
+    const resource = setup()
+    const scope = effectScope()
+    onTestFinished(() => scope.stop())
+    const tasks = scope.run(useStartupTasks)
+    if (!tasks) throw new Error('Missing startup tasks')
+
+    resource.load.mockRejectedValue(new Error('offline'))
+    tasks.start([resource])
+    await flushPromises()
+
+    events.emit('ready', undefined)
+    tasks.retryFailed()
+    await flushPromises()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.runAllTimersAsync()
+    expect(resource.load).toHaveBeenCalledTimes(4)
+    expect(tasks.isFailed(resource)).toBe(true)
+  })
 
   it('coalesces retries when a sync is invalidated while it is running', async () => {
     const { ensure, load, waitForCurrentSync } = setup()

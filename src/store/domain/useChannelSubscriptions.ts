@@ -121,8 +121,9 @@ export const useChannelSubscriptions = () => {
     getSubscriptionLevel,
     changeSubscriptionLevel,
     flushSubscription,
-    waitForSubscriptions: subscriptions.waitForCurrentSync,
-    ensureSubscriptions: subscriptions.ensure,
-    refreshSubscriptions: subscriptions.refresh
+
+    ensure: subscriptions.ensure,
+    refresh: subscriptions.refresh,
+    waitForCurrentSync: subscriptions.waitForCurrentSync
   }
 }

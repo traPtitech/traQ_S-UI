@@ -53,11 +53,15 @@ const useRouteWatcher = () => {
     channelsMap,
     dmChannelsMap,
     userIdToDmChannelIdMap,
-    waitForChannels,
+    waitForAvailable: waitForChannels,
     waitForChannelUpdates,
     fetchUserDMChannel
   } = useChannelsStore()
-  const { usersMap, waitForUsers, ensureUserByName } = useUsersStore()
+  const {
+    usersMap,
+    waitForAvailable: waitForUsers,
+    ensureUserByName
+  } = useUsersStore()
   const { ensureClipFolder } = useClipFoldersStore()
   const messageQuery = useMessageQuery()
   const fileQuery = useFileQuery()

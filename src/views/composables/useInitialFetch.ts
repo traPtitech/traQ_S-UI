@@ -30,37 +30,25 @@ const useInitialFetch = (
   const route = useRoute()
   const { prefetchLatest } = useChannelMessagesCache()
   const { preferredChannelId } = useBrowserSettings()
-  const { ensureClipFolders, refreshClipFolders } = useClipFoldersStore()
-  const { ensureUnreadChannels, refreshUnreadChannels } = useUnreadStore()
-  const { ensureSubscriptions, refreshSubscriptions } = useSubscriptionStore()
-  const { ensureViewStates, refreshViewStates } = useViewStatesStore()
-  const { ensureStarredChannels, refreshStarredChannels } = useStarredChannels()
-  const { ensureRooms, refreshRooms } = useRoomsStore()
 
   const tasks = useStartupTasks()
   const { start, waitForCompletion, retryFailed, isFailed } = tasks
   const { channels, posting, picker } = usePostMessageTasks(tasks)
-  const clips = { start: ensureClipFolders, retry: refreshClipFolders }
+  const clips = useClipFoldersStore()
 
-  const markdown = { start: prepareMarkdown, retry: prepareMarkdown }
   const immediate = [
     ...posting,
-    markdown,
-    { start: ensureUnreadChannels, retry: refreshUnreadChannels },
-    { start: ensureSubscriptions, retry: refreshSubscriptions },
-    { start: ensureViewStates, retry: refreshViewStates }
+    prepareMarkdown,
+    useUnreadStore(),
+    useSubscriptionStore(),
+    useViewStatesStore()
   ]
-  const background = [
-    { start: ensureStarredChannels, retry: refreshStarredChannels },
-    clips,
-    { start: ensureRooms, retry: refreshRooms },
-    ...picker
-  ]
+  const background = [useStarredChannels(), clips, useRoomsStore(), ...picker]
 
   const hasStartupError = computed(
     () =>
       posting.some(isFailed) ||
-      isFailed(markdown) ||
+      isFailed(prepareMarkdown) ||
       (route.name === RouteName.ClipFolders && isFailed(clips))
   )
 

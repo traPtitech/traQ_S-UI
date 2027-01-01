@@ -47,7 +47,7 @@ const useChannelMessageFetcher = (
   const visibleId = ref<MessageId>()
   let view = new AbortController()
   const { extendMessagesMap, messagesMap } = useMessagesStore()
-  const { unreadChannelsAvailable } = useUnreadStore()
+  const { available: unreadChannelsAvailable } = useUnreadStore()
   const loadedMessageLatestDate = ref<string>()
   const loadedMessageOldestDate = ref<string>()
 

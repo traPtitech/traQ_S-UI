@@ -44,8 +44,12 @@ const createChangeTracker = <Key>(getCreationSequence: () => number) => {
  */
 export const useUnreadEligibility = (getCreationSequence: () => number) => {
   const { myId, detail } = useMeStore()
-  const { channelsMap, dmChannelsMap, isChannelUpdating, waitForChannelSync } =
-    useChannelsStore()
+  const {
+    channelsMap,
+    dmChannelsMap,
+    isChannelUpdating,
+    waitForCurrentSync: waitForChannelSync
+  } = useChannelsStore()
   const {
     monitoringChannels,
     onMonitoringChange,
@@ -55,7 +59,7 @@ export const useUnreadEligibility = (getCreationSequence: () => number) => {
     isChannelSubscribed,
     isSubscriptionPending,
     onSubscriptionSettled,
-    waitForSubscriptions: waitForSubscriptionSync
+    waitForCurrentSync: waitForSubscriptionSync
   } = useSubscriptionStore()
 
   const viewChanges = createChangeTracker<ChannelId | undefined>(

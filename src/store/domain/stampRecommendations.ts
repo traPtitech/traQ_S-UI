@@ -13,13 +13,13 @@ import type { StampId } from '/@/types/entity-ids'
 const useStampRecommendationsPinia = defineStore(
   'domain/stampRecommendations',
   () => {
-    const stampsStore = useStampsStore()
+    const { stampsMap } = useStampsStore()
 
     const stampToRecommendationScore = ref(new Map<StampId, number>())
 
     const stampRecommendations = computed(() =>
       [...stampToRecommendationScore.value.keys()]
-        .filter(stampId => stampsStore.stampsMap.value.has(stampId))
+        .filter(stampId => stampsMap.value.has(stampId))
         .sort((stampId1, stampId2) => {
           const score1 = stampToRecommendationScore.value.get(stampId1) ?? 0
           const score2 = stampToRecommendationScore.value.get(stampId2) ?? 0
@@ -66,10 +66,11 @@ const useStampRecommendationsPinia = defineStore(
 
     return {
       stampRecommendations,
-      stampRecommendationsAvailable: stampRecommendationsResource.available,
-      refreshStampRecommendations: stampRecommendationsResource.refresh,
       recordStampUsage,
-      ensureStampRecommendations: stampRecommendationsResource.ensure
+
+      available: stampRecommendationsResource.available,
+      ensure: stampRecommendationsResource.ensure,
+      refresh: stampRecommendationsResource.refresh
     }
   }
 )

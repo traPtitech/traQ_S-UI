@@ -68,8 +68,8 @@ export type HeaderStyle = 'default' | 'dark'
 
 const useMainViewStorePinia = defineStore('ui/mainView', () => {
   const { lastOpenChannelId } = useBrowserSettings()
-  const channelsStore = useChannelsStore()
-  const usersStore = useUsersStore()
+  const { channelsMap, dmChannelsMap } = useChannelsStore()
+  const { usersMap, ensureUserDetail } = useUsersStore()
 
   const layout = ref<LayoutType>('single')
 
@@ -111,11 +111,11 @@ const useMainViewStorePinia = defineStore('ui/mainView', () => {
     channelId: ChannelId | DMChannelId
     entryMessageId?: MessageId
   }) => {
-    const DMChannel = channelsStore.dmChannelsMap.value.get(channelId)
+    const DMChannel = dmChannelsMap.value.get(channelId)
     if (DMChannel) {
       const user =
-        usersStore.usersMap.value.get(DMChannel.userId) ??
-        (await usersStore.ensureUserDetail(DMChannel.userId))
+        usersMap.value.get(DMChannel.userId) ??
+        (await ensureUserDetail(DMChannel.userId))
       if (!user) {
         throw new Error('user not found')
       }
@@ -147,7 +147,7 @@ const useMainViewStorePinia = defineStore('ui/mainView', () => {
     }
 
     // 通常のチャンネルは最後に開いたチャンネルとして保持
-    if (channelsStore.channelsMap.value.has(channelId)) {
+    if (channelsMap.value.has(channelId)) {
       lastOpenChannelId.value = channelId
     }
   }

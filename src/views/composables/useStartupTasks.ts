@@ -3,29 +3,30 @@ import { onScopeDispose, shallowReactive } from 'vue'
 import { until, useEventListener } from '@vueuse/core'
 import { isAxiosError } from 'axios'
 
-export type StartupTask = {
-  start: () => Promise<void>
-  retry: () => Promise<void>
+import { type ScheduledRetry, scheduleRetry } from '/@/lib/basic/scheduleRetry'
+
+type StartupResource = {
+  ensure: () => Promise<void>
+  refresh: () => Promise<void>
 }
+
+type StartupTask = StartupResource | (() => Promise<void>)
 
 type TaskState =
   | { status: 'running' | 'done' | 'failed' }
-  | {
-      status: 'scheduled'
-      timer: ReturnType<typeof setTimeout>
-      attempt: number
-    }
+  | ({ status: 'scheduled' } & ScheduledRetry)
 
-const MAX_RETRIES = 3
+const execute = (task: StartupTask, attempt: number) => {
+  if (typeof task === 'function') return task()
 
-// 復旧直後に複数のクライアントから同時にリクエストが集中するのを防ぐ
-const retryDelay = (attempt: number) =>
-  (1000 + Math.random() * 500) * 2 ** attempt
+  return attempt === 0 ? task.ensure() : task.refresh()
+}
 
 /**
  * 起動時のタスクの実行と再試行を管理
  *
  * `start` はタスクの参照で重複を判定するため同じ処理には同じタスクを渡す
+ * リソースの再試行はキャッシュが利用可能でも最新のデータを得るため `refresh` を使用
  * 一時的な失敗は待ち時間を延ばしながら最大3回再試行
  * `retryFailed` は失敗した処理と再試行を予約済みの処理を直ちに実行
  */
@@ -39,7 +40,7 @@ export const useStartupTasks = () => {
     tasks.set(task, current)
 
     try {
-      await (attempt === 0 ? task.start() : task.retry())
+      await execute(task, attempt)
       if (tasks.get(task) === current) tasks.set(task, { status: 'done' })
     } catch (error) {
       if (tasks.get(task) !== current) return
@@ -50,14 +51,9 @@ export const useStartupTasks = () => {
         return
       }
 
-      const retryable = !status || status >= 500 || status === 408
-      if (retryable && attempt < MAX_RETRIES) {
-        const next = attempt + 1
-        const timer = setTimeout(
-          () => void run(task, next),
-          retryDelay(attempt)
-        )
-        tasks.set(task, { status: 'scheduled', timer, attempt: next })
+      const retry = scheduleRetry(error, attempt, next => void run(task, next))
+      if (retry) {
+        tasks.set(task, { status: 'scheduled', ...retry })
 
         return
       }
@@ -83,16 +79,14 @@ export const useStartupTasks = () => {
 
   const retryFailed = () => {
     for (const [task, state] of tasks) {
-      if (state.status === 'scheduled') clearTimeout(state.timer)
-      else if (state.status !== 'failed') continue
-
-      void run(task, state.status === 'scheduled' ? state.attempt : 1)
+      if (state.status === 'scheduled') state.retry()
+      else if (state.status === 'failed') void run(task, 1)
     }
   }
 
   const reset = () => {
     for (const state of tasks.values()) {
-      if (state.status === 'scheduled') clearTimeout(state.timer)
+      if (state.status === 'scheduled') state.cancel()
     }
 
     tasks.clear()

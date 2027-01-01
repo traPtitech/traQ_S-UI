@@ -100,8 +100,6 @@ const useUsersStorePinia = defineStore('entities/users', () => {
 
   return {
     usersMap,
-    usersAvailable: users.available,
-    waitForUsers: users.waitForAvailable,
     userDetailsMap,
     activeUsersMap,
     findUserByName,
@@ -109,8 +107,11 @@ const useUsersStorePinia = defineStore('entities/users', () => {
     ensureUserDetail,
     refreshUserDetail: users.refreshOne,
     ensureUserByName,
-    ensureUsers: users.ensure,
-    refreshUsers: users.refresh
+
+    available: users.available,
+    ensure: users.ensure,
+    refresh: users.refresh,
+    waitForAvailable: users.waitForAvailable
   }
 })
 

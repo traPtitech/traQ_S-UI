@@ -80,8 +80,9 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
 
   return {
     rooms,
-    ensureRooms: roomsResource.ensure,
-    refreshRooms: roomsResource.refresh
+
+    ensure: roomsResource.ensure,
+    refresh: roomsResource.refresh
   }
 })
 

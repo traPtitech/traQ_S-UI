@@ -96,7 +96,7 @@ const setup = async (
   const refreshed = Promise.withResolvers<unknown>()
   if (duringRefresh) api.getChannels.mockReturnValueOnce(refreshed.promise)
   api.getChannel.mockReturnValueOnce(detail.promise)
-  const loading = useChannelsStore().ensureChannels()
+  const loading = useChannelsStore().ensure()
   scope.run(() => useRouteWatcher().triggerRouteParamChange(startup))
   if (duringRefresh) socket.emit('ready', undefined)
   else socket.emit('CHANNEL_CREATED', { id: created.id })
@@ -196,7 +196,7 @@ it('preserves the route until a failed startup refresh is retried', async () => 
   expect(replace).not.toHaveBeenCalled()
   const { useChannelsStore } = await import('/@/store/entities/channels')
   api.getChannels.mockResolvedValueOnce({ data: { public: [home, created] } })
-  await useChannelsStore().refreshChannels()
+  await useChannelsStore().refresh()
   startup.resolve()
   await flushPromises()
   expect(open).toHaveBeenCalledExactlyOnceWith(

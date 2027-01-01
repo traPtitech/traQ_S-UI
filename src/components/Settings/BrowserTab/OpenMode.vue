@@ -28,9 +28,8 @@ import type { OpenMode } from '/@/store/app/browserSettings'
 import { useChannelsStore } from '/@/store/entities/channels'
 import type { ChannelId } from '/@/types/entity-ids'
 
-const { ensureChannels } = useChannelsStore()
 // 起動時チャンネルの選択に必要
-ensureChannels()
+useChannelsStore().ensure()
 
 const openModeValue = defineModel<OpenMode>('openMode', { required: true })
 const openChannelIdValue = defineModel<ChannelId | null>('startupChannelId', {

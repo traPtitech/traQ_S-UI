@@ -53,9 +53,9 @@ describe('useStampRecommendations', () => {
     mockGetMyStampRecommendations.mockReturnValueOnce(request.promise)
     const store = useStampRecommendations(createPinia())
 
-    const first = store.ensureStampRecommendations()
-    const second = store.ensureStampRecommendations()
-    const forced = store.refreshStampRecommendations()
+    const first = store.ensure()
+    const second = store.ensure()
+    const forced = store.refresh()
     expect(mockGetMyStampRecommendations).toHaveBeenCalledOnce()
 
     request.resolve({
@@ -66,7 +66,7 @@ describe('useStampRecommendations', () => {
     })
     await Promise.all([first, second, forced])
     expect(store.stampRecommendations.value).toEqual(['b', 'a'])
-    await store.ensureStampRecommendations()
+    await store.ensure()
     expect(mockGetMyStampRecommendations).toHaveBeenCalledOnce()
   })
 
@@ -75,7 +75,7 @@ describe('useStampRecommendations', () => {
     mockGetMyStampRecommendations.mockResolvedValueOnce({
       data: [{ stampId: 'b', score: 2 }]
     })
-    const loading = store.ensureStampRecommendations()
+    const loading = store.ensure()
     store.recordStampUsage('a')
     await loading
     expect(store.stampRecommendations.value).toEqual(['b', 'a'])
@@ -85,8 +85,8 @@ describe('useStampRecommendations', () => {
     mockGetMyStampRecommendations.mockResolvedValue({ data: [] })
     const store = useStampRecommendations(createPinia())
 
-    await store.ensureStampRecommendations()
-    await store.refreshStampRecommendations()
+    await store.ensure()
+    await store.refresh()
 
     expect(mockGetMyStampRecommendations).toHaveBeenCalledTimes(2)
   })
@@ -96,17 +96,13 @@ describe('useStampRecommendations', () => {
     mockGetMyStampRecommendations.mockReturnValueOnce(request.promise)
     const store = useStampRecommendations(createPinia())
 
-    const first = expect(store.ensureStampRecommendations()).rejects.toThrow(
-      'network error'
-    )
-    const second = expect(store.ensureStampRecommendations()).rejects.toThrow(
-      'network error'
-    )
+    const first = expect(store.ensure()).rejects.toThrow('network error')
+    const second = expect(store.ensure()).rejects.toThrow('network error')
     request.reject(new Error('network error'))
     await Promise.all([first, second])
 
     mockGetMyStampRecommendations.mockResolvedValueOnce({ data: [] })
-    await store.ensureStampRecommendations()
+    await store.ensure()
 
     expect(mockGetMyStampRecommendations).toHaveBeenCalledTimes(2)
   })

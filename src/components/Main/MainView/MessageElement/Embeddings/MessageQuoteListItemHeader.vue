@@ -8,21 +8,16 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
 
-import { useUsersStore } from '/@/store/entities/users'
+import { useUser } from '/@/composables/users/useUser'
 import type { UserId } from '/@/types/entity-ids'
 
 const props = defineProps<{
   userId: UserId
 }>()
 
-const { usersMap, ensureUser } = useUsersStore()
-
-const user = computed(() => usersMap.value.get(props.userId))
+const user = useUser(() => props.userId)
 const name = computed(() => '@' + (user.value?.name ?? 'unknown'))
 const displayName = computed(() => user.value?.displayName ?? 'unknown')
-if (user.value === undefined) {
-  ensureUser(props.userId)
-}
 </script>
 
 <style lang="scss" module>

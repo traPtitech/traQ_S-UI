@@ -28,8 +28,9 @@ const useClipFoldersStorePinia = defineStore('entities/clipFolders', () => {
   return {
     clipFoldersMap,
     ensureClipFolder,
-    ensureClipFolders: folders.ensure,
-    refreshClipFolders: folders.refresh
+
+    ensure: folders.ensure,
+    refresh: folders.refresh
   }
 })
 

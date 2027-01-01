@@ -9,12 +9,12 @@ import { useResource } from '/@/store/utils/resource/useResource'
 import type { StampId } from '/@/types/entity-ids'
 
 const useStampHistoryPinia = defineStore('domain/stampHistory', () => {
-  const stampsStore = useStampsStore()
+  const { stampsMap } = useStampsStore()
 
   const stampHistory = ref(new Map<StampId, Date>())
   const recentStampIds = computed(() =>
     [...stampHistory.value.entries()]
-      .filter(([stampId]) => stampsStore.stampsMap.value.has(stampId))
+      .filter(([stampId]) => stampsMap.value.has(stampId))
       .sort((e1, e2) => {
         // 日付の降順
         if (e1[1] > e2[1]) return -1
@@ -50,8 +50,9 @@ const useStampHistoryPinia = defineStore('domain/stampHistory', () => {
   return {
     recentStampIds,
     upsertLocalStampHistory,
-    ensureStampHistory: stampHistoryResource.ensure,
-    refreshStampHistory: stampHistoryResource.refresh
+
+    ensure: stampHistoryResource.ensure,
+    refresh: stampHistoryResource.refresh
   }
 })
 

@@ -32,7 +32,7 @@ const props = withDefaults(
   }
 )
 
-const { onlineUsers, ensureOnlineUsers } = useOnlineUsers()
+const { onlineUsers, ensure: ensureOnlineUsers } = useOnlineUsers()
 
 ensureOnlineUsers().catch(() => void 0)
 

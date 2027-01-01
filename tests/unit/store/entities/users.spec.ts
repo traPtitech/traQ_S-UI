@@ -36,8 +36,8 @@ describe('useUsersStore', () => {
     ]
     mockGetUsers.mockResolvedValue({ data: users })
 
-    const { ensureUsers, usersMap } = useUsersStore()
-    await ensureUsers()
+    const { ensure, usersMap } = useUsersStore()
+    await ensure()
 
     expect(mockGetUsers).toHaveBeenCalledOnce()
     expect(mockGetUsers).toHaveBeenCalledWith(true)
@@ -94,10 +94,10 @@ describe('useUsersStore', () => {
         })
       )
 
-      const { ensureUser, refreshUserDetail, userDetailsMap, ensureUsers } =
+      const { ensureUser, refreshUserDetail, userDetailsMap, ensure } =
         setupStore()
       mockGetUsers.mockResolvedValue({ data: [] })
-      await ensureUsers()
+      await ensure()
       const userPromise = ensureUser('user')
       const detailPromise = refreshUserDetail('user')
       resolve({ data: detail })

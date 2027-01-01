@@ -263,12 +263,13 @@ const useUnreadStorePinia = defineStore('domain/unread', () => {
   })
 
   return {
-    unreadChannelsAvailable: unreadChannelsResource.available,
     unreadChannelsMap,
     readThrough,
     refreshUnreadChannel,
-    ensureUnreadChannels: unreadChannelsResource.ensure,
-    refreshUnreadChannels: unreadChannelsResource.refresh
+
+    available: unreadChannelsResource.available,
+    ensure: unreadChannelsResource.ensure,
+    refresh: unreadChannelsResource.refresh
   }
 })
 

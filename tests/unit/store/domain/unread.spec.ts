@@ -40,7 +40,7 @@ vi.mock('/@/store/domain/viewStates', () => ({
 }))
 vi.mock('/@/store/entities/channels', () => ({
   useChannelsStore: () => ({
-    waitForChannelSync: () => Promise.resolve(),
+    waitForCurrentSync: () => Promise.resolve(),
     isChannelUpdating: () => false,
     channelsMap: { value: new Map([['public', {}]]) },
     dmChannelsMap: { value: new Map([['channel', {}]]) }
@@ -110,7 +110,7 @@ describe('既読の境界', () => {
     const { pinia } = setup()
     const store = useUnreadStore(pinia)
     getMyUnreadChannels.mockResolvedValueOnce({ data: [unread(a)] })
-    await store.ensureUnreadChannels()
+    await store.ensure()
 
     await add({
       sequence: 5,
@@ -280,7 +280,7 @@ it.each([true, false])(
       data: ReturnType<typeof unread>[]
     }>()
     getMyUnreadChannels.mockReturnValueOnce(response.promise)
-    const loading = store.ensureUnreadChannels()
+    const loading = store.ensure()
 
     await add({
       sequence: ++creationSequence,
@@ -302,7 +302,7 @@ it('初回同期中の既読を古い応答や遅れた本文で巻き戻さな�
   channels.clear()
   const store = useUnreadStore(pinia)
   getMyUnreadChannels.mockResolvedValueOnce({ data: [unread(a)] })
-  const loading = store.ensureUnreadChannels()
+  const loading = store.ensure()
   creationSequence++
   await receive({ id: 'channel' })
   await loading
@@ -335,7 +335,7 @@ it('全件既読の直後に届いた新着は一覧に含まれていても残�
     data: ReturnType<typeof unread>[]
   }>()
   getMyUnreadChannels.mockReturnValueOnce(response.promise)
-  const loading = store.ensureUnreadChannels()
+  const loading = store.ensure()
   await receive({ id: 'channel' })
   await add({
     sequence: ++creationSequence,
@@ -356,7 +356,7 @@ it('通知設定の取得が遅れても購読チャンネルの新着を取り�
   getMyChannelSubscriptions.mockResolvedValueOnce({
     data: [{ channelId: 'public', level: 1 }]
   })
-  await useSubscriptionStore(pinia).ensureSubscriptions()
+  await useSubscriptionStore(pinia).ensure()
   await incoming
   expect(channels.get('public')?.count).toBe(1)
 })
@@ -387,7 +387,7 @@ describe('未読同期と個別照合の競合', () => {
       getMyUnreadChannels
         .mockReturnValueOnce(list.promise)
         .mockReturnValueOnce(detail.promise)
-      const initial = store.ensureUnreadChannels()
+      const initial = store.ensure()
       const lookup = refreshUnreadChannel('channel')
       const finishList = async () => {
         list.resolve({ data: [unread(a)] })
@@ -454,7 +454,7 @@ describe('未読同期と個別照合の競合', () => {
     expect(readChannel).toHaveBeenCalledOnce()
 
     getMyUnreadChannels.mockResolvedValueOnce({ data: [unread(a)] })
-    await store.refreshUnreadChannels()
+    await store.refresh()
     await flushPromises()
     expect(readChannel).toHaveBeenCalledOnce()
 
@@ -604,7 +604,7 @@ describe('未読同期と個別照合の競合', () => {
       getMyUnreadChannels
         .mockReturnValueOnce(list.promise)
         .mockResolvedValue({ data: [aggregate] })
-      const pending = store.ensureUnreadChannels()
+      const pending = store.ensure()
       for (const id of ['b', 'c']) {
         await add({
           sequence: ++creationSequence,
@@ -641,7 +641,7 @@ it.each([true, false])(
         .mockReturnValueOnce(response.promise)
         .mockResolvedValueOnce({ data: [unread(b)] })
       const failed = messageHandler('messageUnavailable')
-      const loading = store.ensureUnreadChannels()
+      const loading = store.ensure()
       const reception = { id: b.id, sequence: ++creationSequence }
       messageHandler('messageCreated')(reception)
       if (listFirst) {

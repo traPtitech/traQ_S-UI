@@ -28,7 +28,8 @@ const props = defineProps<{
   userId: string
 }>()
 
-const { getTeamGroupsByUserId, userGroupsAvailable } = useGroupsStore()
+const { getTeamGroupsByUserId, available: userGroupsAvailable } =
+  useGroupsStore()
 const teamGroups = computed(() => getTeamGroupsByUserId(props.userId))
 </script>
 

@@ -188,15 +188,16 @@ const useChannelsStorePinia = defineStore('entities/channels', () => {
     channelsMap,
     dmChannelsMap,
     userIdToDmChannelIdMap,
-    channelsAvailable: channelsResource.available,
-    waitForChannels: channelsResource.waitForAvailable,
-    waitForChannelSync: channelsResource.waitForCurrentSync,
     isChannelUpdating: updates.isUpdating,
     waitForChannelUpdates,
     addChannel,
     fetchUserDMChannel,
-    ensureChannels: channelsResource.ensure,
-    refreshChannels: channelsResource.refresh
+
+    available: channelsResource.available,
+    ensure: channelsResource.ensure,
+    refresh: channelsResource.refresh,
+    waitForAvailable: channelsResource.waitForAvailable,
+    waitForCurrentSync: channelsResource.waitForCurrentSync
   }
 })
 

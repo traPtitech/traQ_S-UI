@@ -38,8 +38,13 @@ const props = defineProps<{
   detail?: UserDetail
 }>()
 
-const { onlineUsers, onlineUsersAvailable, lastOnlineAt, ensureOnlineUsers } =
-  useOnlineUsers()
+const {
+  onlineUsers,
+  available: onlineUsersAvailable,
+  lastOnlineAt,
+  ensure: ensureOnlineUsers
+} = useOnlineUsers()
+
 ensureOnlineUsers().catch(() => undefined)
 
 const lastOnline = computed(() => {

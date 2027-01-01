@@ -27,7 +27,7 @@ import type { OAuthClientId } from '/@/types/entity-ids'
 import TokenInfo from './TokenInfo.vue'
 
 const { addErrorToast } = useToastStore()
-const { usersMap, ensureUsers } = useUsersStore()
+const { usersMap, ensure: ensureUsers } = useUsersStore()
 ensureUsers()
 
 const tokens = ref<ActiveOAuth2Token[]>([])

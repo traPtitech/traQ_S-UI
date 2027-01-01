@@ -86,11 +86,15 @@ const usePostMessage = (
   const { getMessageInputState } = useMessageInputStateStatic()
   const { channelPathStringToId, channelIdToShortPathString } = useChannelPath()
   const { addErrorToast } = useToastStore()
-  const { channelsAvailable, channelsMap, isChannelUpdating } =
-    useChannelsStore()
-  const { stampsAvailable } = useStampsStore()
-  const { usersAvailable, findUserByName } = useUsersStore()
-  const { userGroupsAvailable, getUserGroupByName } = useGroupsStore()
+  const {
+    channelsMap,
+    available: channelsAvailable,
+    isChannelUpdating
+  } = useChannelsStore()
+  const { findUserByName, available: usersAvailable } = useUsersStore()
+  const { getUserGroupByName, available: userGroupsAvailable } =
+    useGroupsStore()
+  const { available: stampsAvailable } = useStampsStore()
 
   const isForce = computed(() => channelsMap.value.get(unref(channelId))?.force)
   const confirmString = computed(

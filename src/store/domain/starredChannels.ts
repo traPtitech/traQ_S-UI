@@ -42,8 +42,9 @@ const useStarredChannelsPinia = defineStore('domain/starredChannels', () => {
 
   return {
     starredChannelSet,
-    ensureStarredChannels: starredChannelsResource.ensure,
-    refreshStarredChannels: starredChannelsResource.refresh
+
+    ensure: starredChannelsResource.ensure,
+    refresh: starredChannelsResource.refresh
   }
 })
 

@@ -41,7 +41,7 @@ vi.mock('/@/store/domain/subscription', () => ({
 vi.mock('/@/store/entities/channels', () => ({
   useChannelsStore: () => ({
     channelsMap: ref(new Map([['channel', {}]])),
-    waitForChannels: () => Promise.resolve()
+    waitForAvailable: () => Promise.resolve()
   })
 }))
 

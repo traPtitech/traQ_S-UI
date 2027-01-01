@@ -16,26 +16,13 @@ export const usePostMessageTasks = ({
   isFailed,
   retryFailed
 }: ReturnType<typeof useStartupTasks>) => {
-  const { ensureUsers, refreshUsers } = useUsersStore()
-  const { ensureUserGroups, refreshUserGroups } = useGroupsStore()
-  const { ensureChannels, refreshChannels } = useChannelsStore()
-  const { ensureStamps, refreshStamps } = useStampsStore()
-  const { ensureStampPalettes, refreshStampPalettes } = useStampPalettesStore()
-  const { ensureStampHistory, refreshStampHistory } = useStampHistory()
-  const { ensureStampRecommendations, refreshStampRecommendations } =
-    useStampRecommendations()
-
-  const channels = { start: ensureChannels, retry: refreshChannels }
-  const required = [
-    channels,
-    { start: ensureUsers, retry: refreshUsers },
-    { start: ensureUserGroups, retry: refreshUserGroups }
-  ]
-  const stamps = { start: ensureStamps, retry: refreshStamps }
+  const channels = useChannelsStore()
+  const required = [channels, useUsersStore(), useGroupsStore()]
+  const stamps = useStampsStore()
   const picker = [
-    { start: ensureStampHistory, retry: refreshStampHistory },
-    { start: ensureStampRecommendations, retry: refreshStampRecommendations },
-    { start: ensureStampPalettes, retry: refreshStampPalettes }
+    useStampHistory(),
+    useStampRecommendations(),
+    useStampPalettesStore()
   ]
 
   provide(postPreparationKey, {

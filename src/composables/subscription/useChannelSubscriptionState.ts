@@ -12,14 +12,18 @@ import type { ChannelId } from '/@/types/entity-ids'
  * チャンネルを切り替えると移動元の保存待ちの変更を送信
  */
 const useChannelSubscriptionState = (channelId: WatchSource<ChannelId>) => {
-  const subscriptions = useSubscriptionStore()
+  const {
+    getSubscriptionLevel,
+    changeSubscriptionLevel: setSubscriptionLevel,
+    flushSubscription
+  } = useSubscriptionStore()
 
   const currentChannelSubscription = computed(() =>
-    subscriptions.getSubscriptionLevel(toValue(channelId))
+    getSubscriptionLevel(toValue(channelId))
   )
 
   const changeSubscriptionLevel = (level: ChannelSubscribeLevel) =>
-    subscriptions.changeSubscriptionLevel(toValue(channelId), level)
+    setSubscriptionLevel(toValue(channelId), level)
 
   const changeToNextSubscriptionLevel = () => {
     const level = currentChannelSubscription.value
@@ -35,7 +39,7 @@ const useChannelSubscriptionState = (channelId: WatchSource<ChannelId>) => {
     )
   }
 
-  watch(channelId, (_, previous) => subscriptions.flushSubscription(previous))
+  watch(channelId, (_, previous) => flushSubscription(previous))
 
   return {
     currentChannelSubscription,

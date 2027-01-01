@@ -47,7 +47,7 @@ describe.each([null, rootChannelId])('root parentId %s', root => {
       data: { public: [channel('parent', root, ['child']), child], dm: [] }
     })
 
-    await store.ensureChannels()
+    await store.ensure()
 
     expect(store.channelsMap.value.get('parent')?.parentId).toBe(rootChannelId)
     expect(store.channelsMap.value.get('child')).toEqual(child)
@@ -63,7 +63,7 @@ describe.each([null, rootChannelId])('root parentId %s', root => {
       data: { public: ReturnType<typeof channel>[] }
     }>()
     getChannels.mockReturnValueOnce(response.promise)
-    const loading = store.ensureChannels()
+    const loading = store.ensure()
 
     remove({ id: 'old' })
     getChannel
@@ -234,7 +234,7 @@ describe('overlapping channel requests', () => {
         .mockReturnValueOnce(snapshot.promise)
         .mockResolvedValueOnce({ data: { public: [updated] } })
       getChannel.mockReturnValueOnce(detail.promise)
-      const loading = store.ensureChannels()
+      const loading = store.ensure()
       emit('CHANNEL_UPDATED', 'child')
 
       if (detailFirst) {
@@ -344,7 +344,7 @@ describe('overlapping channel requests', () => {
     getChannel
       .mockReturnValueOnce(detail.promise)
       .mockResolvedValueOnce({ data: channel('q', null, ['child']) })
-    const loading = store.ensureChannels()
+    const loading = store.ensure()
     emit('CHANNEL_UPDATED', 'child')
     await loading
     detail.resolve({ data: channel('child', 'q') })
@@ -360,7 +360,7 @@ describe('overlapping channel requests', () => {
     getChannels.mockResolvedValueOnce({
       data: { public: [parent, channel('child', 'p')] }
     })
-    await store.ensureChannels()
+    await store.ensure()
     getChannel.mockResolvedValueOnce({ data: { ...parent, name: 'renamed' } })
     emit('CHANNEL_UPDATED', 'p')
     emit('CHANNEL_DELETED', 'child')
@@ -382,7 +382,7 @@ describe('overlapping channel requests', () => {
     getChannel
       .mockResolvedValueOnce({ data: a })
       .mockResolvedValueOnce({ data: c })
-    const loading = store.ensureChannels()
+    const loading = store.ensure()
     emit('CHANNEL_UPDATED', 'a')
     await flushPromises()
     old.resolve({
@@ -395,11 +395,11 @@ describe('overlapping channel requests', () => {
       }
     })
     await flushPromises()
-    expect(store.channelsAvailable.value).toBe(false)
+    expect(store.available.value).toBe(false)
     expect(getChannels).toHaveBeenCalledTimes(2)
     fresh.resolve({ data: { public: [channel('b', null, ['c']), c, a] } })
     await loading
-    expect(store.channelsAvailable.value).toBe(true)
+    expect(store.available.value).toBe(true)
     expect(store.channelsMap.value.get('b')?.parentId).toBe(rootChannelId)
   })
 
@@ -409,7 +409,7 @@ describe('overlapping channel requests', () => {
     const detail = Promise.withResolvers<{ data: typeof child }>()
     getChannel.mockReturnValueOnce(detail.promise)
     getChannels.mockResolvedValueOnce({ data: { public: [child] } })
-    const loading = store.ensureChannels()
+    const loading = store.ensure()
     const adding = store.addChannel({ channelId: 'child' })
     emit('CHANNEL_CREATED', 'child')
     await loading
@@ -435,7 +435,7 @@ describe('overlapping channel requests', () => {
         }
       })
       getChannels.mockResolvedValueOnce(snapshot('p'))
-      await store.ensureChannels()
+      await store.ensure()
       const list = Promise.withResolvers<ReturnType<typeof snapshot>>()
       const detail = Promise.withResolvers<{
         data: ReturnType<typeof channel>

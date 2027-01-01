@@ -152,15 +152,11 @@ const { detail: detailMayBeUndefined } = useMeStore()
 const detail = computed(() => detailMayBeUndefined.value!)
 
 // ホームチャンネルの選択+ひとことのレンダリングに必要
-const { ensureChannels } = useChannelsStore()
-ensureChannels()
+useChannelsStore().ensure()
 // ひとことのレンダリングに必要
-const { ensureUsers } = useUsersStore()
-ensureUsers()
-const { ensureUserGroups } = useGroupsStore()
-ensureUserGroups()
-const { ensureStamps } = useStampsStore()
-ensureStamps()
+useUsersStore().ensure()
+useGroupsStore().ensure()
+useStampsStore().ensure()
 
 const { channelOptions } = useChannelOptions('--未設定--')
 

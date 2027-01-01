@@ -41,7 +41,7 @@ it.each([true, false])(
     const state = useStarredChannels(createPinia())
     const response = Promise.withResolvers<{ data: string[] }>()
     stars.mockReturnValueOnce(response.promise)
-    const initial = state.ensureStarredChannels()
+    const initial = state.ensure()
     socket.emit('CHANNEL_STARED', { id: 'a' })
     socket.emit('CHANNEL_UNSTARED', { id: 'a' })
     socket.emit('CHANNEL_STARED', { id: 'b' })
@@ -51,7 +51,7 @@ it.each([true, false])(
       await expect(initial).rejects.toThrow('offline')
       expect([...state.starredChannelSet.value]).toEqual(['b'])
       stars.mockResolvedValueOnce({ data: ['b', 'c'] })
-      await state.ensureStarredChannels()
+      await state.ensure()
     } else {
       response.resolve({ data: ['a', 'c', 'removed'] })
       await initial
@@ -67,7 +67,7 @@ it.each([true, false])(
     const state = useViewStatesStore(createPinia())
     const response = Promise.withResolvers<{ data: never[] }>()
     views.mockReturnValueOnce(response.promise)
-    const initial = state.ensureViewStates()
+    const initial = state.ensure()
     const waiting = state.waitForCurrentSync()
     socket.emit('USER_VIEWSTATE_CHANGED', {
       view_states: [
@@ -80,7 +80,7 @@ it.each([true, false])(
     if (fails) response.reject(new Error('offline'))
     else response.resolve({ data: [] })
     await initial
-    await state.ensureViewStates()
+    await state.ensure()
     expect(state.monitoringChannels.value.has('a')).toBe(true)
     expect(views).toHaveBeenCalledOnce()
     socket.emit('reset', undefined)
@@ -92,7 +92,7 @@ it('joins a live Qall update with channels and users that load later', async () 
   const state = useRoomsStore(createPinia())
   const response = Promise.withResolvers<{ data: never[] }>()
   rooms.mockReturnValueOnce(response.promise)
-  const initial = state.ensureRooms()
+  const initial = state.ensure()
   socket.emit('QALL_ROOM_STATE_CHANGED', {
     roomStates: [
       {

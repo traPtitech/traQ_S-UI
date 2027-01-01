@@ -15,7 +15,7 @@ const useNotificationState = <T extends { id: ChannelId; children: T[] }>(
   const unreadChannel = computed(() =>
     unreadChannelsMap.value.get(channelTree.value.id)
   )
-  const starredChannelStore = useStarredChannels()
+  const { starredChannelSet } = useStarredChannels()
 
   const notificationState = reactive({
     hasNotification: computed(() => !!unreadChannel.value),
@@ -29,9 +29,7 @@ const useNotificationState = <T extends { id: ChannelId; children: T[] }>(
     isStarred: computed(
       () =>
         !!unreadChannel.value &&
-        starredChannelStore.starredChannelSet.value.has(
-          unreadChannel.value.channelId
-        )
+        starredChannelSet.value.has(unreadChannel.value.channelId)
     ),
     subscriptionLevel: computed(() =>
       getSubscriptionLevel(channelTree.value.id)

@@ -142,11 +142,12 @@ const useStampPalettesStorePinia = defineStore('entities/stampPalettes', () => {
     stampPalettesMap,
     nonEmptyStampPaletteIds,
     ensureStampPalette: palettes.ensureOne,
-    ensureStampPalettes: palettes.ensure,
-    refreshStampPalettes: palettes.refresh,
     createStampPalette,
     editStampPalette,
-    deleteStampPalette
+    deleteStampPalette,
+
+    ensure: palettes.ensure,
+    refresh: palettes.refresh
   }
 })
 

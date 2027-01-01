@@ -89,10 +89,10 @@ const setup = async ({
   api.getMyUnreadChannels.mockResolvedValue({ data: [] })
   api.getMessage.mockResolvedValue({ data: message })
   await Promise.all([
-    useChannelsStore().ensureChannels(),
-    useViewStatesStore().ensureViewStates(),
-    useSubscriptionStore().ensureSubscriptions(),
-    store.ensureUnreadChannels()
+    useChannelsStore().ensure(),
+    useViewStatesStore().ensure(),
+    useSubscriptionStore().ensure(),
+    store.ensure()
   ])
   const receive = async (entries: (typeof unread)[] = []) => {
     const snapshot = Promise.withResolvers<{ data: (typeof unread)[] }>()
@@ -106,7 +106,7 @@ const setup = async ({
   return {
     receive,
     subscriptions: useSubscriptionStore(),
-    refresh: store.refreshUnreadChannels,
+    refresh: store.refresh,
     entry: () => store.unreadChannelsMap.value.get('c'),
     count: () => store.unreadChannelsMap.value.get('c')?.count ?? 0
   }

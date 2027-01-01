@@ -10,7 +10,7 @@ describe('useChannelPath', () => {
   beforeEach(() => {
     createTestingPinia()
 
-    const { channelsMap, channelsAvailable } = useChannelsStore()
+    const { channelsMap, available } = useChannelsStore()
     const refinedChannels: NormalizedChannel[] = channels.map(channel => ({
       ...channel,
       force: false,
@@ -20,7 +20,7 @@ describe('useChannelPath', () => {
         .map(c => c.id)
     }))
     channelsMap.value = new Map(refinedChannels.map(c => [c.id, c]))
-    channelsAvailable.value = true
+    available.value = true
   })
 
   test('resolves a nested path from the root', () => {

@@ -30,8 +30,8 @@ const redirectMovedChannel = (oldPath: string, newPath: string) => {
 }
 
 const useChannelTreePinia = defineStore('domain/channelTree', () => {
-  const subscriptionStore = useSubscriptionStore()
-  const channelsStore = useChannelsStore()
+  const { subscribedChannels } = useSubscriptionStore()
+  const { channelsMap } = useChannelsStore()
   const { starredChannelSet } = useStarredChannels()
 
   const channelTree = ref<Readonly<ChannelTree>>({ children: [] })
@@ -39,14 +39,12 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
   const starredChannelTree = ref<Readonly<ChannelTree>>({ children: [] })
 
   const topLevelChannels = computed(() =>
-    [...channelsStore.channelsMap.value.values()].filter(
+    [...channelsMap.value.values()].filter(
       channel => channel.parentId === rootChannelId
     )
   )
   const forcedChannels = computed(() =>
-    [...channelsStore.channelsMap.value.values()].filter(
-      channel => channel.force
-    )
+    [...channelsMap.value.values()].filter(channel => channel.force)
   )
 
   const constructChannelTree = () => {
@@ -56,7 +54,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
         constructTree(
           createRootChannel(topLevelChannelIds),
           // constructTreeは重いのと内部ではreactiveである必要がないのでtoRawする
-          toRaw(channelsStore.channelsMap.value)
+          toRaw(channelsMap.value)
         )?.children ?? []
     }
     channelTree.value = tree
@@ -65,7 +63,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
     const topLevelChannelIds = topLevelChannels.value.map(c => c.id)
     // TODO: 効率が悪いので改善
     const subscribedOrForceChannels = new Set([
-      ...subscriptionStore.subscribedChannels.value,
+      ...subscribedChannels.value,
       ...forcedChannels.value.map(c => c.id)
     ])
     const tree = {
@@ -73,7 +71,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
         constructTree(
           createRootChannel(topLevelChannelIds),
           // constructTreeは重いのと内部ではreactiveである必要がないのでtoRawする
-          toRaw(channelsStore.channelsMap.value),
+          toRaw(channelsMap.value),
           toRaw(subscribedOrForceChannels)
         )?.children ?? []
     }
@@ -87,7 +85,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
         constructTree(
           createRootChannel(topLevelChannelIds),
           // constructTreeは重いのと内部ではreactiveである必要がないのでtoRawする
-          toRaw(channelsStore.channelsMap.value),
+          toRaw(channelsMap.value),
           toRaw(starredChannelSet.value)
         )?.children ?? []
     }
@@ -122,15 +120,12 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
       newChannel.name !== oldChannel.name ||
       newChannel.parentId !== oldChannel.parentId
     ) {
-      const newPath = channelIdToPathString(
-        newChannel.id,
-        channelsStore.channelsMap.value
-      )
+      const newPath = channelIdToPathString(newChannel.id, channelsMap.value)
       redirectMovedChannel(oldPath, newPath)
     }
   })
 
-  watch(subscriptionStore.subscribedChannels, () => {
+  watch(subscribedChannels, () => {
     constructHomeChannelTree()
   })
 
