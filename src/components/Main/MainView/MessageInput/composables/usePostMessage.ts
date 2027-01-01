@@ -1,7 +1,8 @@
-import { computed, ref, unref } from 'vue'
+import { computed, inject, ref, unref } from 'vue'
 
 import type { AxiosProgressEvent } from 'axios'
 
+import { postPreparationKey } from '/@/composables/messageInputState/postPreparation'
 import useMessageInputStateStatic from '/@/composables/messageInputState/useMessageInputStateStatic'
 import useChannelPath from '/@/composables/useChannelPath'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
@@ -73,7 +74,7 @@ export const createContent = async (
 /**
  * 入力中の本文と添付ファイルを指定のチャンネルに投稿
  *
- * 初期データの取得中は意図しない遅延送信を防ぐため下書きを残して再送を案内
+ * 準備中の操作による遅延送信を防ぐためボタンとキーボードで同じ条件を確認
  *
  * @param inputStateKey 共有画面などで投稿先と下書きの保存先を分けるためのキー
  */
@@ -81,10 +82,12 @@ const usePostMessage = (
   channelId: MessageInputStateKey,
   inputStateKey = channelId
 ) => {
+  const preparation = inject(postPreparationKey, null)
   const { getMessageInputState } = useMessageInputStateStatic()
   const { channelPathStringToId, channelIdToShortPathString } = useChannelPath()
   const { addErrorToast } = useToastStore()
-  const { channelsAvailable, channelsMap } = useChannelsStore()
+  const { channelsAvailable, channelsMap, isChannelUpdating } =
+    useChannelsStore()
   const { stampsAvailable } = useStampsStore()
   const { usersAvailable, findUserByName } = useUsersStore()
   const { userGroupsAvailable, getUserGroupByName } = useGroupsStore()
@@ -101,22 +104,37 @@ const usePostMessage = (
   const isPosting = ref(false)
   const progress = ref(0)
 
-  const postMessage = async () => {
-    // 送信中にチャンネルが切り替わっても投稿先と下書きの対応を維持
-    const { state, isEmpty, clearState } = getMessageInputState(inputStateKey)
-    const cId = unref(channelId)
-
-    if (isPosting.value || isEmpty) return false
-
+  const draft = computed(() => getMessageInputState(inputStateKey))
+  const postReadiness = computed(() => {
+    // 本文が空なら Markdown のリンク判定を省けるためスタンプの取得を待たずに投稿可能
+    const needsStamps = draft.value.state.text.trimEnd() !== ''
     if (
-      !usersAvailable.value ||
-      !userGroupsAvailable.value ||
-      !channelsAvailable.value ||
-      (!stampsAvailable.value && state.text.trimEnd() !== '')
+      usersAvailable.value &&
+      userGroupsAvailable.value &&
+      channelsAvailable.value &&
+      !isChannelUpdating(unref(channelId)) &&
+      (!needsStamps || stampsAvailable.value)
     ) {
-      addErrorToast('初期データの取得後にもう一度送信してください')
-      return false
+      return 'ready'
     }
+
+    return preparation?.hasFailed(needsStamps) ? 'failed' : 'loading'
+  })
+
+  const canPostMessage = computed(
+    () =>
+      postReadiness.value === 'ready' &&
+      !isPosting.value &&
+      !draft.value.isEmpty &&
+      unref(channelId) !== nilUuid
+  )
+
+  const postMessage = async () => {
+    if (!canPostMessage.value) return false
+
+    // 送信中にチャンネルが切り替わっても投稿先と下書きの対応を維持
+    const { state, clearState } = draft.value
+    const cId = unref(channelId)
 
     if (isForce.value && !confirm(confirmString.value)) return false
 
@@ -165,7 +183,14 @@ const usePostMessage = (
       progress.value = 0
     }
   }
-  return { postMessage, isPosting, progress }
+  return {
+    postMessage,
+    isPosting,
+    progress,
+    canPostMessage,
+    postReadiness,
+    retryPreparation: preparation?.retry
+  }
 }
 
 export default usePostMessage

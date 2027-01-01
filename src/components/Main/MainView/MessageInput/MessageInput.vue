@@ -14,6 +14,13 @@
     <MessageInputTypingUsers :typing-users="typingUsers" />
     <MessageInputKeyGuide :show="showKeyGuide" />
     <MessageInputUploadProgress v-if="isPosting" :progress="progress" />
+    <div
+      v-if="!isArchived && !isEmpty && postReadiness === 'failed'"
+      role="status"
+      :class="$style.postError"
+    >
+      送信に必要なデータを取得できませんでした
+    </div>
     <MessageInputPreview
       v-if="isPreviewShown && state.text !== ''"
       :channel-id="channelId"
@@ -156,13 +163,18 @@ const onAddAttachments = async (files: File[]) => {
   }
 }
 
-const { postMessage: send, isPosting, progress } = usePostMessage(channelId)
+const {
+  postMessage: send,
+  isPosting,
+  progress,
+  canPostMessage,
+  postReadiness
+} = usePostMessage(channelId)
 const postMessage = async () => {
   const target = channelId.value
   if (await send()) emit('posted', target)
 }
 
-const canPostMessage = computed(() => !isPosting.value && !isEmpty.value)
 const showKeyGuide = computed(
   () =>
     isModifierKeyPressed.value &&
@@ -202,6 +214,13 @@ $radius: 4px;
     transform: translateY(-$radius);
   }
 }
+
+.postError {
+  @include size-body2;
+  @include color-ui-secondary;
+  margin-bottom: 8px;
+}
+
 .preview {
   margin-bottom: 8px;
 }
