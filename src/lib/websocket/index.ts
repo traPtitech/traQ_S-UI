@@ -29,8 +29,4 @@ document.addEventListener('visibilitychange', () => {
 
 export const wsListener = createWebSocketListener(ws)
 
-export const setupWebSocket = async () => {
-  await ws.connect()
-}
-
 export * from './send'
