@@ -1,4 +1,5 @@
-import { effectScope, reactive, ref } from 'vue'
+import type * as VueRouter from 'vue-router'
+import { effectScope, nextTick, reactive, ref } from 'vue'
 
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
@@ -6,22 +7,37 @@ import { onTestFinished } from 'vitest'
 
 const { socket, api, replace, open } = await vi.hoisted(async () => ({
   socket: (await import('mitt')).default<Record<string, unknown>>(),
-  api: { getChannels: vi.fn(), getChannel: vi.fn() },
+  api: {
+    getChannels: vi.fn(),
+    getChannel: vi.fn(),
+    getMessage: vi.fn(),
+    getFile: vi.fn(),
+    waitForUsers: vi.fn()
+  },
   replace: vi.fn(),
   open: vi.fn()
 }))
+const isNavigating = ref(false)
+const authenticatedUserId = ref('me')
 const route = reactive({
   name: 'channel',
-  params: { channel: 'home' },
-  query: {}
+  params: { channel: 'home', id: undefined as string | undefined },
+  query: { message: 'm' },
+  hash: '#anchor'
 })
 vi.mock('/@/lib/apis', () => ({ default: api }))
 vi.mock('/@/lib/websocket', () => ({ wsListener: socket }))
 vi.mock('/@/lib/startup', () => ({ measureStartup: vi.fn() }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
-vi.mock('@tanstack/vue-query', () => ({ useQueryClient: () => ({}) }))
-vi.mock('/@/queries/messageResources', () => ({}))
-vi.mock('/@/composables/dom/useRenderKey', () => ({}))
+vi.mock('@tanstack/vue-query', () => ({
+  useQueryClient: () => ({ query: api.getFile })
+}))
+vi.mock('/@/queries/messageResources', () => ({
+  fileMetaOptions: (id: string) => id
+}))
+vi.mock('/@/composables/dom/useRenderKey', () => ({
+  useRenderKey: () => ({ refresh: vi.fn() })
+}))
 vi.mock('/@/composables/mainView/useNavigationController', () => ({
   default: () => ({ closeNav: vi.fn() })
 }))
@@ -31,11 +47,19 @@ vi.mock('/@/composables/utils/useFileQuery', () => ({
 vi.mock('/@/composables/utils/useMessageQuery', () => ({
   useMessageQuery: () => ref()
 }))
-vi.mock('/@/router', () => ({
+vi.mock('/@/router', async () => ({
+  ...(await import('/@/router/routes')),
   default: { replace },
-  RouteName: { Channel: 'channel' },
-  isFileModalRoute: () => false,
-  constructChannelPath: (p: string) => p
+  RouteName: {
+    Channel: 'channel',
+    User: 'user',
+    ClipFolders: 'clips',
+    Message: 'message',
+    File: 'file'
+  },
+  fileQueryKey: 'file',
+  isNavigating,
+  isFileModalRoute: () => false
 }))
 vi.mock('/@/store/app/browserSettings', () => ({
   useBrowserSettings: () => ({ getStartupChannelPath: async () => 'home' })
@@ -53,15 +77,17 @@ vi.mock('/@/store/domain/subscription', () => ({
   useSubscriptionStore: () => ({ subscribedChannels: ref(new Set()) })
 }))
 vi.mock('/@/store/domain/me', () => ({
-  useMeStore: () => ({ authenticatedUserId: ref('me') })
+  useMeStore: () => ({ authenticatedUserId })
 }))
 vi.mock('/@/store/entities/users', () => ({
-  useUsersStore: () => ({ usersMap: ref(new Map()) })
+  useUsersStore: () => ({
+    usersMap: ref(new Map([['other', { name: 'alice' }]])),
+    waitForAvailable: api.waitForUsers
+  })
 }))
-vi.mock('/@/store/entities/clipFolders', () => ({
-  useClipFoldersStore: () => ({})
+vi.mock('/@/store/entities/messages', () => ({
+  useMessagesStore: () => ({ fetchMessage: api.getMessage })
 }))
-vi.mock('/@/store/entities/messages', () => ({ useMessagesStore: () => ({}) }))
 
 const channel = (name: string) => ({
   name,
@@ -71,15 +97,15 @@ const channel = (name: string) => ({
 })
 const home = channel('home')
 const created = channel('new')
-const setup = async (
-  target = 'new',
-  duringRefresh = false,
-  startup = Promise.resolve()
-) => {
+const setupRoute = async () => {
   vi.resetModules()
   vi.resetAllMocks()
   socket.all.clear()
   replace.mockResolvedValue(undefined)
+  isNavigating.value = false
+  authenticatedUserId.value = 'me'
+  route.name = 'channel'
+  route.params.id = undefined
   route.params.channel = 'home'
   const scope = effectScope()
   const pinia = createPinia()
@@ -90,6 +116,18 @@ const setup = async (
   })
   const { default: useRouteWatcher } =
     await import('/@/views/composables/useRouteWatcher')
+  const watcher = scope.run(useRouteWatcher)
+  if (!watcher) throw new Error('Missing route watcher')
+
+  return { scope, ...watcher }
+}
+
+const setup = async (
+  target = 'new',
+  duringRefresh = false,
+  startup = Promise.resolve()
+) => {
+  const { triggerRouteParamChange } = await setupRoute()
   const { useChannelsStore } = await import('/@/store/entities/channels')
   const detail = Promise.withResolvers<{ data: typeof created }>()
   api.getChannels.mockResolvedValueOnce({ data: { public: [home] } })
@@ -97,7 +135,7 @@ const setup = async (
   if (duringRefresh) api.getChannels.mockReturnValueOnce(refreshed.promise)
   api.getChannel.mockReturnValueOnce(detail.promise)
   const loading = useChannelsStore().ensure()
-  scope.run(() => useRouteWatcher().triggerRouteParamChange(startup))
+  triggerRouteParamChange(startup)
   if (duringRefresh) socket.emit('ready', undefined)
   else socket.emit('CHANNEL_CREATED', { id: created.id })
   route.params.channel = target
@@ -107,6 +145,118 @@ const setup = async (
 
   return { ...detail, refreshed }
 }
+
+describe.each(['message', 'file'])('%s links', kind => {
+  const setupLink = async (target = created.id, users = Promise.resolve()) => {
+    const { triggerRouteParamChange, routeWatcherState } = await setupRoute()
+    const { useChannelsStore } = await import('/@/store/entities/channels')
+    const detail = Promise.withResolvers<{ data: typeof created }>()
+    api.getChannels.mockResolvedValueOnce({
+      data: { public: [home], dm: [{ id: 'dm', userId: 'other' }] }
+    })
+    api.getChannel.mockReturnValueOnce(detail.promise)
+    api.waitForUsers.mockReturnValueOnce(users)
+    api.getMessage.mockResolvedValue({ id: 'linked', channelId: target })
+    api.getFile.mockResolvedValue({ id: 'f', channelId: target })
+    route.name = kind
+    route.params.id = kind === 'message' ? 'linked' : 'f'
+    await nextTick()
+
+    const loading = useChannelsStore().ensure()
+    socket.emit('CHANNEL_CREATED', { id: created.id })
+    triggerRouteParamChange(loading)
+    await loading
+    await flushPromises()
+
+    return { detail, routeWatcherState }
+  }
+
+  it('waits for a new channel before redirecting and preserves the link target', async () => {
+    const { detail, routeWatcherState } = await setupLink()
+    expect(routeWatcherState.view).toBe('none')
+    expect(replace).not.toHaveBeenCalled()
+
+    detail.resolve({ data: created })
+    await flushPromises()
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        path: '/channels/new',
+        query: expect.objectContaining(
+          kind === 'message' ? { message: 'linked' } : { file: 'f' }
+        )
+      })
+    )
+  })
+
+  it('opens a known channel without waiting for an unrelated creation', async () => {
+    const { detail } = await setupLink(home.id)
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ path: '/channels/home' })
+    )
+    detail.resolve({ data: created })
+    await flushPromises()
+    expect(replace).toHaveBeenCalledOnce()
+  })
+
+  it('waits for the recipient name before redirecting to a DM', async () => {
+    const users = Promise.withResolvers<void>()
+    const { detail } = await setupLink('dm', users.promise)
+    expect(api.waitForUsers).toHaveBeenCalledOnce()
+    expect(replace).not.toHaveBeenCalled()
+
+    users.resolve()
+    await flushPromises()
+    expect(replace).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining(
+        kind === 'message'
+          ? {
+              name: 'user',
+              params: { user: 'alice' },
+              query: { message: 'linked' }
+            }
+          : {
+              path: '/users/alice',
+              query: expect.objectContaining({ file: 'f' })
+            }
+      )
+    )
+    detail.resolve({ data: created })
+    await flushPromises()
+  })
+
+  it('keeps a later navigation while a linked channel is loading', async () => {
+    const { detail, routeWatcherState } = await setupLink()
+    route.name = 'channel'
+    route.params.id = undefined
+    await flushPromises()
+    detail.resolve({ data: created })
+    await flushPromises()
+    expect(routeWatcherState.view).toBe('main')
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ channelId: home.id })
+    )
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('uses the route fallback if the channel is still missing after sync', async () => {
+    const { detail, routeWatcherState } = await setupLink('missing')
+    expect(routeWatcherState.view).toBe('none')
+    expect(replace).not.toHaveBeenCalled()
+    detail.resolve({ data: created })
+    await flushPromises()
+
+    if (kind === 'message') {
+      expect(routeWatcherState.view).toBe('not-found')
+    } else {
+      expect(replace).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          path: '/channels/home',
+          query: expect.objectContaining({ file: 'f' })
+        })
+      )
+    }
+  })
+})
 
 it('resolves a missing channel after the creation already in flight', async () => {
   const detail = await setup()
@@ -156,7 +306,7 @@ it('falls back once when the requested channel is still missing after synchroniz
   detail.resolve({ data: created })
   await flushPromises()
   expect(replace).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ path: 'home' })
+    expect.objectContaining({ path: '/channels/home' })
   )
 })
 
@@ -202,4 +352,160 @@ it('preserves the route until a failed startup refresh is retried', async () => 
   expect(open).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ channelId: created.id })
   )
+})
+
+describe('displayed channel path', () => {
+  const parent = { ...home, children: [created.id] }
+  const child = { ...created, parentId: home.id }
+  const renamed = { ...child, name: 'renamed' }
+
+  const display = async () => {
+    const { triggerRouteParamChange } = await setupRoute()
+    const { createMemoryHistory, createRouter } =
+      await vi.importActual<typeof VueRouter>('vue-router')
+    const history = createMemoryHistory()
+    const router = createRouter({
+      history,
+      routes: [{ path: '/channels/:channel(.*)?', component: {} }]
+    })
+    onTestFinished(() => history.destroy())
+    await router.push('/channels/home')
+    await router.push('/channels/home/new?message=m#anchor')
+
+    router.beforeEach(() => {
+      isNavigating.value = true
+    })
+    router.afterEach(async (to, _from, failure) => {
+      if (!failure) route.params.channel = String(to.params['channel'])
+
+      await nextTick()
+      isNavigating.value = false
+    })
+    replace.mockImplementation(router.replace)
+
+    const { useChannelsStore } = await import('/@/store/entities/channels')
+    api.getChannels.mockResolvedValueOnce({ data: { public: [parent, child] } })
+    await useChannelsStore().ensure()
+    route.params.channel = 'home/new'
+    triggerRouteParamChange(Promise.resolve())
+    await flushPromises()
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ channelId: child.id })
+    )
+
+    return router
+  }
+
+  it.each([true, false])(
+    'follows a rename once and preserves the query and hash (list first: %s)',
+    async listFirst => {
+      const router = await display()
+      const list = Promise.withResolvers<unknown>()
+      const detail = Promise.withResolvers<unknown>()
+      api.getChannels.mockReturnValueOnce(list.promise)
+      api.getChannel.mockReturnValueOnce(detail.promise)
+      socket.emit('ready', undefined)
+      socket.emit('CHANNEL_UPDATED', { id: child.id })
+
+      if (listFirst) list.resolve({ data: { public: [parent, renamed] } })
+      else detail.resolve({ data: renamed })
+
+      await flushPromises()
+      expect(route.params.channel).toBe('home/renamed')
+
+      if (listFirst) detail.resolve({ data: renamed })
+      else list.resolve({ data: { public: [parent, child] } })
+
+      await flushPromises()
+      expect(replace).toHaveBeenCalledExactlyOnceWith({
+        path: '/channels/home/renamed',
+        query: { message: 'm' },
+        hash: '#anchor'
+      })
+      expect(open).toHaveBeenCalledOnce()
+      expect(router.currentRoute.value.fullPath).toBe(
+        '/channels/home/renamed?message=m#anchor'
+      )
+
+      router.back()
+      await flushPromises()
+      expect(router.currentRoute.value.fullPath).toBe('/channels/home')
+      expect(open).toHaveBeenLastCalledWith(
+        expect.objectContaining({ channelId: home.id })
+      )
+    }
+  )
+
+  it('follows parent and child changes from the list without a socket update', async () => {
+    await display()
+    const destination = { ...channel('destination'), children: [child.id] }
+    api.getChannels.mockResolvedValueOnce({
+      data: {
+        public: [home, destination, { ...renamed, parentId: destination.id }]
+      }
+    })
+    socket.emit('ready', undefined)
+    await flushPromises()
+    expect(route.params.channel).toBe('destination/renamed')
+    expect(open).toHaveBeenCalledOnce()
+  })
+
+  it('follows a second rename while the first URL replacement is pending', async () => {
+    const router = await display()
+    const pending = Promise.withResolvers<void>()
+    router.beforeResolve(async () => {
+      await pending.promise
+    })
+    api.getChannel.mockResolvedValueOnce({ data: { ...parent, name: 'moved' } })
+    socket.emit('CHANNEL_UPDATED', { id: parent.id })
+    await flushPromises()
+    api.getChannel.mockResolvedValueOnce({ data: renamed })
+    socket.emit('CHANNEL_UPDATED', { id: child.id })
+    await flushPromises()
+    expect(replace).toHaveBeenCalledOnce()
+
+    pending.resolve()
+    await flushPromises()
+    await flushPromises()
+    expect(route.params.channel).toBe('moved/renamed')
+    expect(open).toHaveBeenCalledOnce()
+  })
+
+  it('leaves an in-flight navigation and the next channel alone', async () => {
+    const router = await display()
+    const pending = Promise.withResolvers<void>()
+    router.beforeResolve(() => pending.promise)
+    const navigation = router.push('/channels/home')
+    await flushPromises()
+    api.getChannel.mockResolvedValueOnce({ data: renamed })
+    socket.emit('CHANNEL_UPDATED', { id: child.id })
+    await flushPromises()
+    expect(replace).not.toHaveBeenCalled()
+
+    pending.resolve()
+    await navigation
+    await flushPromises()
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ channelId: home.id })
+    )
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('does not redirect when the current channel disappears', async () => {
+    await display()
+    socket.emit('CHANNEL_DELETED', { id: child.id })
+    await flushPromises()
+    expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('does not retry an aborted replacement without another path change', async () => {
+    const router = await display()
+    router.beforeResolve(() => false)
+    api.getChannel.mockResolvedValueOnce({ data: renamed })
+    socket.emit('CHANNEL_UPDATED', { id: child.id })
+    await flushPromises()
+    await flushPromises()
+    expect(replace).toHaveBeenCalledOnce()
+    expect(route.params.channel).toBe('home/new')
+  })
 })

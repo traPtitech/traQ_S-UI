@@ -172,7 +172,7 @@ describe.each([null, rootChannelId])('root parentId %s', root => {
     expect(emit).toHaveBeenCalledWith(
       'updateChannel',
       expect.objectContaining({
-        oldPath: 'A/B',
+        oldChannel: expect.objectContaining({ id: 'B', parentId: 'A' }),
         newChannel: channel('B', rootChannelId, ['A'])
       })
     )

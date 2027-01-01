@@ -2,32 +2,18 @@ import { computed, ref, toRaw, watch } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
-import { channelIdToPathString } from '/@/lib/channel'
 import type { ChannelTree } from '/@/lib/channelTree'
 import {
   constructTree,
   createRootChannel,
   rootChannelId
 } from '/@/lib/channelTree'
-import router, { rewriteChannelPath } from '/@/router'
 import { entityMitt } from '/@/store/entities/mitt'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 
 import { useChannelsStore } from '../entities/channels'
 import { useStarredChannels } from './starredChannels'
 import { useSubscriptionStore } from './subscription'
-
-const redirectMovedChannel = (oldPath: string, newPath: string) => {
-  const nowPath = router.currentRoute.value.path
-  const rewrittenPath = rewriteChannelPath(nowPath, { oldPath, newPath })
-  if (rewrittenPath === null) {
-    return
-  }
-
-  router.replace({
-    path: rewrittenPath
-  })
-}
 
 const useChannelTreePinia = defineStore('domain/channelTree', () => {
   const { subscribedChannels } = useSubscriptionStore()
@@ -104,7 +90,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
     constructAllTrees()
   })
   entityMitt.on('addChannel', constructChannelTree)
-  entityMitt.on('updateChannel', ({ newChannel, oldChannel, oldPath }) => {
+  entityMitt.on('updateChannel', ({ newChannel, oldChannel }) => {
     // 名前も親チャンネルもアーカイブ状態も変わっていないなら構造は変わらない
     if (
       newChannel.name === oldChannel.name &&
@@ -115,14 +101,6 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
     }
 
     constructAllTrees()
-
-    if (
-      newChannel.name !== oldChannel.name ||
-      newChannel.parentId !== oldChannel.parentId
-    ) {
-      const newPath = channelIdToPathString(newChannel.id, channelsMap.value)
-      redirectMovedChannel(oldPath, newPath)
-    }
   })
 
   watch(subscribedChannels, () => {

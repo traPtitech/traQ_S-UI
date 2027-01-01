@@ -1,6 +1,5 @@
 import apis from '/@/lib/apis'
 import { createKeyedRequests } from '/@/lib/basic/keyedRequests'
-import { channelIdToPathString } from '/@/lib/channel'
 import { type NormalizedChannel, rootChannelId } from '/@/lib/channelTree'
 import type { ChannelId } from '/@/types/entity-ids'
 
@@ -19,7 +18,7 @@ type ChannelUpdatesOptions = {
 }
 
 /**
- * チャンネルの追加や変更を取得して親子関係と表示パスを更新
+ * チャンネルの追加や変更を取得して親子関係を更新
  *
  * 作成操作と WS 通知が重なる場合は `add` で同じ ID の取得を共有
  * 改名や移動の通知には `update` で最新の情報を取得
@@ -31,20 +30,12 @@ export const createChannelUpdates = ({
 }: ChannelUpdatesOptions) => {
   const parents = createKeyedRequests({ load: fetchChannel })
 
-  const previousState = (id: ChannelId, map = channels()) => ({
-    oldChannel: map.get(id),
-    oldPath: channelIdToPathString(id, map)
-  })
-
-  const notify = (
-    id: ChannelId,
-    { oldChannel, oldPath }: ReturnType<typeof previousState>
-  ) => {
+  const notify = (id: ChannelId, oldChannel: NormalizedChannel | undefined) => {
     const newChannel = channels().get(id)
     if (!newChannel) return
 
     if (oldChannel) {
-      entityMitt.emit('updateChannel', { oldChannel, newChannel, oldPath })
+      entityMitt.emit('updateChannel', { oldChannel, newChannel })
     } else {
       entityMitt.emit('addChannel', newChannel)
     }
@@ -75,7 +66,7 @@ export const createChannelUpdates = ({
 
       if (parent && !channels().has(parent.id)) setChannel(parent, id)
 
-      const previous = previousState(id)
+      const previous = channels().get(id)
       setChannel(channel, id)
       notify(id, previous)
     }
@@ -90,7 +81,7 @@ export const createChannelUpdates = ({
       supersede: () =>
         earlier.forEach(id => {
           requests.invalidate(id)
-          notify(id, previousState(id, previous))
+          notify(id, previous.get(id))
         })
     }
   }

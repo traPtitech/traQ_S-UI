@@ -27,6 +27,9 @@ import { useMessagesStore } from '/@/store/entities/messages'
 import { useUsersStore } from '/@/store/entities/users'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import { useModalStore } from '/@/store/ui/modal'
+import type { ChannelId } from '/@/types/entity-ids'
+
+import { useChannelRouteSync } from './useChannelRouteSync'
 
 type Views = 'none' | 'main' | 'not-found'
 
@@ -45,9 +48,10 @@ const useRouteWatcher = () => {
   const queryClient = useQueryClient()
   const { fetchMessage } = useMessagesStore()
   const { channelPathStringToId, channelIdToLink } = useChannelPath()
+  const { resolvedChannelId, isReplacingPath } = useChannelRouteSync()
   const { closeNav } = useNavigationController()
   const { syncFileModal, clearModalState } = useModalStore()
-  const { getStartupChannelId, getStartupChannelPath } = useBrowserSettings()
+  const { getStartupChannelPath } = useBrowserSettings()
   const { channelTree } = useChannelTree()
   const {
     channelsMap,
@@ -104,33 +108,56 @@ const useRouteWatcher = () => {
     return true
   }
 
-  const onRouteChangedToChannel = async (isStale: () => boolean) => {
-    // チャンネルIDをチャンネルパスに変換するのに必要
+  /**
+   * 初回一覧で見つからない遷移先を同期後に再解決
+   *
+   * 一覧の取得中に届いた作成・移動通知や起動時の再試行で遷移先が判明する場合がある
+   */
+  const resolveChannelAfterSync = async <T>(
+    resolve: () => T | null,
+    isStale: () => boolean
+  ) => {
     await waitForChannels()
     if (isStale()) return
 
+    const result = resolve()
+    if (result !== null) return result
+
+    await channelStartup
+    if (isStale()) return
+
+    await waitForChannelUpdates()
+    if (isStale()) return
+
+    return resolve()
+  }
+
+  const resolveLinkedChannel = async (
+    id: ChannelId,
+    isStale: () => boolean
+  ) => {
+    const channel = await resolveChannelAfterSync(
+      () => channelsMap.value.get(id) ?? dmChannelsMap.value.get(id) ?? null,
+      isStale
+    )
+    if (!channel || isStale()) return
+
+    // DM の遷移先には相手のユーザー名が必要
+    if ('userId' in channel) await waitForUsers()
+
+    return channel
+  }
+
+  const onRouteChangedToChannel = async (isStale: () => boolean) => {
     const pathOrId = state.channelParam ?? ''
-    const resolveId = () => {
+    const id = await resolveChannelAfterSync(() => {
       if (channelsMap.value.has(pathOrId)) return pathOrId
 
       return setFallbackForNullishOrOnError(null).exec(() =>
         channelPathStringToId(pathOrId)
       )
-    }
-
-    let id = resolveId()
-    if (!id) {
-      // 再試行で遷移先を解決できる場合があるため起動時の取得完了まで保留
-      await channelStartup
-      if (isStale()) return
-
-      // 作成や移動の通知が一覧を追い越した場合に遷移先を見失うのを防止
-      await waitForChannelUpdates()
-      if (isStale()) return
-
-      id = resolveId()
-    }
-
+    }, isStale)
+    if (isStale()) return
     if (channelTree.value.children.length === 0) return
 
     if (!id) {
@@ -151,6 +178,7 @@ const useRouteWatcher = () => {
       entryMessageId: messageQuery.value
     })
 
+    resolvedChannelId.value = id
     state.view = 'main'
   }
 
@@ -210,27 +238,20 @@ const useRouteWatcher = () => {
       return
     }
 
-    // チャンネルIDをチャンネルパスに変換するのに必要
-    await waitForChannels()
+    const channel = file.channelId
+      ? await resolveLinkedChannel(file.channelId, isStale)
+      : undefined
     if (isStale()) return
 
-    if (channelTree.value.children.length === 0) {
-      return
-    }
-
-    const channelId = file.channelId ?? (await getStartupChannelId())
-
-    if (dmChannelsMap.value.has(channelId)) {
-      // ユーザーIDからユーザー名への変換に必要
-      await waitForUsers()
-    }
-
-    const link = setFallbackForNullishOrOnError(null).exec(() =>
-      channelIdToLink(channelId)
-    )
+    const link =
+      channel &&
+      setFallbackForNullishOrOnError(null).exec(() =>
+        channelIdToLink(channel.id)
+      )
     const path = link ?? constructChannelPath(await getStartupChannelPath())
 
     if (isStale()) return
+    if (channelTree.value.children.length === 0) return
 
     await router
       .replace({
@@ -255,34 +276,18 @@ const useRouteWatcher = () => {
       return
     }
 
-    const channelId = message.channelId
-
-    // チャンネルIDをチャンネルパスに変換するのに必要
-    await waitForChannels()
+    const channel = await resolveLinkedChannel(message.channelId, isStale)
     if (isStale()) return
+    if (channelTree.value.children.length === 0) return
 
-    if (channelTree.value.children.length === 0) {
+    if (!channel) {
+      state.view = 'not-found'
       return
     }
 
     const query = { ...route.query, message: message.id }
-    if (channelsMap.value.has(channelId)) {
-      // paramsでchannelPathを指定すると/がエンコードされてバグる
-      // https://github.com/traPtitech/traQ_S-UI/issues/1611
-      await router
-        .replace({
-          path: channelIdToLink(message.channelId) as string,
-          query
-        })
-        .catch(() => undefined)
-    } else if (dmChannelsMap.value.has(channelId)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      const dmChannel = dmChannelsMap.value.get(channelId)!
-      // ユーザーIDからユーザー名への変換に必要
-      await waitForUsers()
-      if (isStale()) return
-
-      const user = usersMap.value.get(dmChannel.userId)
+    if ('userId' in channel) {
+      const user = usersMap.value.get(channel.userId)
       await router
         .replace({
           name: RouteName.User,
@@ -291,9 +296,10 @@ const useRouteWatcher = () => {
         })
         .catch(() => undefined)
     } else {
-      // チャンネルがなかった
-      state.view = 'not-found'
-      return
+      // 階層区切りの / がエンコードされるのを防ぐためパスを直接指定 (#1611)
+      await router
+        .replace({ path: channelIdToLink(channel.id) as string, query })
+        .catch(() => undefined)
     }
 
     useRenderKey('messages').refresh()
@@ -320,6 +326,16 @@ const useRouteWatcher = () => {
       return
     }
 
+    // 改名による URL の置換では表示中のメッセージ位置を維持
+    if (
+      routeName === RouteName.Channel &&
+      isReplacingPath(routeParam) &&
+      message === prevMessage
+    ) {
+      return
+    }
+
+    resolvedChannelId.value = undefined
     const generation = ++screenRouteGeneration
     const isStale = () => generation !== screenRouteGeneration
 
@@ -385,6 +401,7 @@ const useRouteWatcher = () => {
       if (!previous) return
 
       screenRouteGeneration++
+      resolvedChannelId.value = undefined
       channelStartup = undefined
       validatedFileId = undefined
       state.isInitialView = true
