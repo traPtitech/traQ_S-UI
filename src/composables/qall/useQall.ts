@@ -17,6 +17,7 @@ import {
   isSoundboardIdentity,
   labelDevice
 } from '/@/lib/qall/identity'
+import { wsListener } from '/@/lib/websocket'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
 import { useUserVolume } from '/@/store/app/userVolume'
@@ -68,6 +69,9 @@ messageMitt.on('addMessage', ({ message }) => {
     text: message.content
   })
 })
+
+// ログアウトした後は、画面から通話を抜けられない
+wsListener.on('reset', () => leaveRoom())
 
 /** 今の通話が持つ状態を読み書きする。通話がなければ初期値になり、書いても残らない */
 const callState = <T>(pick: (target: CallSession) => Ref<T>, initial: T) =>
