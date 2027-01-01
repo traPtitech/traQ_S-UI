@@ -11,6 +11,8 @@ vi.mock('/@/composables/qall/useLiveKitSDK', async () => {
   return { useLiveKitSDK: () => ({ session }) }
 })
 
+vi.mock('/@/composables/qall/useQall', () => ({ useQall: () => ({}) }))
+
 const track = (trackSid: string, isRemote: boolean) =>
   ({
     isRemote,

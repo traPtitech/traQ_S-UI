@@ -6,6 +6,8 @@ import { useQall } from '/@/composables/qall/useQall'
 import { buildUserIconPath } from '/@/lib/apis'
 import { useUsersStore } from '/@/store/entities/users'
 
+import CardNameLabel from './CardNameLabel.vue'
+
 const { trackInfo } = defineProps<{
   trackInfo: TrackInfo
 }>()
@@ -31,9 +33,7 @@ const isSpeaking = computed(() => {
       <img :src="iconImage" :class="$style.InnerImage" />
     </div>
 
-    <div :class="$style.NameLabel">
-      {{ user.name }}
-    </div>
+    <CardNameLabel :track-info="trackInfo" />
     <div v-show="isSpeaking" :class="$style.borderBox" />
   </div>
 </template>
@@ -80,18 +80,6 @@ const isSpeaking = computed(() => {
   -webkit-transform: translateY(-50%) translateX(-50%);
   overflow: hidden;
   filter: blur(40px);
-}
-.NameLabel {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  display: flex;
-  padding: 4px 12px;
-  align-items: flex-start;
-  gap: 8px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.5);
-  color: #fff;
 }
 .OuterImage {
   height: 100%;
