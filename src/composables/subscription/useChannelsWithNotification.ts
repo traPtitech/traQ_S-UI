@@ -7,23 +7,31 @@ import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { useChannelsStore } from '/@/store/entities/channels'
+import { useThreadsStore } from '/@/store/entities/threads'
 
 const useChannelsWithNotification = () => {
-  const { unreadChannelsMap, subscriptionMap } = useSubscriptionStore()
+  const {
+    unreadChannelsMap,
+    getSubscriptionLevel,
+    getEffectiveSubscriptionLevel
+  } = useSubscriptionStore()
   const { channelsMap, dmChannelsMap } = useChannelsStore()
-  const starredChannelStore = useStarredChannels()
+  const { threadsMap } = useThreadsStore()
+  const { starredChannelSet } = useStarredChannels()
+  const { prioritizeStarredChannel, prioritizeNotifiedChannel } =
+    useBrowserSettings()
 
-  const mode = computed<'starred' | 'notified' | 'default' | 'both'>(() => {
-    const { prioritizeNotifiedChannel, prioritizeStarredChannel } =
-      useBrowserSettings()
-    if (prioritizeStarredChannel.value) {
-      return prioritizeNotifiedChannel.value ? 'both' : 'starred'
-    }
-    if (prioritizeNotifiedChannel.value) {
-      return 'notified'
-    }
-    return 'default'
-  })
+  const resolveChannel = (id: string) => {
+    const channel = channelsMap.value.get(id)
+    if (channel) return channel
+    const thread = threadsMap.value.get(id)
+    if (thread && channelsMap.value.has(thread.parentId)) return thread
+    return undefined
+  }
+
+  const hasHomeNotification = computed(() =>
+    [...unreadChannelsMap.value.keys()].some(id => !!resolveChannel(id))
+  )
 
   const sortedUnreadChannels = computed(() =>
     [...unreadChannelsMap.value.values()].sort((a, b) => {
@@ -31,81 +39,29 @@ const useChannelsWithNotification = () => {
     })
   )
 
-  const channelsWithNotification = computed(() =>
-    sortedUnreadChannels.value
-      .filter(unread => unread.noticeable)
-      .map(unread => channelsMap.value.get(unread.channelId))
-      .filter(isDefined)
-  )
-
-  const channelsWithUnreadMessage = computed(() =>
-    sortedUnreadChannels.value
-      .filter(unread => !unread.noticeable)
-      .map(unread => channelsMap.value.get(unread.channelId))
-      .filter(isDefined)
-  )
-
-  const noticeableChannels = computed(() => {
-    if (mode.value === 'starred' || mode.value === 'both') {
-      const starred = channelsWithNotification.value.filter(channel =>
-        starredChannelStore.starredChannelSet.value.has(channel.id)
-      )
-      const notStarred = channelsWithNotification.value.filter(
-        channel => !starredChannelStore.starredChannelSet.value.has(channel.id)
-      )
-      return [...starred, ...notStarred]
+  const priority = (id: string, noticeable: boolean) => {
+    if (!noticeable && prioritizeNotifiedChannel.value) {
+      const level = threadsMap.value.has(id)
+        ? getEffectiveSubscriptionLevel(id)
+        : getSubscriptionLevel(id)
+      if (level === ChannelSubscribeLevel.notified) return 2
     }
+    return prioritizeStarredChannel.value && starredChannelSet.value.has(id)
+      ? 1
+      : 0
+  }
 
-    return channelsWithNotification.value
-  })
+  const channelsByNotice = (noticeable: boolean) =>
+    computed(() =>
+      sortedUnreadChannels.value
+        .filter(unread => unread.noticeable === noticeable)
+        .map(unread => resolveChannel(unread.channelId))
+        .filter(isDefined)
+        .sort((a, b) => priority(b.id, noticeable) - priority(a.id, noticeable))
+    )
 
-  const unreadChannels = computed(() => {
-    if (mode.value === 'both') {
-      const noticeable = channelsWithUnreadMessage.value.filter(
-        channel =>
-          subscriptionMap.value.get(channel.id) ===
-          ChannelSubscribeLevel.notified
-      )
-      const starred = channelsWithUnreadMessage.value.filter(
-        channel =>
-          starredChannelStore.starredChannelSet.value.has(channel.id) &&
-          subscriptionMap.value.get(channel.id) !==
-            ChannelSubscribeLevel.notified
-      )
-
-      const unread = channelsWithUnreadMessage.value.filter(
-        channel =>
-          subscriptionMap.value.get(channel.id) !==
-            ChannelSubscribeLevel.notified &&
-          !starredChannelStore.starredChannelSet.value.has(channel.id)
-      )
-      return [...noticeable, ...starred, ...unread]
-    }
-    if (mode.value === 'starred') {
-      const starred = channelsWithUnreadMessage.value.filter(channel =>
-        starredChannelStore.starredChannelSet.value.has(channel.id)
-      )
-      const notStarred = channelsWithUnreadMessage.value.filter(
-        channel => !starredChannelStore.starredChannelSet.value.has(channel.id)
-      )
-      return [...starred, ...notStarred]
-    }
-    if (mode.value === 'notified') {
-      const noticeable = channelsWithUnreadMessage.value.filter(
-        channel =>
-          subscriptionMap.value.get(channel.id) ===
-          ChannelSubscribeLevel.notified
-      )
-      const unread = channelsWithUnreadMessage.value.filter(
-        channel =>
-          subscriptionMap.value.get(channel.id) !==
-          ChannelSubscribeLevel.notified
-      )
-      return [...noticeable, ...unread]
-    }
-
-    return channelsWithUnreadMessage.value
-  })
+  const noticeableChannels = channelsByNotice(true)
+  const unreadChannels = channelsByNotice(false)
 
   const dmChannelsWithNotification = computed(() =>
     sortedUnreadChannels.value
@@ -114,6 +70,7 @@ const useChannelsWithNotification = () => {
   )
 
   return {
+    hasHomeNotification,
     noticeableChannels,
     unreadChannels,
     dmChannelsWithNotification

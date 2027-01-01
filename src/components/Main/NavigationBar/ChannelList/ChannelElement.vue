@@ -86,6 +86,7 @@ import useChannelPath from '/@/composables/useChannelPath'
 import { useOpenLink } from '/@/composables/useOpenLink'
 import type { ChannelTreeNode } from '/@/lib/channelTree'
 import { LEFT_CLICK_BUTTON } from '/@/lib/dom/event'
+import { useThreadsStore } from '/@/store/entities/threads'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import type { ChannelId } from '/@/types/entity-ids'
 
@@ -116,11 +117,14 @@ const emit = defineEmits<{
 }>()
 
 const { primaryView } = useMainViewStore()
+const { threadsMap } = useThreadsStore()
+const isThread = computed(() => threadsMap.value.has(props.channel.id))
 
 const hasChildren = computed(() => props.channel.children.length > 0)
 const isSelected = computed(
   () =>
-    primaryView.value.type === 'channel' &&
+    (primaryView.value.type === 'channel' ||
+      primaryView.value.type === 'thread') &&
     props.channel.id === primaryView.value.channelId
 )
 
@@ -165,6 +169,7 @@ const isChannelBgHovered = computed(
 )
 
 const iconName = computed(() => {
+  if (isThread.value) return 'message-text-outline'
   if (
     props.showNotified &&
     notificationState.subscriptionLevel === ChannelSubscribeLevel.notified
@@ -179,8 +184,8 @@ const iconName = computed(() => {
   }
   return 'hash'
 })
-const isIconMdi = computed(() => props.channel.archived)
-const iconSize = computed(() => (props.channel.archived ? 17 : undefined))
+const isIconMdi = computed(() => isThread.value || props.channel.archived)
+const iconSize = computed(() => (iconName.value === 'archive' ? 17 : undefined))
 </script>
 
 <style lang="scss" module>
