@@ -19,7 +19,7 @@ const useUserDetail = (props: { id: UserId }) => {
     fetch()
   })
 
-  useMittListener(wsListener, 'reconnect', fetch)
+  useMittListener(wsListener, 'ready', fetch)
 
   return { userDetail }
 }

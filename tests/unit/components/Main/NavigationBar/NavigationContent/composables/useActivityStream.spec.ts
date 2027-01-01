@@ -1,15 +1,23 @@
 import { ref } from 'vue'
 
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 
 import useActivityStream from '/@/components/Main/NavigationBar/NavigationContent/composables/useActivityStream'
+import apis from '/@/lib/apis'
 import { setTimelineStreamingState } from '/@/lib/websocket'
+
+const socket = await vi.hoisted(async () => {
+  const { default: mitt } = await import('mitt')
+
+  return mitt<{ open: void; ready: void }>()
+})
 
 vi.mock('/@/lib/apis', () => ({
   default: { getActivityTimeline: vi.fn().mockResolvedValue({ data: [] }) }
 }))
 
 vi.mock('/@/lib/websocket', () => ({
+  wsListener: socket,
   setTimelineStreamingState: vi.fn()
 }))
 
@@ -33,13 +41,32 @@ vi.mock('/@/store/entities/messages', () => ({
   messageMitt: { on: vi.fn(), off: vi.fn() }
 }))
 
-it('restores all-channel streaming when a cached activity tab is activated', async () => {
-  const activity = {
-    setup() {
-      useActivityStream()
-      return () => null
-    }
+const activity = {
+  setup() {
+    useActivityStream()
+
+    return () => null
   }
+}
+
+it('refreshes the activity stream after the socket is ready', async () => {
+  const wrapper = mount(activity)
+  onTestFinished(() => wrapper.unmount())
+  await flushPromises()
+
+  socket.emit('open')
+  await flushPromises()
+  expect(apis.getActivityTimeline).toHaveBeenCalledOnce()
+  expect(setTimelineStreamingState).not.toHaveBeenCalled()
+
+  socket.emit('ready')
+  await flushPromises()
+  expect(apis.getActivityTimeline).toHaveBeenCalledTimes(2)
+  expect(setTimelineStreamingState).toHaveBeenCalledExactlyOnceWith(true)
+})
+
+it('restores all-channel streaming when a cached activity tab is activated', async () => {
+  vi.mocked(setTimelineStreamingState).mockClear()
 
   const wrapper = mount({
     components: { Activity: activity },

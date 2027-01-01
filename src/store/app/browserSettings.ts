@@ -1,4 +1,4 @@
-import { reactive, toRefs } from 'vue'
+import { computed, reactive, toRefs } from 'vue'
 
 import { computedAsync } from '@vueuse/core'
 import { acceptHMRUpdate, defineStore } from 'pinia'
@@ -126,25 +126,18 @@ const useBrowserSettingsPinia = defineStore('app/browserSettings', () => {
     initialValue
   )
 
+  const preferredChannelId = computed(
+    () =>
+      (state.openMode === 'lastOpen'
+        ? state.lastOpenChannelId
+        : state.startupChannelId) ?? defaultChannelIds[0]
+  )
+
   const getStartupChannelId = async () => {
     await Promise.all([bothChannelsMapInitialFetchPromise, migrationPromise])
 
-    const id = (() => {
-      switch (state.openMode) {
-        case 'lastOpen':
-          return state.lastOpenChannelId
-        case 'particular':
-          return state.startupChannelId
-        default: {
-          const invalid: never = state.openMode
-          // eslint-disable-next-line no-console
-          console.warn('Invalid app/browserSettings.openMode:', invalid)
-          return state.startupChannelId
-        }
-      }
-    })()
-
-    if (id) return id
+    const id = preferredChannelId.value
+    if (id && channelsMap.value.has(id)) return id
 
     return defaultChannelIds.find(id => channelsMap.value.has(id)) ?? nilUuid
   }
@@ -166,6 +159,7 @@ const useBrowserSettingsPinia = defineStore('app/browserSettings', () => {
   return {
     ...toRefs(state),
     config: reactive(state),
+    preferredChannelId,
     getStartupChannelId,
     getStartupChannelPath,
     startupChannelId,

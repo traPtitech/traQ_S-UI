@@ -38,6 +38,7 @@ vi.mock('/@/composables/useWindowForeground', () => ({
 vi.mock('/@/store/entities/messages', () => ({
   messageMitt: { on: onMessage },
   useMessagesStore: () => ({
+    getCreationSequence: () => 5,
     messagesMap: { value: new Map([['a', { ...a, channelId: 'channel' }]]) }
   })
 }))
@@ -67,6 +68,28 @@ const setup = () => {
 }
 
 describe('既読の境界', () => {
+  it('未読一覧の取得前に受信した新着は本文の取得が遅れても二重加算しない', async () => {
+    const { pinia } = setup()
+    const store = useSubscriptionStore(pinia)
+    getMyUnreadChannels.mockResolvedValueOnce({ data: [unread(a)] })
+    await store.fetchUnreadChannels()
+
+    const add = onMessage.mock.calls.find(
+      ([type]) => type === 'addMessage'
+    )?.[1]
+    await add({
+      sequence: 5,
+      message: { ...a, channelId: 'channel', userId: 'other' }
+    })
+    expect(store.unreadChannelsMap.value.get('channel')?.count).toBe(1)
+
+    await add({
+      sequence: 6,
+      message: { ...b, channelId: 'channel', userId: 'other' }
+    })
+    expect(store.unreadChannelsMap.value.get('channel')?.count).toBe(2)
+  })
+
   it('新着の取得順によらず最古の投稿と最新の日時を保持する', async () => {
     const { channels, receive } = setup()
     channels.clear()

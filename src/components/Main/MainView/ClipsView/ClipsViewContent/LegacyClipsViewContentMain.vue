@@ -10,13 +10,8 @@
       :last-loading-direction="lastLoadingDirection"
       @request-load-former="onLoadFormerMessagesRequest"
     >
-      <template #default="{ messageId, onChangeHeight, onEntryMessageLoaded }">
-        <ClipElement
-          :class="$style.element"
-          :message-id="messageId"
-          @change-height="onChangeHeight"
-          @entry-message-loaded="onEntryMessageLoaded"
-        />
+      <template #default="{ messageId }">
+        <ClipElement :class="$style.element" :message-id="messageId" />
       </template>
     </MessagesScroller>
   </div>

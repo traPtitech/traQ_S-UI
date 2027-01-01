@@ -1,7 +1,11 @@
 import type { Message } from '@traptitech/traq'
 
 import { createEntityCache } from '/@/lib/cache/entityCache'
-import { channelSource, clipsSource } from '/@/lib/timeline/sources'
+import {
+  channelSource,
+  clipsSource,
+  fetchChannelPage
+} from '/@/lib/timeline/sources'
 import {
   type TimelinePage,
   type TimelineSnapshot,
@@ -44,8 +48,7 @@ const page = (...ids: number[]): TimelinePage => ({
 const setup = (
   source: Partial<TimelineSource> = {},
   limit?: number,
-  maxInactive = 2000,
-  snapshot?: TimelineSnapshot
+  maxInactive = 2000
 ) => {
   const messagesMap = new Map<string, Message>()
   const cache = createEntityCache(messagesMap, maxInactive)
@@ -62,7 +65,7 @@ const setup = (
       ...source
     },
     { messagesMap, extendMessagesMap, createMessageOwner: cache.createOwner },
-    { limit, snapshot }
+    { limit }
   )
 
   const append = (id: number) => {
@@ -75,6 +78,55 @@ const setup = (
 }
 
 describe('message timeline', () => {
+  it('再訪時はキャッシュを仮表示し、最新ページの編集・削除を反映する', async () => {
+    const latest = Promise.withResolvers<TimelinePage>()
+    const snapshot = { ids: ['1', '2'], hasOlder: false }
+    const { timeline, messagesMap } = setup(
+      channelSource('channel', (id, preview) => {
+        expect(id).toBe('channel')
+        preview?.(snapshot)
+        return latest.promise
+      })
+    )
+    for (const m of page(1, 2).messages) messagesMap.set(m.id, m)
+
+    const loading = timeline.load('initial')
+    expect(timeline.state.ids).toEqual(['1', '2'])
+    expect(timeline.state.synchronized).toBe(false)
+
+    const edited = { ...message(2), content: 'edited' }
+    latest.resolve({ ...page(), messages: [edited, message(3)] })
+    await loading
+
+    expect(timeline.state.ids).toEqual(['2', '3'])
+    expect(messagesMap.get('2')?.content).toBe('edited')
+    expect(timeline.state.synchronized).toBe(true)
+  })
+
+  it('先読みの仮表示中の新着を、最新ページと重複なく反映する', async () => {
+    const latest = Promise.withResolvers<TimelinePage>()
+    let showPreview: ((snapshot: TimelineSnapshot) => void) | undefined
+    const { timeline, messagesMap, append } = setup(
+      channelSource('channel', (_, preview) => {
+        showPreview = preview
+        return latest.promise
+      })
+    )
+
+    const loading = timeline.load('initial')
+    messagesMap.set('29', message(29))
+    showPreview?.({ ids: ['29'], hasOlder: false })
+    append(30)
+    append(31)
+    expect(timeline.state.ids).toEqual(['29'])
+    expect(timeline.state.synchronized).toBe(false)
+
+    latest.resolve(page(29, 30))
+    await loading
+    expect(timeline.state.ids).toEqual(['29', '30', '31'])
+    expect(timeline.state.synchronized).toBe(true)
+  })
+
   it('反映待ちに削除された投稿を履歴に戻さない', async () => {
     const { timeline } = setup()
     await timeline.load('initial')
@@ -143,7 +195,16 @@ describe('message timeline', () => {
 
   it('復元した投稿を再取得中も保持し、削除と新着をサーバーの応答に反映する', async () => {
     const snapshot = { ids: ['1', '2', '3'], hasOlder: true }
-    const { timeline, messagesMap, append } = setup({}, 600, 0, snapshot)
+    const { timeline, messagesMap, append } = setup(
+      {
+        initial: async (_, __, preview) => {
+          preview?.(snapshot)
+          return page(3, 4)
+        }
+      },
+      600,
+      0
+    )
     for (const item of page(1, 2, 3).messages) messagesMap.set(item.id, item)
 
     const pending = timeline.load('initial')
@@ -166,7 +227,12 @@ describe('message timeline', () => {
       .mockRejectedValueOnce(new Error())
       .mockResolvedValueOnce(page(3, 4))
     const snapshot = { ids: ['3', '4'], hasOlder: true }
-    const { timeline } = setup({ initial }, 600, 2000, snapshot)
+    const { timeline } = setup({
+      initial: (_, __, preview) => {
+        preview?.(snapshot)
+        return initial()
+      }
+    })
 
     await timeline.load('initial')
     expect(timeline.state.synchronized).toBe(false)
@@ -190,11 +256,21 @@ describe('message timeline', () => {
       .mockResolvedValueOnce({ data: [message(102)], headers })
       .mockResolvedValueOnce({ data: [message(103)], headers })
 
-    const { timeline } = setup(channelSource('channel', '100'))
+    const fetchLatest = vi.fn(() =>
+      fetchChannelPage(
+        'channel',
+        'desc',
+        undefined,
+        new AbortController().signal
+      )
+    )
+    const { timeline } = setup(channelSource('channel', fetchLatest, '100'))
     await timeline.load('initial')
     await timeline.load('older', 70)
     await timeline.load('newer', 90)
+    expect(fetchLatest).not.toHaveBeenCalled()
     await timeline.load('latest')
+    expect(fetchLatest).toHaveBeenCalledWith('channel')
 
     expect(
       getMessages.mock.calls.map(([, limit, , since, until]) => [

@@ -11,11 +11,10 @@
       :last-loading-direction="lastLoadingDirection"
       @request-load-former="onLoadFormerMessagesRequest"
       @request-load-latter="onLoadLatterMessagesRequest"
+      @latest-visible="visibleId = $event"
       @scroll-passive="updateDistanceFromLatest"
     >
-      <template
-        #default="{ messageId, index, onChangeHeight, onEntryMessageLoaded }"
-      >
+      <template #default="{ messageId, index }">
         <MessagesScrollerSeparator
           v-if="!compact && messageId === firstUnreadMessageId"
           title="ここから未読"
@@ -35,8 +34,7 @@
           :is-archived="isArchived"
           :is-entry-message="messageId === entryMessageId"
           :pinned-user-id="messagePinnedUserMap.get(messageId)"
-          @change-height="onChangeHeight"
-          @entry-message-loaded="onEntryMessageLoaded"
+          @vue:mounted="measureStartup('message-mounted')"
         />
       </template>
     </MessagesScroller>
@@ -57,6 +55,7 @@ import MessagesScroller, {
 import ScrollLoadingBar from '/@/components/Main/MainView/ScrollLoadingBar.vue'
 import { getFullDayString } from '/@/lib/basic/date'
 import { unrefElement } from '/@/lib/dom/unrefElement'
+import { measureStartup } from '/@/lib/startup'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useToastStore } from '/@/store/ui/toast'
@@ -79,6 +78,7 @@ const limit = useFetchLimit(scrollerRef, MESSAGE_HEIGHT)
 
 const {
   messageIds,
+  visibleId,
   isReachedEnd,
   isReachedLatest,
   isLoading,
@@ -121,13 +121,9 @@ const updateDistanceFromLatest = () => {
   isFarFromLatest.value = scrollHeight - 2 * clientHeight > scrollTop
 }
 
-watch(
-  [messageIds, () => messageIds.value.length],
-  () => {
-    if (lastLoadingDirection.value === 'latter') updateDistanceFromLatest()
-  },
-  { flush: 'post' }
-)
+watch([messageIds, () => messageIds.value.length], updateDistanceFromLatest, {
+  flush: 'post'
+})
 
 const { addErrorToast } = useToastStore()
 
@@ -147,10 +143,7 @@ const scrollToLatest = async () => {
   await nextTick()
   if (props.channelId !== channelId) return
 
-  const element = unrefElement(scrollerRef)
-  if (!element) return
-
-  element.scrollTo({ top: element.scrollHeight })
+  scrollerRef.value?.scrollToLatest()
   updateDistanceFromLatest()
 }
 

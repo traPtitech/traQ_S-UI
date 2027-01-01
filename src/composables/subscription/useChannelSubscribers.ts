@@ -36,7 +36,7 @@ const useChannelSubscribers = (props: { channelId: ChannelId }) => {
     if (id !== props.channelId) return
     fetch()
   })
-  useMittListener(wsListener, 'reconnect', fetch)
+  useMittListener(wsListener, 'ready', fetch)
 
   return subscribers
 }

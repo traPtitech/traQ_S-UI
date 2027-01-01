@@ -9,9 +9,9 @@ import { readonly, ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
-import { createSingleflight } from '/@/lib/basic/async'
 import type { NormalizedChannel } from '/@/lib/channelTree'
 import { wsListener } from '/@/lib/websocket'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 
 import { useChannelsStore } from '../entities/channels'
 import { useUsersStore } from '../entities/users'
@@ -30,23 +30,22 @@ type Room = {
 }
 type Rooms = Room[]
 
-const getRooms = createSingleflight(
-  (...args: Parameters<typeof apis.getRooms>) => apis.getRooms(...args)
-)
-
 const useRoomsStorePinia = defineStore('domain/rooms', () => {
   const rooms = ref<Rooms>([])
   const roomsFetched = ref(false)
 
   const { channelsMap, bothChannelsMapInitialFetchPromise } = useChannelsStore()
-  const { usersMap } = useUsersStore()
+  const { usersMap, usersMapInitialFetchPromise } = useUsersStore()
 
   const purifyRoomData = async (
     data:
       QallRoomStateChangedEventRoomStatesInner[] | QallRoomWithParticipants[]
   ): Promise<Rooms> => {
     if (!data) return []
-    await bothChannelsMapInitialFetchPromise
+    await Promise.all([
+      bothChannelsMapInitialFetchPromise,
+      usersMapInitialFetchPromise
+    ])
     return data
       .filter(room => room.participants && room.participants.length > 0)
       .map(room => {
@@ -71,27 +70,24 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
       })
   }
 
-  const fetchRooms = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}): Promise<Rooms> => {
-    if (roomsFetched.value && !ignoreCache) {
-      return rooms.value
-    }
-
-    const [{ data }, shared] = await getRooms()
-    if (!shared) {
-      rooms.value = await purifyRoomData(data)
-      roomsFetched.value = true
-    }
-    return rooms.value
-  }
-
-  wsListener.on('QALL_ROOM_STATE_CHANGED', async ({ roomStates }) => {
-    rooms.value = await purifyRoomData(roomStates)
+  let revision = 0
+  const fetchRooms = useSyncedSnapshot({
+    fetched: roomsFetched,
+    load: async () => purifyRoomData((await apis.getRooms()).data),
+    apply: data => {
+      rooms.value = data
+    },
+    clear: () => {
+      revision++
+      rooms.value = []
+    },
+    changes: ['QALL_ROOM_STATE_CHANGED']
   })
 
-  wsListener.on('reconnect', () => {
-    fetchRooms({ ignoreCache: true })
+  wsListener.on('QALL_ROOM_STATE_CHANGED', async ({ roomStates }) => {
+    const current = ++revision
+    const next = await purifyRoomData(roomStates)
+    if (current === revision) rooms.value = next
   })
 
   return {

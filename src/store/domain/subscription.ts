@@ -14,8 +14,9 @@ import { removeNotification } from '/@/lib/notification/notification'
 import { wsListener } from '/@/lib/websocket'
 import type { MessageReadEvent } from '/@/lib/websocket/events'
 import { useChannelsStore } from '/@/store/entities/channels'
-import { messageMitt } from '/@/store/entities/messages'
+import { messageMitt, useMessagesStore } from '/@/store/entities/messages'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
+import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 import type { ChannelId, DMChannelId } from '/@/types/entity-ids'
 
 import { useMeStore } from './me'
@@ -48,6 +49,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   const channelsStore = useChannelsStore()
   const meStore = useMeStore()
   const viewStatesStore = useViewStatesStore()
+  const { getCreationSequence } = useMessagesStore()
 
   const unreadChannelsMap = ref(
     new Map<ChannelId | DMChannelId, UnreadChannel>()
@@ -195,18 +197,28 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     }
   }
 
-  const fetchUnreadChannels = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && unreadChannelsMapFetched.value) return
-
-    const { data } = await apis.getMyUnreadChannels()
-    setUnreadChannelsMap(
-      new Map(
-        data.map(unreadChannel => [unreadChannel.channelId, unreadChannel])
+  // サーバーは未読登録の後に MESSAGE_CREATED を送る。本文取得が遅れた分の二重加算を防ぐ。
+  let includedThrough = 0
+  const fetchUnreadChannels = useSyncedSnapshot({
+    fetched: unreadChannelsMapFetched,
+    load: async () => {
+      const sequence = getCreationSequence()
+      const { data } = await apis.getMyUnreadChannels()
+      return { sequence, data }
+    },
+    apply: ({ data, sequence }) => {
+      includedThrough = sequence
+      setUnreadChannelsMap(
+        new Map(data.map(unread => [unread.channelId, unread]))
       )
-    )
-  }
+    },
+    clear: () => {
+      includedThrough = getCreationSequence()
+      unreadChannelsMap.value.clear()
+      void updateBadge(unreadChannelsMap.value)
+    },
+    changes: ['MESSAGE_CREATED', 'MESSAGE_READ']
+  })
 
   const subscriptionMap = ref(new Map<ChannelId, ChannelSubscribeLevel>())
   const subscriptionMapFetched = ref(false)
@@ -227,15 +239,17 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   const isChannelSubscribed = (channelId: ChannelId) =>
     getSubscriptionLevel(channelId) !== ChannelSubscribeLevel.none
 
-  const fetchSubscriptions = async ({
-    ignoreCache = false
-  }: { ignoreCache?: boolean } = {}) => {
-    if (!ignoreCache && subscriptionMapFetched.value) return
-
-    const res = await apis.getMyChannelSubscriptions()
-    subscriptionMap.value = new Map(res.data.map(s => [s.channelId, s.level]))
-    subscriptionMapFetched.value = true
-  }
+  const fetchSubscriptions = useSyncedSnapshot({
+    fetched: subscriptionMapFetched,
+    load: async () => (await apis.getMyChannelSubscriptions()).data,
+    refreshOn: ['CHANNEL_SUBSCRIBERS_CHANGED'],
+    apply: data => {
+      subscriptionMap.value = new Map(data.map(s => [s.channelId, s.level]))
+    },
+    clear: () => {
+      subscriptionMap.value.clear()
+    }
+  })
 
   const getSubscriptionLevel = (channelId: ChannelId) =>
     subscriptionMap.value.get(channelId) ?? ChannelSubscribeLevel.none
@@ -256,18 +270,10 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
 
   wsListener.on('MESSAGE_READ', applyRead)
 
-  wsListener.on('reconnect', () => {
-    fetchUnreadChannels({ ignoreCache: true })
-    fetchSubscriptions({ ignoreCache: true })
-  })
-
-  wsListener.on('CHANNEL_SUBSCRIBERS_CHANGED', () => {
-    fetchSubscriptions({ ignoreCache: true })
-  })
-
-  messageMitt.on('addMessage', async ({ message, isCiting }) => {
+  messageMitt.on('addMessage', async ({ message, isCiting, sequence }) => {
     // 他端末の閲覧状態の取得が完了するのを待つ
     await viewStatesStore.viewStatesInitialFetchPromise
+    if (sequence <= includedThrough) return
 
     // 閲覧中のチャンネルは未読に追加しない
     if (viewStatesStore.monitoringChannels.value.has(message.channelId)) return

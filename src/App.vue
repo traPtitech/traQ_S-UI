@@ -99,6 +99,7 @@ import ToastContainer from '/@/components/Toast/ToastContainer.vue'
 import { useConnectionStatus } from '/@/composables/useConnectionStatus'
 import { provideNotificationRegistration } from '/@/composables/useNotificationRegistration'
 import { useTelemetrySnapshots } from '/@/composables/useTelemetrySnapshots'
+import { useWebSocketConnection } from '/@/composables/useWebSocketConnection'
 import { ws } from '/@/lib/websocket'
 import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
 import { useMeStore } from '/@/store/domain/me'
@@ -110,6 +111,7 @@ const { retrying } = useMeStore()
 const connectionStatus = useConnectionStatus(ws, retrying)
 const { featureFlags } = useFeatureFlagSettings()
 
+useWebSocketConnection()
 provideNotificationRegistration()
 useTelemetrySnapshots()
 

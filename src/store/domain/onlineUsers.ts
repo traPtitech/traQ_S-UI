@@ -11,6 +11,7 @@ const useOnlineUsersPinia = defineStore('domain/onlineUsers', () => {
   const onlineUsers = ref(new Set<UserId>())
   const lastOnlineAt = ref(new Map<UserId, string>())
   const onlineUsersFetched = ref(false)
+  let requested = false
   let pendingFetch:
     { changes: Map<UserId, boolean>; promise: Promise<void> } | undefined
 
@@ -29,6 +30,7 @@ const useOnlineUsersPinia = defineStore('domain/onlineUsers', () => {
   }
 
   const fetchOnlineUsers = async () => {
+    requested = true
     if (onlineUsersFetched.value) return
     if (pendingFetch) return pendingFetch.promise
 
@@ -56,7 +58,17 @@ const useOnlineUsersPinia = defineStore('domain/onlineUsers', () => {
     if (last_online) lastOnlineAt.value.set(id, last_online)
   })
 
-  wsListener.on('reconnect', () => {
+  wsListener.on('reset', () => {
+    requested = false
+    pendingFetch = undefined
+    onlineUsersFetched.value = false
+    onlineUsers.value.clear()
+    lastOnlineAt.value.clear()
+  })
+
+  wsListener.on('ready', () => {
+    if (!requested) return
+
     pendingFetch = undefined
     onlineUsersFetched.value = false
     fetchOnlineUsers().catch(() => undefined)
