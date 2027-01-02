@@ -1,10 +1,12 @@
-import { watchEffect } from 'vue'
+import { watch } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import { embeddingOrigin } from '/@/lib/apis'
+import { isAndroid } from '/@/lib/dom/browser'
 import { parse } from '/@/lib/markdown/markdown'
 import { format } from '/@/lib/tts/format'
+import { getSpeechSynthesis } from '/@/lib/tts/speechSynthesis'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { ChannelId } from '/@/types/entity-ids'
@@ -20,17 +22,38 @@ const END_SPEED_UP_COUNT = 10
 const MAX_SPEED_RATIO = 2
 const MAX_CHAR_COUNT = 140
 
+/** 入力欄で変えた値は文字列で、空のこともある */
+const toNumber = (value: number | string) => (value === '' ? 1 : Number(value))
+
 const useTtsPinia = defineStore('ui/tts', () => {
+  const speechSynthesis = getSpeechSynthesis()
+  if (!speechSynthesis) {
+    return {
+      addQueue: (_speech: Speech): void => undefined,
+      stop: (): void => undefined
+    }
+  }
+
   const rtcSettings = useRtcSettings()
   let lastSpeechPromise = Promise.resolve()
   const queue: Speech[] = []
+  /** 止めるたびに作り直す。止める前に始めた処理は、続きを読まない */
+  let reading = new AbortController()
 
   const addQueue = (speech: Speech) => {
     queue.push(speech)
-    lastSpeechPromise = lastSpeechPromise.then(() => {
-      const next = queue.shift()
-      return next ? speak(next) : Promise.resolve()
-    })
+    const { signal } = reading
+    lastSpeechPromise = lastSpeechPromise
+      .then(async () => {
+        if (signal.aborted) return
+        const next = queue.shift()
+        if (next) await speak(next, signal)
+      })
+      // 読めないメッセージがあっても、次を読む
+      .catch(e => {
+        // eslint-disable-next-line no-console
+        console.warn('[TTS] failed to read a message', e)
+      })
   }
 
   // タブ閉じたときには止める
@@ -40,13 +63,16 @@ const useTtsPinia = defineStore('ui/tts', () => {
 
   // ttsが突然死ぬのを回避
   // https://github.com/traPtitech/traQ_S-UI/issues/1017
-  setInterval(() => {
-    speechSynthesis.pause()
-    speechSynthesis.resume()
-  }, 5000)
+  // Androidでは、pauseすると読み上げが終わり、終わったことも届かない
+  if (!isAndroid()) {
+    setInterval(() => {
+      speechSynthesis.pause()
+      speechSynthesis.resume()
+    }, 5000)
+  }
 
   const getVoiceRate = () => {
-    const defaultRate = rtcSettings.voiceRate.value
+    const defaultRate = toNumber(rtcSettings.voiceRate.value)
     const size = queue.length
     const ratio =
       1 +
@@ -64,14 +90,18 @@ const useTtsPinia = defineStore('ui/tts', () => {
       utter.voice = voice
       utter.lang = voice.lang
     }
-    utter.pitch = rtcSettings.voicePitch.value
+    utter.pitch = toNumber(rtcSettings.voicePitch.value)
     utter.rate = getVoiceRate()
-    utter.volume = rtcSettings.voiceVolume.value
+    utter.volume = toNumber(rtcSettings.voiceVolume.value)
     return utter
   }
 
-  const speak = async ({ userDisplayName, text }: Speech) => {
+  const speak = async (
+    { userDisplayName, text }: Speech,
+    signal: AbortSignal
+  ) => {
     const tokens = await parse(text)
+    if (signal.aborted) return
     let formattedText = format(tokens, embeddingOrigin)
 
     if (formattedText.length > MAX_CHAR_COUNT) {
@@ -80,8 +110,10 @@ const useTtsPinia = defineStore('ui/tts', () => {
 
     const utter = createUtter(`${userDisplayName}さん: ${formattedText}`)
     speechSynthesis.speak(utter)
+    // iOSのように読み上げを捨てるブラウザからは、終わったことも届かない
+    if (!speechSynthesis.speaking && !speechSynthesis.pending) return
 
-    return new Promise<void>(resolve => {
+    await new Promise<void>(resolve => {
       const endFunc = (_e: SpeechSynthesisEvent) => {
         utter.removeEventListener('end', endFunc)
         utter.removeEventListener('error', endFunc)
@@ -94,17 +126,19 @@ const useTtsPinia = defineStore('ui/tts', () => {
   }
 
   const stop = () => {
+    reading.abort()
+    reading = new AbortController()
     queue.splice(0, queue.length)
+    // 途中で止めると終わりが届かないことがあるので、待たずに次を読めるようにする
+    lastSpeechPromise = Promise.resolve()
     speechSynthesis.cancel()
   }
 
-  watchEffect(() => {
-    if (!rtcSettings.isTtsEnabled) {
-      stop()
-    }
+  watch(rtcSettings.isTtsEnabled, isEnabled => {
+    if (!isEnabled) stop()
   })
 
-  return { addQueue }
+  return { addQueue, stop }
 })
 
 export const useTts = convertToRefsStore(useTtsPinia)

@@ -22,9 +22,4 @@ export default class NodeMerger {
   addOutput(node: AudioNode) {
     this.internalSource.connect(node)
   }
-
-  reset() {
-    this.internalDestination.disconnect()
-    this.internalSource.disconnect()
-  }
 }

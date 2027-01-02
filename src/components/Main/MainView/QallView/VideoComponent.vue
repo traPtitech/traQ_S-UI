@@ -1,30 +1,18 @@
 <script setup lang="ts">
 import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
-import { useUsersStore } from '/@/store/entities/users'
 
+import CardNameLabel from './CardNameLabel.vue'
 import VideoTrack from './VideoTrack.vue'
 
 const { trackInfo } = defineProps<{
   trackInfo: TrackInfo
 }>()
-
-const { usersMap } = useUsersStore()
-
-const user = usersMap.value.get(trackInfo.userName)
 </script>
 
 <template>
   <div :class="$style.UserCard">
-    <!-- <button
-      v-if="!trackInfo.isRemote && trackInfo.trackPublication"
-      @click="removeVideoTrack(trackInfo.trackPublication)"
-    >
-      Remove Video
-    </button> -->
     <VideoTrack :track-info="trackInfo" :class="$style.video" />
-    <div :class="$style.NameLabel">
-      {{ user?.name }}
-    </div>
+    <CardNameLabel :track-info="trackInfo" />
   </div>
 </template>
 
@@ -32,18 +20,6 @@ const user = usersMap.value.get(trackInfo.userName)
 .video {
   width: 100%;
   height: 100%;
-}
-.NameLabel {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  display: flex;
-  padding: 4px 12px;
-  align-items: flex-start;
-  gap: 8px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.5);
-  color: #fff;
 }
 .UserCard {
   background-color: #000;

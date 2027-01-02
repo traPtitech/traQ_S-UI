@@ -4,12 +4,13 @@ import type {
   User
 } from '@traptitech/traq'
 
-import { readonly, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import type { NormalizedChannel } from '/@/lib/channelTree'
+import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
 import { wsListener } from '/@/lib/websocket'
 import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
 
@@ -31,67 +32,57 @@ type Room = {
 type Rooms = Room[]
 
 const useRoomsStorePinia = defineStore('domain/rooms', () => {
-  const rooms = ref<Rooms>([])
+  type RoomStates =
+    QallRoomStateChangedEventRoomStatesInner[] | QallRoomWithParticipants[]
+
+  const roomStates = shallowRef<RoomStates>([])
   const roomsFetched = ref(false)
 
-  const { channelsMap, bothChannelsMapInitialFetchPromise } = useChannelsStore()
-  const { usersMap, usersMapInitialFetchPromise } = useUsersStore()
+  const { channelsMap } = useChannelsStore()
+  const { usersMap } = useUsersStore()
 
-  const purifyRoomData = async (
-    data:
-      QallRoomStateChangedEventRoomStatesInner[] | QallRoomWithParticipants[]
-  ): Promise<Rooms> => {
-    if (!data) return []
-    await Promise.all([
-      bothChannelsMapInitialFetchPromise,
-      usersMapInitialFetchPromise
-    ])
-    return data
-      .filter(room => room.participants && room.participants.length > 0)
-      .map(room => {
-        return {
-          channel: channelsMap.value.get(room.roomId),
-          participants:
-            room.participants
-              ?.map(p => ({
-                joinedAt: p.joinedAt,
-                user:
-                  p.identity && usersMap.value.get(p.identity.slice(0, -37)),
-                canPublish: p.canPublish,
-                attributes: p.attributes
-              }))
-              .filter((p): p is Participant => !!p.user) ?? [],
-          isWebinar: room.isWebinar
-        }
-      })
-      .filter((room): room is Room => {
-        if (!room.channel) return false
-        return !room.channel.archived
-      })
-  }
+  const rooms = computed<Rooms>(() =>
+    roomStates.value
+      // 効果音だけが残っている通話は、もう誰もいない
+      .filter(room =>
+        room.participants?.some(p => !isSoundboardIdentity(p.identity ?? ''))
+      )
+      .map(room => ({
+        channel: channelsMap.value.get(room.roomId),
+        participants:
+          room.participants
+            ?.map(p => ({
+              joinedAt: p.joinedAt,
+              user:
+                p.identity &&
+                usersMap.value.get(userIdFromIdentity(p.identity)),
+              canPublish: p.canPublish,
+              attributes: p.attributes
+            }))
+            .filter((p): p is Participant => !!p.user) ?? [],
+        isWebinar: room.isWebinar
+      }))
+      .filter((room): room is Room => !!room.channel && !room.channel.archived)
+  )
 
-  let revision = 0
-  const fetchRooms = useSyncedSnapshot({
+  const fetchRooms = useSyncedSnapshot<RoomStates>({
     fetched: roomsFetched,
-    load: async () => purifyRoomData((await apis.getRooms()).data),
+    load: async () => (await apis.getRooms()).data ?? [],
     apply: data => {
-      rooms.value = data
+      roomStates.value = data
     },
     clear: () => {
-      revision++
-      rooms.value = []
+      roomStates.value = []
     },
     changes: ['QALL_ROOM_STATE_CHANGED']
   })
 
-  wsListener.on('QALL_ROOM_STATE_CHANGED', async ({ roomStates }) => {
-    const current = ++revision
-    const next = await purifyRoomData(roomStates)
-    if (current === revision) rooms.value = next
+  wsListener.on('QALL_ROOM_STATE_CHANGED', ({ roomStates: states }) => {
+    roomStates.value = states ?? []
   })
 
   return {
-    rooms: readonly(rooms),
+    rooms,
     fetchRooms
   }
 })

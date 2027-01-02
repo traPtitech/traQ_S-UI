@@ -1,73 +1,47 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-
 import ClickOutside from '/@/components/UI/ClickOutside'
 import FormButton from '/@/components/UI/FormButton.vue'
+import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import { useQall } from '/@/composables/qall/useQall'
+import type { BackgroundType } from '/@/lib/qall/cameraBackground'
 
-const props = defineProps<{
+defineProps<{
   open: boolean
-  videoInputs: MediaDeviceInfo[]
 }>()
 
 const emit = defineEmits<{
-  (
-    e: 'save',
-    data: {
-      backgroundType: 'original' | 'blur' | 'file' | 'screen'
-      backgroundImage?: File
-      selectedVideoInput?: MediaDeviceInfo
-    }
-  ): void
-  (e: 'add'): void
   (e: 'close'): void
 }>()
 
-const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
-const backgroundImage = ref<File | undefined>()
-const selectedCamera = ref('')
-const selectedVideoInput = ref<MediaDeviceInfo>()
+const backgroundNames: Record<BackgroundType, string> = {
+  original: '何もしない',
+  blur: 'ぼかし',
+  file: 'ファイル',
+  screen: '画面配信'
+}
 
-const { addCameraTrack } = useQall()
-
-watch(selectedCamera, () => {
-  handleSave()
-})
-onMounted(() => {
-  if (props.videoInputs[0] !== undefined && props.videoInputs.length > 0) {
-    selectedCamera.value = props.videoInputs[0].deviceId
-    selectedVideoInput.value = props.videoInputs[0]
-  }
-})
+const {
+  supportedBackgrounds,
+  videoInputs,
+  selectedCameraId,
+  unlistedCameraName,
+  backgroundType,
+  backgroundFile,
+  startCamera
+} = useCameraSettings()
+const { isCameraOn, isCameraStarting } = useQall()
 
 const handleFileChange = (e: Event) => {
   const target = e.target as HTMLInputElement
   if (target.files?.[0]) {
-    backgroundImage.value = target.files[0]
-    handleSave()
+    backgroundFile.value = target.files[0]
+    emit('close')
   }
 }
 
-const handleSave = () => {
-  const selectedVideoInput = props.videoInputs.find(
-    d => d.deviceId === selectedCamera.value
-  )
-
-  emit('save', {
-    backgroundType: backgroundType.value,
-    backgroundImage: backgroundImage.value,
-    selectedVideoInput
-  })
-}
-
-const handleAddCameraTrack = () => {
-  addCameraTrack(
-    selectedVideoInput.value,
-    backgroundType.value,
-    backgroundImage.value
-  )
-  emit('add')
+const handleAddCameraTrack = async () => {
   emit('close')
+  await startCamera()
 }
 
 const handleClose = () => {
@@ -88,7 +62,7 @@ const handleClose = () => {
               >
               <select
                 id="camera-select"
-                v-model="selectedCamera"
+                v-model="selectedCameraId"
                 :class="$style.input"
               >
                 <option value="" disabled>選択してください</option>
@@ -99,54 +73,28 @@ const handleClose = () => {
                 >
                   {{ device.label || 'No Label' }}
                 </option>
+                <option v-if="unlistedCameraName" :value="selectedCameraId">
+                  {{ unlistedCameraName }}
+                </option>
               </select>
             </div>
 
             <div :class="$style.formItem">
               <label :class="$style.formItemLabel">背景を選択</label>
               <div :class="$style.radioGroup">
-                <div :class="$style.radioItem">
+                <div
+                  v-for="type in supportedBackgrounds"
+                  :key="type"
+                  :class="$style.radioItem"
+                >
                   <input
-                    id="original"
+                    :id="type"
                     v-model="backgroundType"
                     type="radio"
-                    value="original"
+                    :value="type"
                   />
-                  <label for="original" :class="$style.radioLabel">
-                    <span>何もしない</span>
-                  </label>
-                </div>
-                <div :class="$style.radioItem">
-                  <input
-                    id="blur"
-                    v-model="backgroundType"
-                    type="radio"
-                    value="blur"
-                  />
-                  <label for="blur" :class="$style.radioLabel">
-                    <span>ぼかし</span>
-                  </label>
-                </div>
-                <div :class="$style.radioItem">
-                  <input
-                    id="file"
-                    v-model="backgroundType"
-                    type="radio"
-                    value="file"
-                  />
-                  <label for="file" :class="$style.radioLabel">
-                    <span>ファイル</span>
-                  </label>
-                </div>
-                <div :class="$style.radioItem">
-                  <input
-                    id="screen"
-                    v-model="backgroundType"
-                    type="radio"
-                    value="screen"
-                  />
-                  <label for="screen" :class="$style.radioLabel">
-                    <span>画面配信</span>
+                  <label :for="type" :class="$style.radioLabel">
+                    <span>{{ backgroundNames[type] }}</span>
                   </label>
                 </div>
               </div>
@@ -162,10 +110,13 @@ const handleClose = () => {
                   @change="handleFileChange"
                 />
               </button>
-              <p v-if="backgroundImage" :class="$style.fileName">
-                選択中: {{ backgroundImage.name }}
+              <p v-if="backgroundFile" :class="$style.fileName">
+                選択中: {{ backgroundFile.name }}
               </p>
             </div>
+            <p v-if="isCameraOn" :class="$style.note">
+              ここでの変更は、今のカメラには反映されません。次に追加するカメラから使います。
+            </p>
           </div>
         </div>
 
@@ -173,6 +124,7 @@ const handleClose = () => {
           <FormButton
             label="カメラを追加"
             type="primary"
+            :disabled="isCameraStarting"
             @click="handleAddCameraTrack"
           />
         </div>
@@ -185,10 +137,17 @@ const handleClose = () => {
 .popoverContainer {
   position: absolute;
   z-index: 50;
-  bottom: 0;
+  grid-row: 1 / -1;
+  bottom: 24px;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  // ボタンの上に出すが、画面からはみ出さない
+  left: clamp(0px, 50% - 44px, 100% - 20rem);
 }
 
 .popoverContent {
+  overflow-y: auto;
   @include background-primary;
   @include color-ui-primary;
   padding: 24px;
@@ -267,6 +226,11 @@ const handleClose = () => {
 .fileName {
   font-size: 0.875rem;
   color: $theme-text-secondary-default;
+}
+
+.note {
+  @include color-ui-secondary;
+  @include size-caption;
 }
 
 .actions {

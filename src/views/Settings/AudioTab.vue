@@ -7,7 +7,7 @@
         <input
           ref="fileInput"
           type="file"
-          accept="audio/*"
+          accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg"
           style="display: none"
           @change="handleFileSelect"
         />
@@ -17,8 +17,10 @@
           type="secondary"
           icon="plus"
           mdi
+          :disabled="isUploading"
           @click="openFileDialog"
         />
+        <p>{{ supportedSounds }}</p>
       </div>
       <div v-if="selectedFile" :class="$style.fileInfo">
         <p>選択されたファイル: {{ selectedFile.name }}</p>
@@ -32,10 +34,17 @@
             required
           />
         </div>
-        <AStamp v-if="stampId" :stamp-id="stampId" :size="32" />
+        <div v-if="stampId" :class="$style.chosenStamp">
+          <AStamp :stamp-id="stampId" :size="32" />
+          <FormButton
+            label="スタンプを外す"
+            type="secondary"
+            @click="stampId = ''"
+          />
+        </div>
         <div ref="stampPickerButton">
           <FormButton
-            label="アイコンスタンプを選択"
+            label="アイコンスタンプを選択 (任意)"
             type="secondary"
             icon="plus"
             mdi
@@ -45,7 +54,7 @@
         <FormButton
           label="アップロード"
           type="primary"
-          :disabled="!audioName"
+          :disabled="!audioName || isUploading"
           @click="handleUpload"
         />
       </div>
@@ -74,24 +83,44 @@
 // Qall関連のcomposableを利用
 import type { SoundboardItem } from '@traptitech/traq'
 
-import { onMounted, ref, useTemplateRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+
+import { isAxiosError } from 'axios'
 
 import AStamp from '/@/components/UI/AStamp.vue'
 import FormButton from '/@/components/UI/FormButton.vue'
 import apis from '/@/lib/apis'
+import { useStampHistory } from '/@/store/domain/stampHistory'
+import { useStampRecommendations } from '/@/store/domain/stampRecommendations'
+import { useStampPalettesStore } from '/@/store/entities/stampPalettes'
+import { useStampsStore } from '/@/store/entities/stamps'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
 // UI imports
 import { useToastStore } from '/@/store/ui/toast'
+
+/** サーバーが受け付ける名前の長さ */
+const soundNameMaxLength = 32
+const supportedSounds = '30秒以内の mp3 / wav / ogg に対応しています'
 
 // UI・状態
 const fileInput = ref<HTMLInputElement | null>(null)
 const selectedFile = ref<File | null>(null)
 const audioName = ref('')
+const isUploading = ref(false)
 
 // StampPicker関連
+// 設定画面を直接開くと、まだ読み込まれていない
+useStampsStore().fetchStamps()
+useStampPalettesStore().fetchStampPalettes()
+useStampHistory().fetchStampHistory()
+useStampRecommendations().fetchStampRecommendations()
 const stampId = ref('')
 const stampPickerButton = useTemplateRef<HTMLButtonElement>('stampPickerButton')
-const { toggleStampPicker } = useStampPickerInvoker(
+const {
+  isThisOpen: isStampPickerOpen,
+  toggleStampPicker,
+  closeStampPicker
+} = useStampPickerInvoker(
   async stampData => {
     stampId.value = stampData.id
   },
@@ -99,6 +128,10 @@ const { toggleStampPicker } = useStampPickerInvoker(
   false,
   'bottom-left'
 )
+onBeforeUnmount(() => {
+  if (isStampPickerOpen.value) closeStampPicker()
+})
+
 const soundboardList = ref<SoundboardItem[]>([])
 
 // エラーメッセージなどUI表示
@@ -108,7 +141,10 @@ const { addErrorToast, addSuccessToast } = useToastStore()
  * ファイル選択ダイアログを開く
  */
 const openFileDialog = () => {
-  fileInput.value?.click()
+  if (!fileInput.value) return
+  // 直した同じ名前のファイルも選び直せるようにする
+  fileInput.value.value = ''
+  fileInput.value.click()
 }
 
 /**
@@ -120,37 +156,50 @@ const handleFileSelect = (event: Event) => {
   if (!file) return
 
   selectedFile.value = file
-  audioName.value = file.name.replace(/\.[^/.]+$/, '')
+  audioName.value = Array.from(file.name.replace(/\.[^/.]+$/, ''))
+    .slice(0, soundNameMaxLength)
+    .join('')
 }
 
 /**
  * アップロードボタン押下時
  */
 const handleUpload = async () => {
+  if (isUploading.value) return
   if (!selectedFile.value) {
     addErrorToast('音声ファイルが指定されていません')
     return
   }
-  if (!audioName.value) {
+  const name = audioName.value.trim()
+  if (!name) {
     addErrorToast('音声名が指定されていません')
     return
   }
-  if (!stampId.value) {
-    addErrorToast('スタンプIDが指定されていません')
+  // サーバーと同じく、絵文字なども1文字と数える
+  if (Array.from(name).length > soundNameMaxLength) {
+    addErrorToast(`音声名は${soundNameMaxLength}文字以内にしてください`)
     return
   }
-
+  isUploading.value = true
   try {
     await apis.postSoundboard(
       selectedFile.value,
-      audioName.value,
-      stampId.value
-    ) // 必須フィールドを送信
+      name,
+      stampId.value || undefined
+    )
     addSuccessToast('アップロードが完了しました')
-    await loadSoundboardList() // サウンド一覧を再取得
-    resetUploadForm() // フォームリセット
+    resetUploadForm()
+    void loadSoundboardList()
   } catch (e) {
-    addErrorToast(`アップロードに失敗しました: ${String(e)}`)
+    // eslint-disable-next-line no-console
+    console.error('[Soundboard] failed to upload', e)
+    addErrorToast(
+      isAxiosError(e) && e.response?.status === 400
+        ? `アップロードできない音声です (${supportedSounds})`
+        : 'アップロードに失敗しました'
+    )
+  } finally {
+    isUploading.value = false
   }
 }
 
@@ -158,20 +207,28 @@ const resetUploadForm = () => {
   selectedFile.value = null
   audioName.value = ''
   stampId.value = ''
-  if (fileInput.value) {
-    fileInput.value.value = ''
-  }
 }
+
+let lastLoad = 0
+/** 今の一覧を取った回。それより前に始めた取得の結果は古い */
+let shownLoad = 0
 
 /**
  * サウンド一覧を読み込み
  */
 const loadSoundboardList = async () => {
+  const load = ++lastLoad
   try {
     const list = (await apis.getSoundboardList()).data
+    if (load < shownLoad) return
+    shownLoad = load
     soundboardList.value = list
   } catch (e) {
-    addErrorToast(`サウンド一覧の取得に失敗しました: ${String(e)}`)
+    // eslint-disable-next-line no-console
+    console.error('[Soundboard] failed to load the list', e)
+    // 後から始めた取得が、結果を知らせる
+    if (load < lastLoad) return
+    addErrorToast('サウンド一覧の取得に失敗しました')
   }
 }
 
@@ -196,7 +253,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 16px;
 }
-.nameInput {
+.nameInput,
+.chosenStamp {
   display: flex;
   align-items: center;
   gap: 8px;

@@ -1,91 +1,78 @@
 <script setup lang="ts">
 import type { User } from '@traptitech/traq'
 
-import { computed, ref, useCssModule, watch } from 'vue'
+import { computed } from 'vue'
 
 import UserIcon from '/@/components/UI/UserIcon.vue'
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
-import { useUserVolume } from '/@/store/app/userVolume'
+import type { ParticipantDevice } from '/@/composables/qall/useQall'
+import { useQallVolume } from '/@/composables/qall/useQallVolume'
+import { labelDevice } from '/@/lib/qall/identity'
 
-const { participant, trackInfo } = defineProps<{
+const { participant, device } = defineProps<{
   participant: User
-  trackInfo: TrackInfo
+  device: ParticipantDevice
 }>()
 
-const { getStore, setStore } = useUserVolume()
+const { getVolume, savesVolume, setVolume } = useQallVolume()
 
-const parseToFloat = (value: number | string): number => {
-  if (typeof value === 'number') return value
-  return parseFloat(value)
-}
+const deviceLabel = computed(() => labelDevice(device))
+// 自分の音は鳴らさないので、音量は変えられない
+const hasVolume = computed(() => !device.isLocal && !!device.microphone)
+const volumeLabel = computed(() =>
+  savesVolume(device)
+    ? `${participant.displayName} の音量`
+    : `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
+)
 
-const isMuted = ref(false)
-
-const style = useCssModule()
 const minValue = 0
 const maxValue = 2
-const volume = ref<number | string>(getStore(trackInfo.userName) ?? 1)
+const volume = computed(() => getVolume(device))
 
 const sliderStyle = computed(() => {
-  const val = parseToFloat(volume.value)
-  const percent = ((val - minValue) / (maxValue - minValue)) * 100
-  const startColor = isMuted.value ? '#6b7d8a' : '#005BAC'
+  const percent = ((volume.value - minValue) / (maxValue - minValue)) * 100
   // TODO ここもSCSS変数でかける？
   return {
     background: `
       linear-gradient(to right,
-        ${startColor} 0%,
-        ${startColor} ${percent}%,
+        #005BAC 0%,
+        #005BAC ${percent}%,
         #ced6db ${percent}%,
         #ced6db 100%)
     `
   }
 })
-watch(
-  () => getStore(trackInfo.userName),
-  v => {
-    if (v) {
-      volume.value = v
-    }
-  },
-  { deep: true }
-)
-watch(
-  () => volume.value,
-  v => {
-    setStore(trackInfo.userName, parseToFloat(v))
-  },
-  { deep: true, immediate: true }
-)
-const volumeSliderClass = computed(() => ({
-  [style.volumeSlider]: true,
-  [style.muted]: isMuted.value
-}))
+const onInput = (e: Event) => {
+  if (!(e.target instanceof HTMLInputElement)) return
+  setVolume(device, Number(e.target.value))
+}
 </script>
 
 <template>
   <div :class="$style.container">
     <div :class="$style.leftSide">
       <UserIcon :size="40" :user-id="participant.id" />
-      <bdi :class="$style.userName">{{ participant.displayName }}</bdi>
+      <bdi :class="$style.userName" :title="participant.displayName">
+        {{ participant.displayName }}
+      </bdi>
+      <span v-if="deviceLabel" :class="$style.deviceLabel">
+        {{ deviceLabel }}
+      </span>
       <!-- TODO: Qall: ミュートを実装する -->
-      <!-- <button :class="$style.micIconButton">
-        <a-icon v-if="isMuted" name="microphone-off" mdi />
-      </button> -->
     </div>
     <div :class="$style.rightSide">
-      <!-- <button :class="$style.iconButton" @click="toggleMute(trackInfo)">
-        <a-icon v-if="isMuted" name="volume-off" :size="24" mdi />
-        <a-icon v-else name="volume-high" mdi :size="24" />
-      </button> -->
       <input
-        v-model="volume"
+        v-if="hasVolume"
+        :value="volume"
         type="range"
         :min="minValue"
         :max="maxValue"
         step="0.01"
         :style="sliderStyle"
-        :class="volumeSliderClass"
+        :class="$style.volumeSlider"
+        :title="volumeLabel"
+        :aria-label="volumeLabel"
+        @input="onInput"
+        @touchstart.stop
       />
     </div>
   </div>
@@ -93,6 +80,7 @@ const volumeSliderClass = computed(() => ({
 
 <style lang="scss" module>
 .container {
+  gap: 8px;
   padding: 8px;
   border-bottom: 1px solid rgba(206, 214, 219, 0.2);
   display: flex;
@@ -105,34 +93,33 @@ const volumeSliderClass = computed(() => ({
 }
 
 .leftSide {
+  min-width: 0;
   display: flex;
   align-items: center;
 }
 
+// 長い名前で、音量をはみ出させない
 .userName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 24px;
   margin-left: 12px;
 }
 
-.micIconButton {
-  margin-left: 4px;
-  color: black;
-  cursor: pointer;
+.deviceLabel {
+  flex-shrink: 0;
+  margin-left: 8px;
+  @include color-ui-secondary;
+  @include size-caption;
 }
 
 .rightSide {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.iconButton {
-  width: 40px;
-  height: 40px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
 }
 
 .volumeSlider {
@@ -192,20 +179,5 @@ const volumeSliderClass = computed(() => ({
     border-radius: 8px;
     cursor: pointer;
   }
-}
-
-.muted::-webkit-slider-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-.muted::-moz-range-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-.muted::-ms-thumb {
-  background: $theme-ui-secondary-default !important;
-}
-
-.accountMinusButton {
-  cursor: pointer;
-  color: $theme-accent-error-default;
 }
 </style>

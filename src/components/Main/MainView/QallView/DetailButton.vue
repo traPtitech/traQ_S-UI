@@ -2,6 +2,10 @@
 import AIcon from '/@/components/UI/AIcon.vue'
 
 const props = defineProps({
+  label: {
+    type: String,
+    required: true
+  },
   onClick: {
     type: Function,
     required: true
@@ -14,7 +18,12 @@ function handleClick() {
 </script>
 
 <template>
-  <button :class="$style.detailButton" @click="handleClick">
+  <button
+    :class="$style.detailButton"
+    :title="label"
+    :aria-label="label"
+    @click="handleClick"
+  >
     <AIcon name="plus-circle" mdi :size="24" />
   </button>
 </template>

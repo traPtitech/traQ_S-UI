@@ -37,6 +37,7 @@ const isMessageShow = ref(false)
         </transition>
         <IconButton
           :icon-name="`chevron-double-${isMessageShow ? 'down' : 'up'}`"
+          :title="isMessageShow ? 'メッセージを隠す' : 'メッセージを表示'"
           icon-mdi
           :class="$style.toggleButton"
           @click="isMessageShow = !isMessageShow"
@@ -63,6 +64,7 @@ const isMessageShow = ref(false)
 
 .mainViewContainer {
   flex-grow: 1;
+  min-height: 0;
   position: relative;
 }
 
@@ -71,7 +73,7 @@ const isMessageShow = ref(false)
   bottom: 0;
   right: 0;
   width: 33%;
-  min-width: 25rem;
+  min-width: min(25rem, 100%);
   height: 100%;
 
   display: flex;

@@ -73,14 +73,9 @@ const emit = defineEmits<{
   (e: 'moveToEvents'): void
 }>()
 
-const { rooms: roomWithParticipants } = useQall()
+const { getParticipantUserIds } = useQall()
 
-const qallUserIds = computed(
-  () =>
-    roomWithParticipants.value
-      .find(room => room.channel.id === props.channelId)
-      ?.participants?.map(participant => participant.user.id) ?? []
-)
+const qallUserIds = computed(() => getParticipantUserIds(props.channelId))
 </script>
 
 <style lang="scss" module>

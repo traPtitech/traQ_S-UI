@@ -28,6 +28,8 @@ export const isIOS = () => {
   )
 }
 
+export const isAndroid = () => ua.includes('android')
+
 export const isFirefox = () => {
   return ua.includes('firefox')
 }
@@ -97,5 +99,5 @@ export const checkStorageManagerSupport = () => {
 }
 
 export const checkAudioWorkletSupport = () => {
-  return !!AudioWorkletNode
+  return typeof AudioWorkletNode !== 'undefined'
 }

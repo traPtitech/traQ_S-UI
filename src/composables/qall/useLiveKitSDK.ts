@@ -1,638 +1,570 @@
-import { type Ref, computed, ref } from 'vue'
+import { computed, shallowReadonly, shallowRef, watch } from 'vue'
 
-import {
-  RnnoiseWorkletNode,
-  SpeexWorkletNode,
-  loadRnnoise as loadRnnoiseLib,
-  loadSpeex as loadSpeexLib
-} from '@sapphi-red/web-noise-suppressor'
-import rnnoiseWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
-import rnnoiseWorkletPath from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
-import rnnoiseSimdWasmPath from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
-import speexWasmPath from '@sapphi-red/web-noise-suppressor/speex.wasm?url'
-import speexWorkletPath from '@sapphi-red/web-noise-suppressor/speexWorklet.js?url'
-import { VirtualBackgroundProcessor } from '@shiguredo/virtual-background'
 import type {
   LocalParticipant,
-  LocalTrack,
   LocalTrackPublication,
   Participant,
   RemoteParticipant,
   RemoteTrack,
   RemoteTrackPublication
 } from 'livekit-client'
-import {
-  AudioPresets,
-  LocalAudioTrack,
-  LocalVideoTrack,
-  Room,
-  RoomEvent,
-  Track,
-  createLocalScreenTracks
-} from 'livekit-client'
+import { ConnectionState, Room, RoomEvent, Track } from 'livekit-client'
 import mitt from 'mitt'
 
 import apis from '/@/lib/apis'
+import { resumeOnGesture } from '/@/lib/qall/audio'
+import { AudioOutput, type SpeakerProblem } from '/@/lib/qall/audioOutput'
+import type { BackgroundType } from '/@/lib/qall/cameraBackground'
+import { isSoundboardIdentity, userIdFromIdentity } from '/@/lib/qall/identity'
+import { configureLiveKitLogger } from '/@/lib/qall/livekitLogger'
+import { ReceivedAudio } from '/@/lib/qall/receivedAudio'
 import AudioStreamMixer from '/@/lib/webrtc/AudioStreamMixer'
-import ExtendedAudioContext from '/@/lib/webrtc/ExtendedAudioContext'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useToastStore } from '/@/store/ui/toast'
 
-let speexWasmBinary: ArrayBuffer | undefined
-const loadSpeexWasmBinary = async () => {
-  if (speexWasmBinary) return speexWasmBinary
-  speexWasmBinary = await loadSpeexLib({ url: speexWasmPath })
-  return speexWasmBinary
-}
+import { CallSession, type TrackInfo, type VideoKind } from './callSession'
+import { startCamera } from './camera'
+import {
+  isEnded,
+  isScreenShareSource,
+  republishVideo,
+  stopVideos,
+  withdrawTrack
+} from './localTracks'
+import {
+  readMicrophoneSettings,
+  recoverMicrophone,
+  startMicrophone,
+  toggleMicrophone
+} from './microphone'
+import {
+  endScreenShare,
+  sendScreenShareAttribute,
+  startScreenShare
+} from './screenShare'
+import { getScreenSharePairs } from './screenShareAttributes'
 
-let rnnoiseWasmBinary: ArrayBuffer | undefined
-const loadRnnoiseWasmBinary = async () => {
-  if (rnnoiseWasmBinary) return rnnoiseWasmBinary
-  rnnoiseWasmBinary = await loadRnnoiseLib({
-    url: rnnoiseWasmPath,
-    simdUrl: rnnoiseSimdWasmPath
-  })
-  return rnnoiseWasmBinary
-}
-
-const virtualBackgroundAssetsPath =
-  'https://cdn.jsdelivr.net/npm/@shiguredo/virtual-background@latest/dist'
 type QallEventMap = {
   pushStamp: string
+  /** 退出の操作をせずに通話から切断された */
+  disconnected: undefined
 }
-const { addErrorToast } = useToastStore()
+const { addErrorToast, addInfoToast } = useToastStore()
 const qallMitt = mitt<QallEventMap>()
 const rtcSettings = useRtcSettings()
 
-export type TrackInfo = (
-  | {
-      isRemote: true
-      trackPublication: RemoteTrackPublication
-    }
-  | {
-      isRemote: false
-      trackPublication: LocalTrackPublication | undefined
-    }
-) & {
-  userName: string
-}
+configureLiveKitLogger()
 
-type CameraProcessor = {
-  processor: VirtualBackgroundProcessor
-  track: MediaStreamVideoTrack
-  backgroundImageSrc?: MediaStream
-}
+export type { TrackInfo }
 
-const room = ref<Room>()
-const audioContext = ref<AudioContext>()
-const speakerIdentities = ref<{ identity: string; name?: string }[]>([])
-const tracksMap: Ref<Map<string, TrackInfo>> = ref(new Map())
-const cameraProcessorMap: Ref<Map<string, CameraProcessor>> = ref(new Map())
-const screenShareTrackSidMap = ref<Map<string, string>>(new Map())
-const mixer = ref<AudioStreamMixer>()
-const audioTrackId = ref<string>()
+const session = shallowRef<CallSession>()
+const tracksMap = computed(
+  (): ReadonlyMap<string, TrackInfo> => session.value?.tracks ?? new Map()
+)
+const participants = computed(() => session.value?.participants.value ?? [])
+const speakerIdentities = computed(
+  () => session.value?.speakerIdentities.value ?? []
+)
+/** 画面共有の映像のSIDから、同じ共有の音声のSIDを引く */
+const screenShareTrackSidMap = computed(() => {
+  const pairs = session.value?.screenSharePairs.value ?? []
+  return new Map(
+    pairs
+      .filter(({ identity, videoSid, audioSid }) => {
+        const video = tracksMap.value.get(videoSid)
+        const audio = tracksMap.value.get(audioSid)
+        const isValid = (track: TrackInfo | undefined, kind: Track.Kind) =>
+          !track ||
+          (track.identity === identity && track.trackPublication?.kind === kind)
+        // 終わった共有の対応が属性に残っていても、どちらも届いていなければ除く
+        return (
+          (!!video || !!audio) &&
+          isValid(video, Track.Kind.Video) &&
+          isValid(audio, Track.Kind.Audio)
+        )
+      })
+      .map(({ videoSid, audioSid }) => [videoSid, audioSid])
+  )
+})
+const isMicOn = computed(() => session.value?.isMicOn ?? false)
+const receivedAudio = computed(() => session.value?.receivedAudio)
+
+/**
+ * 参加者の一覧と画面共有の対応を読み直す。
+ * 参加・再接続したときにすでにある属性は変更として届かないので、変わった分だけでなく全員分を読む
+ */
+const updateParticipants = (target: CallSession) => {
+  const { localParticipant, remoteParticipants } = target.room
+  const connected = [localParticipant, ...remoteParticipants.values()]
+  target.participants.value = connected
+    .filter(p => p.identity !== '' && !isSoundboardIdentity(p.identity))
+    .map(p => ({ identity: p.identity, isLocal: p === localParticipant }))
+  target.screenSharePairs.value = connected.flatMap(getScreenSharePairs)
+}
 
 function handleTrackSubscribed(
+  target: CallSession,
   track: RemoteTrack,
   publication: RemoteTrackPublication,
   participant: RemoteParticipant
 ) {
+  // 再接続の間に外れたトラックも、つながってから遅れて届く
+  if (publication.track !== track) return
   if (track.kind === Track.Kind.Video || track.kind === Track.Kind.Audio) {
     // attach it to a new HTMLVideoElement or HTMLAudioElement
-    tracksMap.value.set(publication.trackSid, {
+    target.tracks.set(publication.trackSid, {
       isRemote: true,
       trackPublication: publication,
-      userName: participant.identity.slice(0, -37)
+      userId: userIdFromIdentity(participant.identity),
+      identity: participant.identity
     })
   }
 }
 
 function handleTrackUnsubscribed(
+  target: CallSession,
   _track: RemoteTrack,
   publication: RemoteTrackPublication,
   _participant: RemoteParticipant
 ) {
   // remove tracks from all attached elements
-  tracksMap.value.delete(publication.trackSid)
-  screenShareTrackSidMap.value.delete(publication.trackSid)
+  target.tracks.delete(publication.trackSid)
 }
 
 function handleLocalTrackUnpublished(
-  publication: LocalTrackPublication,
-  _participant: LocalParticipant
+  target: CallSession,
+  publication: LocalTrackPublication
 ) {
   // when local tracks are ended, update UI to remove them from rendering
-  tracksMap.value.delete(publication.trackSid)
-  screenShareTrackSidMap.value.delete(publication.trackSid)
+  target.tracks.delete(publication.trackSid)
+  // 再接続ではLiveKitが同じトラックを止めずに公開し直すので、止まったトラックだけ手放す
+  const track = publication.track
+  if (!track || !isEnded(track)) return
+  // ブラウザの共有停止などで映像だけ終わったら、同じ共有の音声も止めて取り下げる
+  endScreenShare(target, track, publication.trackSid)
+  target.forgetTrack(track)
 }
 
 function handleLocalTrackPublished(
+  target: CallSession,
   publication: LocalTrackPublication,
   participant: LocalParticipant
 ) {
-  // when local tracks are ended, update UI to remove them from rendering
-  if (!publication.track) return
-  tracksMap.value.set(publication.trackSid, {
+  const { track } = publication
+  if (!track) return
+  // 止めた後にLiveKitが公開し直してきたトラックは、映らないので取り下げる
+  if (isEnded(track)) {
+    void withdrawTrack(participant, track)
+    return
+  }
+  target.tracks.set(publication.trackSid, {
     isRemote: false,
     trackPublication: publication,
-    userName: participant.identity.slice(0, -37)
+    userId: userIdFromIdentity(participant.identity),
+    identity: participant.identity
   })
+  void sendScreenShareAttribute(target, track)
 }
 
-function handleActiveSpeakerChange(speakers: Participant[]) {
-  // show UI indicators when participant is speaking
-  speakerIdentities.value = speakers
-}
-
-function handleDisconnect() {
-  //
-}
-
-function handleDataReceived(payload: Uint8Array<ArrayBufferLike>) {
-  const data = JSON.parse(decoder.decode(payload))
-  if (!data.type || !data.message) return
-  if (data.type === 'stamp') {
-    qallMitt.emit('pushStamp', data.message)
-  }
-}
-
-function handleParticipantAttributesChanged(
-  changed: Record<string, string>,
-  _participant: Participant
+function handleActiveSpeakerChange(
+  target: CallSession,
+  speakers: Participant[]
 ) {
-  Object.keys(changed).forEach(key =>
-    screenShareTrackSidMap.value.set(key, changed[key] ?? '')
+  // show UI indicators when participant is speaking
+  const { localParticipant, remoteParticipants } = target.room
+  // LiveKitは、再接続の前に話していた人を残し続ける
+  target.speakerIdentities.value = speakers.filter(
+    s => s === localParticipant || s === remoteParticipants.get(s.identity)
   )
 }
 
-function handleParticipantConnected(_participant: Participant) {
-  mixer.value?.playFileSource('qall_joined')
+// 自分で退出するときは先にsessionを外すので、ここに来るのは予期しない切断と、ページを離れたときだけ
+function handleDisconnect() {
+  // 参加の途中なら、参加の処理が失敗として扱う
+  if (!session.value?.joined.value) return
+  void replaceSession(undefined, { silent: true })
+  qallMitt.emit('disconnected')
 }
 
-function handleParticipantDisconnected(_participant: Participant) {
-  mixer.value?.playFileSource('qall_left')
+async function handleReconnected(target: CallSession) {
+  updateParticipants(target)
+  // 接続が切れて送れなかった画面共有の対応を送り直す
+  for (const video of target.screenShares.keys()) {
+    void sendScreenShareAttribute(target, video)
+  }
+  // 完全な再接続で公開し直せなかった映像も、同じトラックで公開し直す
+  for (const video of [
+    ...target.cameras.keys(),
+    ...target.screenShares.keys()
+  ]) {
+    void target.runVideoOperation(() => republishVideo(target, video))
+  }
+  await recoverMicrophone(target)
 }
 
-const joinRoom = async (roomName: string, isWebinar: boolean = false) => {
+/** ほかの参加者は何でも送れるので、スタンプとして読めないものは捨てる */
+const parseStampMessage = (payload: Uint8Array) => {
   try {
-    const endpoint = (await apis.getQallEndpoints()).data.endpoint
-    const token = (await apis.getLiveKitToken(roomName, isWebinar)).data.token
+    const data = JSON.parse(decoder.decode(payload)) as {
+      type?: unknown
+      message?: unknown
+    } | null
+    return data?.type === 'stamp' && typeof data.message === 'string'
+      ? data.message
+      : undefined
+  } catch {
+    return undefined
+  }
+}
 
-    // pre-warm connection, this can be called as early as your page is loaded
-    //room.prepareConnection("https://livekit-test.trap.show:39357", token);
-    room.value = new Room({ dynacast: true, adaptiveStream: true })
-    await room.value.prepareConnection(endpoint, token)
+function handleDataReceived(_target: CallSession, payload: Uint8Array) {
+  const stampId = parseStampMessage(payload)
+  if (stampId) qallMitt.emit('pushStamp', stampId)
+}
+
+function handleParticipantConnected(
+  target: CallSession,
+  participant: Participant
+) {
+  // 再接続の後には、前からいた人の参加も届き直す
+  const isNew = target.participants.value.every(
+    p => p.identity !== participant.identity
+  )
+  updateParticipants(target)
+  if (!isNew || isSoundboardIdentity(participant.identity)) return
+  target.playSound('qall_joined').catch(warnSound)
+}
+
+async function handleParticipantDisconnected(
+  target: CallSession,
+  participant: Participant
+) {
+  updateParticipants(target)
+  target.speakerIdentities.value = target.speakerIdentities.value.filter(
+    s => s.identity !== participant.identity
+  )
+  if (isSoundboardIdentity(participant.identity)) return
+  // 自分が再接続するときも全員の退出が届き、直後に再接続中になる
+  await Promise.resolve()
+  if (target.isClosed || target.room.state !== ConnectionState.Connected) return
+  target.playSound('qall_left').catch(warnSound)
+}
+
+// 効果音が鳴らせなくても通話は続ける
+const warnSound = (e: unknown) => {
+  // eslint-disable-next-line no-console
+  console.warn('[Qall] failed to play a sound', e)
+}
+
+/** 終わった通話のイベントは、遅れて届いても捨てる */
+const whileCurrent =
+  <A extends unknown[]>(
+    target: CallSession,
+    handler: (target: CallSession, ...args: A) => void
+  ) =>
+  (...args: A) => {
+    if (session.value === target) handler(target, ...args)
+  }
+
+/** 参加した後に、マイクを用意する */
+const prepareMicrophone = async (target: CallSession) => {
+  if (target.room.localParticipant.permissions?.canPublish) {
+    await startMicrophone(target)
+    if (target.isClosed) return
+  }
+  // マイクを使わないときや、取れなかったときも、出力先を決める
+  target.audioOutput.settleMicrophone()
+}
+
+/** 参加した後に、効果音を用意する。マイクの許可に答えない間も鳴らせるよう、マイクは待たない */
+const prepareSoundEffects = (
+  target: CallSession,
+  microphonePrepared: Promise<void>
+) => {
+  try {
+    const context = new AudioContext()
+    target.mixerContext = context
+    target.hold(resumeOnGesture(context))
+    target.audioOutput.start(
+      context,
+      () => void startSoundEffects(target, context, microphonePrepared)
+    )
+  } catch (e) {
+    warnSound(e)
+  }
+}
+
+const startSoundEffects = async (
+  target: CallSession,
+  context: AudioContext,
+  microphonePrepared: Promise<void>
+) => {
+  if (target.mixer) return
+  try {
+    const mixer = new AudioStreamMixer(context, rtcSettings.masterVolume.value)
+    target.mixer = mixer
+    await mixer.initializePromise
+    // 操作の直後かマイクを使っている間しか音を出せないブラウザでは、マイクを待つ
+    await Promise.race([context.resume(), microphonePrepared])
+    if (target.isClosed) return
+    await target.playSound('qall_start')
+  } catch (e) {
+    if (!target.isClosed) warnSound(e)
+  }
+}
+
+/** 返ってこないと、ほかの通話にも参加できないままになる */
+const JOIN_REQUEST_TIMEOUT_MS = 10000
+
+/**
+ * つながったら参加し終えたとする。マイクや効果音を待つと、音声が届いているのにミュートも退出もできない。
+ * 途中で退出したら、失敗とせずに終わる
+ */
+const joinRoom = async (channelId: string, isWebinar: boolean = false) => {
+  const audioOutput = new AudioOutput(
+    () => rtcSettings.audioOutputDeviceId.value,
+    notifySpeakerProblem
+  )
+  const newSession = new CallSession(
+    channelId,
+    // LiveKitはbeforeunloadで切断するので、ページに残る場合にも通話が切れてしまう
+    new Room({
+      dynacast: true,
+      adaptiveStream: true,
+      disconnectOnPageLeave: false
+    }),
+    audioOutput,
+    new ReceivedAudio(audioOutput, rtcSettings.masterVolume.value),
+    readMicrophoneSettings()
+  )
+  const newRoom = newSession.room
+  void replaceSession(newSession, { silent: true })
+  const isCurrent = () => session.value === newSession
+  try {
+    const options = { timeout: JOIN_REQUEST_TIMEOUT_MS }
+    const endpoint = (await apis.getQallEndpoints(options)).data.endpoint
+    const token = (await apis.getLiveKitToken(channelId, isWebinar, options))
+      .data.token
+    if (!isCurrent()) return
 
     // set up event listeners
-    room.value
-      .on(RoomEvent.TrackSubscribed, handleTrackSubscribed)
-      .on(RoomEvent.TrackUnsubscribed, handleTrackUnsubscribed)
-      .on(RoomEvent.ActiveSpeakersChanged, handleActiveSpeakerChange)
-      .on(RoomEvent.Disconnected, handleDisconnect)
-      .on(RoomEvent.LocalTrackUnpublished, handleLocalTrackUnpublished)
-      .on(RoomEvent.LocalTrackPublished, handleLocalTrackPublished)
-      .on(RoomEvent.DataReceived, handleDataReceived)
+    newRoom
+      .on(
+        RoomEvent.TrackSubscribed,
+        whileCurrent(newSession, handleTrackSubscribed)
+      )
+      .on(
+        RoomEvent.TrackUnsubscribed,
+        whileCurrent(newSession, handleTrackUnsubscribed)
+      )
+      .on(
+        RoomEvent.ActiveSpeakersChanged,
+        whileCurrent(newSession, handleActiveSpeakerChange)
+      )
+      .on(RoomEvent.Disconnected, whileCurrent(newSession, handleDisconnect))
+      .on(RoomEvent.Reconnected, whileCurrent(newSession, handleReconnected))
+      .on(
+        RoomEvent.LocalTrackUnpublished,
+        whileCurrent(newSession, handleLocalTrackUnpublished)
+      )
+      .on(
+        RoomEvent.LocalTrackPublished,
+        whileCurrent(newSession, handleLocalTrackPublished)
+      )
+      .on(RoomEvent.DataReceived, whileCurrent(newSession, handleDataReceived))
       .on(
         RoomEvent.ParticipantAttributesChanged,
-        handleParticipantAttributesChanged
+        whileCurrent(newSession, updateParticipants)
       )
-      .on(RoomEvent.ParticipantConnected, handleParticipantConnected)
-      .on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected)
+      .on(
+        RoomEvent.ParticipantConnected,
+        whileCurrent(newSession, handleParticipantConnected)
+      )
+      .on(
+        RoomEvent.ParticipantDisconnected,
+        whileCurrent(newSession, handleParticipantDisconnected)
+      )
 
     // connect to room
-    await room.value.connect(endpoint, token)
-
-    if (room.value.localParticipant?.permissions?.canPublish) {
-      await addMicTrack()
-    }
-
-    await room.value.localParticipant.setAttributes({})
-    room.value.remoteParticipants.forEach(participant => {
-      Object.keys(participant.attributes).forEach(key => {
-        screenShareTrackSidMap.value.set(key, participant.attributes[key] ?? '')
-      })
-    })
-
-    const audioContext = new ExtendedAudioContext()
-    mixer.value = new AudioStreamMixer(
-      audioContext,
-      rtcSettings.masterVolume.value
-    )
-    await mixer.value.initializePromise
-    await mixer.value.playFileSource('qall_start')
-  } catch {
-    addErrorToast('Qallの接続に失敗しました')
-    await leaveRoom()
-  }
-
-  window.addEventListener('beforeunload', leaveRoom)
-}
-const screenShareTracks = computed(() =>
-  Array.from(screenShareTrackSidMap.value.entries())
-)
-
-async function leaveRoom() {
-  // Leave the room by calling 'disconnect' method over the Room object
-  await room.value?.disconnect()
-  await mixer.value?.playFileSource('qall_end')
-
-  await audioContext?.value?.close()
-  audioContext.value = undefined
-
-  // Empty all variables
-  room.value = undefined
-  tracksMap.value.clear()
-  screenShareTrackSidMap.value.clear()
-  mixer.value = undefined
-  window.removeEventListener('beforeunload', leaveRoom)
-}
-
-const addMicTrack = async () => {
-  let stream: MediaStream | undefined
-
-  const { noiseSuppression, audioInputDeviceId } = useRtcSettings()
-  try {
-    if (!room.value?.localParticipant?.permissions?.canPublish) {
-      throw new Error('権限がありません')
-    }
-
-    if (!audioContext.value) {
-      audioContext.value = new AudioContext()
-    }
-
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        deviceId: {
-          ideal: audioInputDeviceId.value
-        },
-        autoGainControl: true,
-        noiseSuppression: true,
-        echoCancellation: true
-      }
-    })
-    const source = audioContext.value.createMediaStreamSource(stream)
-
-    let lastNode: AudioNode = source
-
-    if (noiseSuppression.value === 'rnnoise') {
-      const [rnnoiseBinary] = await Promise.all([
-        loadRnnoiseWasmBinary(),
-        audioContext.value?.audioWorklet.addModule(rnnoiseWorkletPath)
-      ])
-      const rnnoiseNode = new RnnoiseWorkletNode(audioContext.value, {
-        wasmBinary: rnnoiseBinary,
-        maxChannels: 2
-      })
-      source.connect(rnnoiseNode)
-      lastNode = rnnoiseNode
-    } else if (noiseSuppression.value === 'speex') {
-      const [speexBinary] = await Promise.all([
-        loadSpeexWasmBinary(),
-        audioContext.value?.audioWorklet.addModule(speexWorkletPath)
-      ])
-      const speexNode = new SpeexWorkletNode(audioContext.value, {
-        wasmBinary: speexBinary,
-        maxChannels: 2
-      })
-      source.connect(speexNode)
-      lastNode = speexNode
-    }
-
-    const destination = audioContext.value.createMediaStreamDestination()
-    lastNode.connect(destination)
-
-    const audioTrack = destination.stream.getAudioTracks()[0]
-    if (!audioTrack) {
-      throw new Error('Failed to get audio track')
-    }
-
-    audioTrackId.value = audioTrack.id
-    const livekitAudioTrack = new LocalAudioTrack(audioTrack, undefined, false)
-    livekitAudioTrack.source = Track.Source.Microphone
-
-    // Publish the processed stream
-    await room.value.localParticipant.publishTrack(livekitAudioTrack, {
-      audioPreset: AudioPresets.speech,
-      forceStereo: true,
-      red: false,
-      dtx: false
-    })
-    isMicOn.value = true
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error(e)
-    // Cleanup
-    stream?.getTracks().forEach(track => track.stop())
-    if (audioContext.value) {
-      await audioContext.value.close()
-      audioContext.value = undefined
-    }
-    addErrorToast('マイクの共有に失敗しました')
-  }
-}
-const removeMicTrack = async () => {
-  try {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
+    if (!isCurrent()) return
+    await newRoom.connect(endpoint, token)
+    if (!isCurrent()) {
+      // 接続中に閉じられた場合、close()の切断は接続前に済んでいる
+      void newRoom.disconnect().catch(() => undefined)
       return
     }
-    for (const [_trackSid, trackInfo] of tracksMap.value) {
-      if (trackInfo.isRemote) continue
-      if (trackInfo.trackPublication?.track?.id === audioTrackId.value) {
-        await trackInfo.trackPublication?.track?.mute()
-      }
-    }
-    // await room.value.localParticipant.setMicrophoneEnabled(false)
+    updateParticipants(newSession)
   } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error(e)
-    addErrorToast('マイクのミュートに失敗しました')
+    if (!isCurrent()) {
+      await newSession.close({ silent: true })
+      return
+    }
+    await leaveRoom({ silent: true })
+    throw e
   }
+  if (!isCurrent()) return
+  if (newRoom.state === ConnectionState.Disconnected) {
+    await leaveRoom({ silent: true })
+    throw new Error('Disconnected while joining')
+  }
+
+  newSession.joined.value = true
+  window.addEventListener('pagehide', handleDisconnect)
+  prepareSoundEffects(newSession, prepareMicrophone(newSession))
+}
+
+watch(rtcSettings.masterVolume, v => {
+  session.value?.mixer?.setMasterVolume(v)
+  session.value?.receivedAudio.setMasterVolume(v)
+})
+// 変わる前の出力先で鳴らし始めないよう、すぐに伝える
+watch(
+  rtcSettings.audioOutputDeviceId,
+  () => {
+    session.value?.audioOutput.update()
+  },
+  { flush: 'sync' }
+)
+
+/**
+ * sessionを置き換える唯一の場所。退出音を待つ間に次の通話へ参加しても触れないよう、先に切り離してから閉じる
+ */
+const replaceSession = async (
+  next: CallSession | undefined,
+  { silent }: { silent: boolean }
+) => {
+  const previous = session.value
+  session.value = next
+  window.removeEventListener('pagehide', handleDisconnect)
+  await previous?.close({ silent })
+}
+
+async function leaveRoom({ silent = false }: { silent?: boolean } = {}) {
+  await replaceSession(undefined, { silent })
+}
+
+const notifySpeakerProblem = (problem: SpeakerProblem) => {
+  addInfoToast(
+    problem === 'fallback'
+      ? '設定されたスピーカーが使えないため、既定のスピーカーから再生します'
+      : 'スピーカーを切り替えられませんでした。別のスピーカーを選んでください'
+  )
 }
 
 const toggleMicTrack = async () => {
-  if (!room.value) {
+  const target = session.value
+  if (!target) {
     addErrorToast('ルームが存在しません')
     return
   }
-  if (isMicOn.value) {
-    await removeMicTrack()
-  } else {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return
-    }
-    for (const [_trackSid, trackInfo] of tracksMap.value) {
-      if (trackInfo.isRemote) continue
-      if (trackInfo.trackPublication?.track?.id === audioTrackId.value) {
-        await trackInfo.trackPublication?.track?.unmute()
-      }
-    }
+  await toggleMicrophone(target)
+}
+
+const isMicStarting = computed(
+  () => session.value?.starting.microphone ?? false
+)
+const isCameraStarting = computed(() => session.value?.starting.camera ?? false)
+const isScreenShareStarting = computed(
+  () => session.value?.starting.screenShare ?? false
+)
+
+const localVideoPublications = computed(() =>
+  Array.from(tracksMap.value.values()).flatMap(trackInfo =>
+    !trackInfo.isRemote && trackInfo.trackPublication?.kind === Track.Kind.Video
+      ? [trackInfo.trackPublication]
+      : []
+  )
+)
+// 再接続で公開し直せなかった映像も、止めるまではオンとして見せる
+const isCameraOn = computed(
+  () =>
+    localVideoPublications.value.some(p => !isScreenShareSource(p.source)) ||
+    (session.value?.cameras.size ?? 0) > 0
+)
+const isScreenSharing = computed(
+  () =>
+    localVideoPublications.value.some(p => isScreenShareSource(p.source)) ||
+    (session.value?.screenShares.size ?? 0) > 0
+)
+
+const sessionForVideo = () => {
+  const current = session.value
+  if (!current) {
+    addErrorToast('ルームが存在しません')
+    return undefined
   }
+  if (!current.room.localParticipant?.permissions?.canPublish) {
+    addErrorToast('権限がありません')
+    return undefined
+  }
+  return current
 }
 
 const addCameraTrack = async (
-  videoInputDevice?: MediaDeviceInfo,
-  backgroundType?: 'original' | 'blur' | 'file' | 'screen',
-  backgroundFile?: File
-) => {
-  try {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return
-    }
-    if (!room.value?.localParticipant?.permissions?.canPublish) {
-      addErrorToast('権限がありません')
-      return
-    }
-
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { deviceId: videoInputDevice?.deviceId }
-    })
-    const track = stream.getVideoTracks()[0]
-    if (!track) {
-      addErrorToast('映像が取得できませんでした')
-      return
-    }
-
-    const processor =
-      backgroundType && backgroundType !== 'original'
-        ? new VirtualBackgroundProcessor(virtualBackgroundAssetsPath)
-        : undefined
-    let backgroundImageSrc: MediaStream | undefined
-    let options = {}
-
-    if (backgroundType === 'blur') {
-      options = {
-        blurRadius: 10
-      }
-    } else if (backgroundType === 'file' && backgroundFile) {
-      const blob = new Blob([backgroundFile], { type: backgroundFile.type })
-
-      if (backgroundFile.type.startsWith('image/')) {
-        //画像のとき
-        const imageBitmap = await createImageBitmap(blob)
-        options = {
-          backgroundImage: imageBitmap
-        }
-      } else if (backgroundFile.type.startsWith('video/')) {
-        //動画のとき
-        const videoElement = await new Promise<HTMLVideoElement>(resolve => {
-          const video = document.createElement('video')
-          video.addEventListener('loadedmetadata', () => {
-            video.play()
-            resolve(video)
-          })
-          video.src = URL.createObjectURL(blob)
-          video.muted = true
-          video.loop = true
-        })
-        const canvas = drawVideoToCanvas(videoElement)
-        options = {
-          backgroundImage: canvas
-        }
-      }
-    } else if (backgroundType === 'screen') {
-      backgroundImageSrc = await navigator.mediaDevices.getDisplayMedia({
-        video: true
-      })
-      const videoElement = await new Promise<HTMLVideoElement>(resolve => {
-        const video = document.createElement('video')
-        video.addEventListener('loadedmetadata', () => {
-          video.play()
-          resolve(video)
-        })
-        if (backgroundImageSrc) {
-          video.srcObject = backgroundImageSrc
-          video.autoplay = true
-          video.muted = true
-        }
-      })
-
-      const canvas = drawVideoToCanvas(videoElement)
-      options = {
-        backgroundImage: canvas
-      }
-    }
-    const processedTrack = processor
-      ? await processor.startProcessing(track, options)
-      : track
-    const localTrack = new LocalVideoTrack(processedTrack)
-    await room.value?.localParticipant
-      .publishTrack(localTrack, { simulcast: true })
-      .catch(() => {
-        addErrorToast('カメラの共有に失敗しました')
-        track.stop()
-        processor?.stopProcessing()
-        return
-      })
-
-    if (processor && localTrack.sid) {
-      cameraProcessorMap.value.set(localTrack.sid, {
-        processor,
-        track,
-        backgroundImageSrc
-      })
-    }
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.error(e)
-    addErrorToast('カメラの共有に失敗しました')
-    return
-  }
-}
-
-const drawVideoToCanvas = (video: HTMLVideoElement) => {
-  const canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight)
-  const canvasCtx = canvas.getContext('2d', {
-    desynchronized: true
+  deviceId?: string,
+  backgroundType: BackgroundType = 'original',
+  backgroundFile?: File,
+  onOpened?: (deviceId: string | undefined) => void
+): Promise<boolean> => {
+  if (isCameraStarting.value) return false
+  const target = sessionForVideo()
+  if (!target) return false
+  return await startCamera(target, {
+    deviceId,
+    backgroundType,
+    backgroundFile,
+    onOpened
   })
-  if (!canvasCtx) return
-  const updateCanvas = () => {
-    canvasCtx.drawImage(video, 0, 0)
-    requestAnimationFrame(updateCanvas)
-  }
-  updateCanvas()
-  return canvas
 }
 
-const addScreenShareTrack = async () => {
-  try {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return
-    }
-    if (!room.value?.localParticipant?.permissions?.canPublish) {
-      addErrorToast('権限がありません')
-      return
-    }
-    const localTracks = await createLocalScreenTracks({
-      audio: {
-        channelCount: 2,
-        autoGainControl: false,
-        noiseSuppression: false,
-        echoCancellation: false,
-        voiceIsolation: false
-      }
-    })
-
-    await Promise.all(
-      localTracks.map(async t => {
-        if (t.kind === Track.Kind.Video) {
-          await room.value?.localParticipant.publishTrack(t, {
-            simulcast: true
-          })
-        } else {
-          await room.value?.localParticipant.publishTrack(t, {
-            audioPreset: AudioPresets.musicHighQualityStereo,
-            dtx: false,
-            red: false
-          })
-        }
-      })
-    )
-    const videoSid = localTracks.find(t => t.kind === Track.Kind.Video)?.sid
-    const audioSid = localTracks.find(t => t.kind === Track.Kind.Audio)?.sid
-    if (audioSid && videoSid) {
-      screenShareTrackSidMap.value.set(videoSid, audioSid)
-      await room.value.localParticipant.setAttributes({
-        ...room.value.localParticipant.attributes,
-        [videoSid]: audioSid
-      })
-    }
-  } catch {
-    // TODO:シェアをキャンセルした時も失敗しましたメッセージがでるのはちょっと違和感があるかも
-    addErrorToast('スクリーン共有に失敗しました')
-    throw new Error('スクリーン共有に失敗しました')
-  }
+const addScreenShareTrack = async (): Promise<boolean> => {
+  if (isScreenShareStarting.value) return false
+  const target = sessionForVideo()
+  if (!target) return false
+  return await startScreenShare(target)
 }
 
-const removeVideoTrack = async (localpublication: LocalTrackPublication) => {
-  if (localpublication.track) {
-    if (!room.value) {
-      addErrorToast('ルームが存在しません')
-      return
-    }
-    const cameraProcessor = cameraProcessorMap.value.get(
-      localpublication.trackSid
-    )
-    if (cameraProcessor) {
-      cameraProcessor.processor.stopProcessing()
-      cameraProcessor.track.stop()
-      cameraProcessor.backgroundImageSrc
-        ?.getTracks()
-        .forEach(track => track.stop())
-      cameraProcessorMap.value.delete(localpublication.trackSid)
-    }
-
-    const { [localpublication.trackSid]: audioSid, ...newAttributes } =
-      room.value.localParticipant.attributes
-    await room.value.localParticipant.unpublishTrack(
-      localpublication.track,
-      true
-    )
-    await room.value.localParticipant.setAttributes(newAttributes)
-    if (!audioSid) {
-      return
-    }
-
-    const audioTrack = tracksMap.value.get(audioSid)
-    if (
-      !audioTrack ||
-      audioTrack.isRemote ||
-      !audioTrack.trackPublication?.track
-    ) {
-      return
-    }
-
-    await room.value.localParticipant.unpublishTrack(
-      audioTrack.trackPublication.track,
-      true
-    )
-  }
+const stopVideo = async (kind: VideoKind) => {
+  const target = session.value
+  if (!target) return
+  target.cancelStarts(kind)
+  await stopVideos(target, kind)
 }
-
-const setLocalTrackMute = async (track: LocalTrack, muted: boolean) => {
-  if (muted) {
-    await track.mute()
-  } else {
-    await track.unmute()
-  }
-}
-
-const setTrackEnabled = (
-  publication: RemoteTrackPublication,
-  muted: boolean
-) => {
-  publication.setEnabled(!muted)
-}
+const stopCamera = () => stopVideo('camera')
+const stopScreenShare = () => stopVideo('screenShare')
 
 const publishData = async (data: { type: 'stamp'; message: string }) => {
-  if (!room.value) return
+  const target = session.value
+  if (!target) return
   const strData = JSON.stringify(data)
   const encoder = new TextEncoder()
 
   // publishData takes in a Uint8Array, so we need to convert it
   const encoded = encoder.encode(strData)
-  await room.value.localParticipant.publishData(encoded, { reliable: true })
+  await target.room.localParticipant.publishData(encoded, { reliable: true })
 }
 const decoder = new TextDecoder()
-const isMicOn = ref(false)
 
 export const useLiveKitSDK = () => {
   return {
+    session: shallowReadonly(session),
     joinRoom,
     leaveRoom,
     addScreenShareTrack,
     addCameraTrack,
-    removeVideoTrack,
+    stopCamera,
+    stopScreenShare,
+    isCameraOn,
+    isScreenSharing,
+    isMicStarting,
+    isCameraStarting,
+    isScreenShareStarting,
+    participants,
+    receivedAudio,
     publishData,
-    setTrackEnabled,
-    setLocalTrackMute,
     toggleMicTrack,
     tracksMap,
     screenShareTrackSidMap,
-    screenShareTracks,
     speakerIdentities,
     isMicOn,
     qallMitt

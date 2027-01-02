@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 
 import mitt from 'mitt'
 
@@ -9,20 +9,30 @@ const unexpectedAudio = () => {
 }
 
 export const useLiveKitSDK = () => ({
+  session: shallowRef(undefined),
   joinRoom: unexpectedAudio,
   leaveRoom: unexpectedAudio,
   addScreenShareTrack: unexpectedAudio,
   addCameraTrack: unexpectedAudio,
-  removeVideoTrack: unexpectedAudio,
-  setLocalTrackMute: unexpectedAudio,
+  stopCamera: unexpectedAudio,
+  stopScreenShare: unexpectedAudio,
+  receivedAudio: ref(undefined),
   publishData: unexpectedAudio,
   toggleMicTrack: unexpectedAudio,
   tracksMap: ref(new Map<string, unknown>()),
   screenShareTrackSidMap: ref(new Map<string, string>()),
-  screenShareTracks: ref<unknown[]>([]),
   speakerIdentities: ref(new Set<string>()),
   isMicOn: ref(true),
+  isCameraOn: ref(false),
+  isScreenSharing: ref(false),
+  isMicStarting: ref(false),
+  isCameraStarting: ref(false),
+  isScreenShareStarting: ref(false),
+  participants: ref<{ identity: string; isLocal: boolean }[]>([]),
   qallMitt: mitt()
 })
 
-export const useTts = () => ({ addQueue: unexpectedAudio })
+export const useTts = () => ({
+  addQueue: unexpectedAudio,
+  stop: unexpectedAudio
+})

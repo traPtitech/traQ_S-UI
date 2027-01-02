@@ -2,8 +2,6 @@
   <div :class="$style.container">
     <div id="header" :class="$style.headerContainer" />
     <div :class="$style.layoutContainer" :data-layout="layout">
-      <QallAudio />
-
       <PrimaryViewSelector :is-ready="isMounted" />
       <div id="sidebar-opener" :class="$style.hidden" />
       <SecondaryViewSelector v-if="layout !== 'single'" />
@@ -17,7 +15,6 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useMainViewStore } from '/@/store/ui/mainView'
 
 import PrimaryViewSelector from './PrimaryViewSelector.vue'
-import QallAudio from './QallView/QallAudio.vue'
 import SecondaryViewSelector from './SecondaryViewSelector.vue'
 
 const { layout } = useMainViewStore()

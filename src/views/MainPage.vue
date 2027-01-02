@@ -34,6 +34,8 @@
       </div>
     </div>
     <CommandPaletteContainer />
+    <!-- Not Foundの画面でも通話の音声を鳴らし続けるよう、MainViewの外に置く -->
+    <QallAudio />
   </div>
 </template>
 
@@ -112,6 +114,7 @@ const NotFoundPage = defineAsyncComponent(
 import CommandPaletteContainer from '/@/components/Main/CommandPalette/CommandPaletteContainer.vue'
 import MainView from '/@/components/Main/MainView/MainView.vue'
 import MainViewFrame from '/@/components/Main/MainView/MainViewFrame.vue'
+import QallAudio from '/@/components/Main/MainView/QallView/QallAudio.vue'
 import NavigationBar from '/@/components/Main/NavigationBar/NavigationBar.vue'
 import { provideNavigationVisibility } from '/@/components/Main/NavigationBar/composables/useNavigationVisibility'
 

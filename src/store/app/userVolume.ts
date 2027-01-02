@@ -1,6 +1,5 @@
 import { type Ref, toRef, unref } from 'vue'
 
-import { useDebounceFn } from '@vueuse/core'
 import { promisifyRequest } from 'idb-keyval'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
@@ -36,15 +35,9 @@ const useUserVolumePinia = defineStore('store/app/userVolume', () => {
     // toRawしちゃうとreactiveで包めなくなるので、そうはしない
     state.value.set(unref(cId), window.structuredClone(v))
   }
-
-  const setUserVolume = useDebounceFn((userId: string, volume: number) => {
-    setStore(userId, volume)
-  }, 100)
-
   return {
     getStore,
     setStore,
-    setUserVolume,
     restoringPromise
   }
 })

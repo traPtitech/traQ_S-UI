@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+
+import { useEventListener } from '@vueuse/core'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
 import IconButton from '/@/components/UI/IconButton.vue'
-import type { TrackInfo } from '/@/composables/qall/useLiveKitSDK'
+import { useCameraSettings } from '/@/composables/qall/useCameraSettings'
 import { useQall } from '/@/composables/qall/useQall'
+import { canShareScreen } from '/@/lib/qall/screenPicker'
 import { useUsersStore } from '/@/store/entities/users'
 import { useStampPickerInvoker } from '/@/store/ui/stampPicker'
+import { useToastStore } from '/@/store/ui/toast'
 
 import CallControlButton from './CallControlButton.vue'
 import CallControlButtonSmall from './CallControlButtonSmall.vue'
@@ -20,164 +24,114 @@ import SoundBoard from './SoundBoard.vue'
 import UserList from './UserList.vue'
 
 const {
-  tracksMap,
-  screenShareTracks,
   callingChannel,
   leaveQall,
   addScreenShareTrack,
-  addCameraTrack,
-  removeVideoTrack,
+  stopCamera,
+  stopScreenShare,
   publishData,
   toggleMicMute,
   qallMitt,
-  rooms,
   isMicOn,
   isCameraOn,
   isScreenSharing,
+  isMicStarting,
+  isCameraStarting,
+  isScreenShareStarting,
+  participantDevices,
   isSubView
 } = useQall()
 
 const { usersMap } = useUsersStore()
+const { addErrorToast } = useToastStore()
 
+const { updateVideoInputs, startCamera } = useCameraSettings()
+onMounted(updateVideoInputs)
+useEventListener(navigator.mediaDevices, 'devicechange', updateVideoInputs)
+
+// 開始中もボタンで取り消せるので、オンとして見せる
+const isMicActive = computed(() => isMicOn.value || isMicStarting.value)
+const isCameraActive = computed(
+  () => isCameraOn.value || isCameraStarting.value
+)
+const isScreenShareActive = computed(
+  () => isScreenSharing.value || isScreenShareStarting.value
+)
 const micIcon = computed(() =>
-  isMicOn.value ? 'microphone' : 'microphone-off'
+  isMicActive.value ? 'microphone' : 'microphone-off'
 )
-const cameraIcon = computed(() => (isCameraOn.value ? 'video' : 'video-off'))
+const cameraIcon = computed(() =>
+  isCameraActive.value ? 'video' : 'video-off'
+)
 const screenShareIcon = computed(() =>
-  isScreenSharing.value ? 'stop-screen-share' : 'screen-share'
+  isScreenShareActive.value ? 'stop-screen-share' : 'screen-share'
 )
 
-const toggleAudio = async () => {
-  try {
-    toggleMicMute()
-    isMicOn.value = !isMicOn.value
-  } catch (_) {}
-}
+const toggleAudio = () => toggleMicMute()
 
 const toggleVideo = async () => {
-  try {
-    if (!isCameraOn.value) {
-      await addCameraTrack(selectedVideoInput.value)
-      isCameraOn.value = true
-    } else {
-      for (const trackInfo of tracksMap.value.values()) {
-        if (
-          !trackInfo.isRemote &&
-          trackInfo.trackPublication?.kind === 'video' &&
-          !trackInfo.trackPublication.source?.includes('screen')
-        ) {
-          await removeVideoTrack(trackInfo.trackPublication)
-        }
-      }
-      isCameraOn.value = false
-    }
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Failed to toggle video:', err)
+  if (isCameraActive.value) {
+    await stopCamera()
+  } else {
+    await startCamera()
   }
 }
 
 const toggleScreen = async () => {
-  try {
-    if (!isScreenSharing.value) {
-      await addScreenShareTrack()
-      isScreenSharing.value = true
-    } else {
-      for (const trackInfo of tracksMap.value.values()) {
-        if (
-          !trackInfo.isRemote &&
-          trackInfo.trackPublication?.kind === 'video' &&
-          trackInfo.trackPublication.source?.includes('screen')
-        ) {
-          await removeVideoTrack(trackInfo.trackPublication)
-        }
-      }
-      isScreenSharing.value = false
-    }
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.error('Failed to toggle screen sharing:', err)
+  if (isScreenShareActive.value) {
+    await stopScreenShare()
+  } else {
+    await addScreenShareTrack()
   }
 }
 
 const handleSound = () => {
-  showSoundBoard.value = true
+  showSoundBoard.value = !showSoundBoard.value
 }
 
 const reactionButton = useTemplateRef<HTMLDivElement>('reactionButton')
-const { openStampPicker } = useStampPickerInvoker(
+const {
+  isThisOpen: isReactionPickerOpen,
+  openStampPicker,
+  closeStampPicker
+} = useStampPickerInvoker(
   async stampData => {
     try {
       await publishData({ type: 'stamp', message: stampData.id })
       qallMitt.emit('pushStamp', stampData.id)
-      openStampPicker()
-    } catch (_) {}
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error('[Qall] failed to send a reaction', e)
+      addErrorToast('リアクションの送信に失敗しました')
+    }
   },
   reactionButton,
   false,
   'bottom-left'
 )
+onBeforeUnmount(() => {
+  if (isReactionPickerOpen.value) closeStampPicker()
+})
 const handleReaction = () => {
   openStampPicker()
 }
 
 const showParticipants = ref(false)
 
-const currentRoomParticipants = computed(() => {
-  return (
-    rooms.value.find(
-      (room: { channel: { id: string } }) =>
-        room.channel.id === callingChannel.value
-    )?.participants ?? []
-  )
-})
-
 const handleGroup = () => {
   showParticipants.value = !showParticipants.value
 }
 
-const videoInputs = ref<MediaDeviceInfo[]>([])
-onMounted(async () => {
-  const devices = await navigator.mediaDevices.enumerateDevices()
-  videoInputs.value = devices.filter(d => d.kind === 'videoinput')
-})
-const selectedVideoInput = ref<MediaDeviceInfo>()
-const backgroundImage = ref<File>()
-const backgroundType = ref<'original' | 'blur' | 'file' | 'screen'>('original')
-
 const showSoundBoard = ref(false)
-const getParticipantTrackInfo = (participant: {
-  user: { name: string }
-}): TrackInfo | undefined => {
-  for (const [, trackInfo] of tracksMap.value.entries()) {
-    if (
-      usersMap.value.get(trackInfo.userName)?.name === participant.user.name &&
-      trackInfo.trackPublication?.kind === 'audio' &&
-      !screenShareTracks.value?.some?.(
-        ([_, valueSid]) => valueSid === trackInfo.trackPublication?.trackSid
-      )
-    ) {
-      return trackInfo
-    }
-  }
-  return undefined
-}
 
-const filteredParticipants = computed(() =>
-  currentRoomParticipants.value.filter(
-    participant => getParticipantTrackInfo(participant) !== undefined
-  )
+const isScreenShareable = canShareScreen()
+
+const participants = computed(() =>
+  participantDevices.value.flatMap(device => {
+    const user = usersMap.value.get(device.userId)
+    return user ? [{ user, device }] : []
+  })
 )
-
-const handleBackgroundSave = (data: {
-  backgroundType: 'original' | 'blur' | 'file' | 'screen'
-  backgroundImage?: File
-  selectedVideoInput?: MediaDeviceInfo
-}) => {
-  backgroundType.value = data.backgroundType
-  backgroundImage.value = data.backgroundImage
-  showCameraDetailSetting.value = false
-}
 
 const showCameraDetailSetting = ref(false)
 const showShareScreenSettingDetail = ref(false)
@@ -195,103 +149,117 @@ const toggleDanmaku = () => {
       <div :class="$style.iconContainer">
         <IconButton
           :icon-name="`comment${showDanmaku ? '' : '-off'}-outline`"
+          :title="showDanmaku ? 'コメントを流さない' : 'コメントを流す'"
           icon-mdi
           :class="$style.headerButton"
           @click="toggleDanmaku"
         />
         <IconButton
           icon-name="close"
+          title="Qallを小さく表示"
           icon-mdi
           :class="$style.headerButton"
           @click="isSubView = true"
         />
       </div>
       <div :class="$style.stackContainer">
-        <UserList :class="$style.userList" />
+        <UserList />
         <div :class="$style.controlBarContainer">
           <div :class="$style.controlBar">
             <div :class="$style.smallButtonGroup">
-              <div :class="$style.soundBoardButton">
-                <CallControlButtonSmall
-                  icon="sound_detection_loud_sound"
-                  :on-click="handleSound"
-                />
-                <ClickOutside @click-outside="showSoundBoard = false">
+              <ClickOutside @click-outside="showSoundBoard = false">
+                <div>
+                  <CallControlButtonSmall
+                    icon="sound_detection_loud_sound"
+                    label="サウンドボード"
+                    :on-click="handleSound"
+                  />
                   <SoundBoard v-if="showSoundBoard" />
-                </ClickOutside>
-              </div>
+                </div>
+              </ClickOutside>
               <div ref="reactionButton">
                 <CallControlButtonSmall
                   icon="add_reaction"
+                  label="スタンプでリアクション"
                   :on-click="handleReaction"
                 />
               </div>
             </div>
             <div :class="$style.verticalBar" />
-            <div :class="$style.buttonWithDetail">
+            <div v-if="isScreenShareable" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="screenShareIcon"
-                :is-on="isScreenSharing"
+                :label="isScreenShareActive ? '画面共有を止める' : '画面を共有'"
+                :is-on="isScreenShareActive"
+                :is-starting="isScreenShareStarting"
                 :on-click="toggleScreen"
                 :mdi="false"
-                :inverted="isScreenSharing"
+                :inverted="isScreenShareActive"
               />
-              <DetailButton @click="showShareScreenSettingDetail = true" />
-              <ScreenShareDetailSetting
-                :open="showShareScreenSettingDetail"
-                @add="isScreenSharing = true"
-                @close="showShareScreenSettingDetail = false"
+              <DetailButton
+                label="画面共有の設定"
+                @click="showShareScreenSettingDetail = true"
               />
             </div>
+            <ScreenShareDetailSetting
+              :open="showShareScreenSettingDetail"
+              @close="showShareScreenSettingDetail = false"
+            />
             <div :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="cameraIcon"
-                :is-on="isCameraOn"
+                :label="isCameraActive ? 'カメラを止める' : 'カメラを使う'"
+                :is-on="isCameraActive"
+                :is-starting="isCameraStarting"
                 :on-click="toggleVideo"
-                :inverted="isCameraOn"
+                :inverted="isCameraActive"
               />
-              <DetailButton @click="showCameraDetailSetting = true" />
-              <CameraDetailSetting
-                :open="showCameraDetailSetting"
-                :video-inputs="videoInputs"
-                @save="handleBackgroundSave"
-                @add="isCameraOn = true"
-                @close="showCameraDetailSetting = false"
+              <DetailButton
+                label="カメラの設定"
+                @click="showCameraDetailSetting = true"
               />
             </div>
+            <CameraDetailSetting
+              :open="showCameraDetailSetting"
+              @close="showCameraDetailSetting = false"
+            />
             <CallControlButton
               :icon="micIcon"
-              :is-on="isMicOn"
+              :label="isMicActive ? 'ミュート' : 'マイクをオンにする'"
+              :is-on="isMicActive"
+              :is-starting="isMicStarting"
               :on-click="toggleAudio"
-              :inverted="isMicOn"
+              :inverted="isMicActive"
             />
             <CallControlButton
               icon="phone-hangup"
+              label="Qallから退出"
               is-on
               :on-click="leaveQall"
               :on-background-color="'#F26451'"
             />
             <div :class="$style.verticalBar" />
             <div :class="$style.smallButtonGroup">
-              <div :class="$style.participantsContainer">
-                <ClickOutside @click-outside="showParticipants = false">
+              <ClickOutside @click-outside="showParticipants = false">
+                <div>
                   <div v-if="showParticipants" :class="$style.participantsList">
                     <div :class="$style.participantsContent">
                       <ParticipantList
-                        v-for="participant in filteredParticipants"
-                        :key="participant.user.id"
-                        :participant="participant.user"
-                        :track-info="getParticipantTrackInfo(participant)!"
+                        v-for="{ user, device } in participants"
+                        :key="device.identity"
+                        :participant="user"
+                        :device="device"
                       />
                     </div>
                   </div>
-                </ClickOutside>
-                <CallControlButtonSmall
-                  icon="account-multiple"
-                  :on-click="handleGroup"
-                  mdi
-                />
-              </div>
+                  <CallControlButtonSmall
+                    icon="account-multiple"
+                    label="参加者の一覧"
+                    :on-click="handleGroup"
+                    mdi
+                  />
+                </div>
+              </ClickOutside>
             </div>
           </div>
         </div>
@@ -311,27 +279,30 @@ const toggleDanmaku = () => {
 }
 
 .stackContainer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  // パネルの置き場所。上の行がカード、下の行が操作ボタン
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   gap: 16px;
   height: 100%;
-}
-
-.userList {
-  flex-grow: 1;
 }
 
 .controlBarContainer {
   width: 100%;
   display: flex;
   justify-content: end;
-  flex-grow: 0;
   margin-bottom: 24px;
 }
 
 .controlBar {
+  // 1列にぎりぎり並ぶ560〜720pxでは、右下のメッセージのボタンに重なるので、その分を空ける
+  padding-right: clamp(
+    0px,
+    min((100% - 560px) * 100, (720px - 100%) * 100),
+    3.5rem
+  );
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
   gap: 16px;
@@ -346,28 +317,22 @@ const toggleDanmaku = () => {
 
 .buttonWithDetail {
   position: relative;
-  display: inline-block;
-}
-
-.soundBoardButton {
-  position: relative;
-}
-
-.participantsContainer {
-  position: relative;
+  flex-shrink: 0;
 }
 
 .participantsList {
   position: absolute;
-  bottom: 100%;
-  right: 50%;
-  width: 450px;
-  height: 300px;
+  // 操作ボタンより上に収め、右上のボタンより手前に出す
+  grid-row: 1 / 2;
+  z-index: 1;
+  bottom: -8px;
+  // 幅が足りればボタンの上に、足りなければ画面の端に寄せる
+  right: max(0px, 50% - 300px);
+  width: min(450px, 100%);
+  height: min(300px, 100%);
   @include background-primary;
   border-radius: 8px;
-  margin-bottom: 8px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-  transform: translateX(50%);
   @include color-ui-primary;
 }
 
@@ -391,6 +356,8 @@ const toggleDanmaku = () => {
 }
 
 .iconContainer {
+  // カードより手前に出す
+  z-index: 1;
   display: flex;
   gap: 4px;
   position: absolute;
