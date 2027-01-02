@@ -79,7 +79,7 @@
     "firebase": "13.5.1",
     "highlight.js": "11.13.0",
     "idb-keyval": "6.3.0",
-    "katex": "0.19.1",
+    "katex": "0.19.2",
     "livekit-client": "2.26.3",
     "mitt": "3.0.1",
     "pinia": "4.1.1",

@@ -21,7 +21,7 @@
         "firebase": "13.5.1",
         "highlight.js": "11.13.0",
         "idb-keyval": "6.3.0",
-        "katex": "0.19.1",
+        "katex": "0.19.2",
         "livekit-client": "2.26.3",
         "mitt": "3.0.1",
         "pinia": "4.1.1",
@@ -125,7 +125,7 @@
     "deepmerge": "workspace:build/deepmerge",
     "fast-uri": "4.2.4",
     "glob": "15.0.10",
-    "katex": "0.19.1",
+    "katex": "0.19.2",
     "minimatch": "11.0.22",
     "qs": "6.17.2",
     "serialize-javascript": "7.1.6",
@@ -1546,7 +1546,7 @@
 
     "jstransformer": ["jstransformer@1.0.0", "", { "dependencies": { "is-promise": "^2.0.0", "promise": "^7.0.1" } }, "sha512-C9YK3Rf8q6VAPDCCU9fnqo3mAfOH6vUGnMcP4AQAYIEpWtfGLpwOTmZ+igtdK5y+VvI2n3CyYSzy4Qh34eq24A=="],
 
-    "katex": ["katex@0.19.1", "", { "dependencies": { "commander": "^15.0.0" }, "bin": "cli.js" }, "sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA=="],
+    "katex": ["katex@0.19.2", "", { "dependencies": { "commander": "^15.0.0" }, "bin": { "katex": "cli.js" } }, "sha512-4r4PIvWU9ocypqm5oshBhZlpaXLcZe0Xij7w8bdryFC0XPpa2iBt6RrojtnrcpeWMQeMKTjscLRzsMnj6LMl3g=="],
 
     "keyv": ["keyv@5.6.0", "", { "dependencies": { "@keyv/serialize": "^1.1.1" } }, "sha512-CYDD3SOtsHtyXeEORYRx2qBtpDJFjRTGXUtmNEMGyzYOKj1TE3tycdlho7kA1Ufx9OYWZzg52QFBGALTirzDSw=="],
 
