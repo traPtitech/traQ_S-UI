@@ -13,6 +13,7 @@ import {
 
 import { useIntersectionObserver } from '@vueuse/core'
 
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import apis, { buildUserIconPath } from '/@/lib/apis'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useUsersStore } from '/@/store/entities/users'
@@ -78,7 +79,7 @@ export default function useThreadParentMessage(
   getMessageId: () => MessageId,
   card: Readonly<Ref<ComponentPublicInstance | null>>
 ) {
-  const { messagesMap } = useMessagesStore()
+  const parent = useRetainedMessage(getMessageId)
   const { usersMap } = useUsersStore()
   const request = inject(requestKey, null)
 
@@ -98,7 +99,7 @@ export default function useThreadParentMessage(
   }
 
   return computed(() => {
-    const message = messagesMap.value.get(getMessageId())
+    const message = parent.value
     if (!message) return undefined
 
     const author = usersMap.value.get(message.userId)

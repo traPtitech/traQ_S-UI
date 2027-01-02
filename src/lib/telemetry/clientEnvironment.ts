@@ -4,7 +4,7 @@ import { track } from './events'
 
 export type ClientEnvironmentAttributes = {
   browser_name?: string
-  browser_major_version?: string
+  browser_version?: string
   os_name?: string
   launch_mode: 'browser' | 'pwa' | 'ios_app'
 }
@@ -31,8 +31,10 @@ const getClientEnvironmentAttributes =
 
     return {
       browser_name: name === unknownString ? undefined : name,
-      browser_major_version:
-        version === unknownString ? undefined : version?.split('.')[0],
+      browser_version:
+        version === unknownString
+          ? undefined
+          : version?.split('.', 2).join('.'),
       os_name: isAmbiguousMacUA ? 'macOS or iOS/iPadOS' : osName,
       launch_mode: getLaunchMode()
     }

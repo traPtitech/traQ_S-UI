@@ -1,6 +1,6 @@
 <template>
   <ClickOutside @click-outside="closeStampPicker">
-    <div :class="$style.container">
+    <div :class="$style.container" :style="{ '--stamp-size': stampSizeRem }">
       <div :class="$style.inputContainer">
         <FilterInput
           ref="filterInputRef"
@@ -25,7 +25,7 @@
         :stamps="stamps"
         :animation-keys="animationKeys"
         @input-stamp="onInputStamp"
-        @hover-stamp="onHoverStamp"
+        @hover-stamp="hoveredStampId = $event"
       />
       <StampPickerEffectSelector
         v-if="shouldShowEffectSelector"
@@ -34,21 +34,23 @@
         :class="$style.effectSelector"
       />
       <StampPickerPreview
-        :stamp-id="preselected"
+        :stamp-id="previewStampId"
         :size-effect="selectedSizeEffect"
         :anime-effects="selectedAnimeEffects"
       />
       <StampPickerStampSetSelector
-        v-model:current-stamp-set="currentStampSet"
+        v-model:current-stamp-set="selectedStampSet"
+        v-model:tab-order="tabOrder"
         :class="$style.paletteSelector"
-        :stamp-sets="stampSetState.stampSets"
+        :stamp-sets="stampSets"
+        :sortable="isRecommendationEnabled"
       />
     </div>
   </ClickOutside>
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import ClickOutside from '/@/components/UI/ClickOutside'
 import FilterInput from '/@/components/UI/FilterInput.vue'
@@ -56,6 +58,7 @@ import useResponsive from '/@/composables/useResponsive'
 import { useStampHistory } from '/@/store/domain/stampHistory'
 import { useStampRecommendations } from '/@/store/domain/stampRecommendations'
 import { useStampPicker } from '/@/store/ui/stampPicker'
+import { useStampPickerSettings } from '/@/store/ui/stampPickerSettings'
 import type { StampId } from '/@/types/entity-ids'
 
 import StampPickerEffectSelector from './StampPickerEffectSelector.vue'
@@ -65,16 +68,11 @@ import StampPickerStampList from './StampPickerStampList.vue'
 import StampPickerStampSetSelector from './StampPickerStampSetSelector.vue'
 import useEffectSelector from './composables/useEffectSelector'
 import useStampList from './composables/useStampList'
-import useStampPreselector from './composables/useStampPreselector'
 import useStampSetSelector from './composables/useStampSetSelector'
+import { stampSizeRem } from './stampSize'
 
-const {
-  selectHandler,
-  isEffectEnabled,
-  currentStampSet,
-  validateCurrentStampSet,
-  closeStampPicker
-} = useStampPicker()
+const { selectHandler, isEffectEnabled, closeStampPicker } = useStampPicker()
+const { isRecommendationEnabled } = useStampPickerSettings()
 const { upsertLocalStampHistory } = useStampHistory()
 const { isMobile } = useResponsive()
 
@@ -84,8 +82,8 @@ const incrementAnimationKey = (id: StampId) => {
   animationKeys.value.set(id, currentVal + 1)
 }
 
-const { stamps, filterState } = useStampList(currentStampSet)
-const { stampSetState } = useStampSetSelector()
+const { stampSets, selectedStampSet, tabOrder } = useStampSetSelector()
+const { stamps, filterState } = useStampList(selectedStampSet)
 
 const {
   shouldShowEffectSelector,
@@ -94,7 +92,16 @@ const {
   hasEffect,
   toggleShowEffect
 } = useEffectSelector()
-const { preselected, onHoverStamp } = useStampPreselector()
+
+const firstStampId = computed(() => stamps.value[0]?.id)
+const hoveredStampId = ref<StampId>()
+const previewStampId = computed(
+  () => hoveredStampId.value ?? firstStampId.value
+)
+
+watch([selectedStampSet, () => filterState.query], () => {
+  hoveredStampId.value = undefined
+})
 
 const { recordStampUsage } = useStampRecommendations()
 
@@ -114,28 +121,36 @@ const onInputStamp = (id: StampId) => {
     filterInputRef.value?.focus()
   }
 }
-const onFilterEnter = () => {
-  const firstStamp = stamps.value[0]
-  if (!firstStamp) return
-  onInputStamp(firstStamp.id)
-}
 
-onMounted(validateCurrentStampSet)
+const onFilterEnter = () => {
+  if (firstStampId.value) onInputStamp(firstStampId.value)
+}
 </script>
 
 <style lang="scss" module>
 .container {
   @include background-primary;
-  width: 100%;
-  height: 320px;
-  max-width: 340px;
+
+  --picker-border: 2px;
+  --list-padding: 4px;
+
+  --grid-width: calc(10 * var(--stamp-size) + var(--scrollbar-width) + 1px);
+  --picker-width: min(
+    100%,
+    max(
+      340px,
+      var(--grid-width) + var(--list-padding) + 2 * var(--picker-border)
+    )
+  );
+
+  width: var(--picker-width);
   border-radius: 4px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   border: {
     style: solid;
-    width: 2px;
+    width: var(--picker-border);
     color: $theme-background-secondary-border;
   }
 }
@@ -150,11 +165,12 @@ onMounted(validateCurrentStampSet)
 .effectButton {
   margin-left: 8px;
 }
-.stampList {
-  padding-left: 4px;
-}
+.stampList,
 .effectSelector {
-  flex: 1 0;
+  height: calc(6 * var(--stamp-size));
+}
+.stampList {
+  padding-left: var(--list-padding);
 }
 .paletteSelector {
   flex-shrink: 0;

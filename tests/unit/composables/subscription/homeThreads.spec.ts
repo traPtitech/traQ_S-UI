@@ -12,6 +12,7 @@ import ChannelElementIcon from '/@/components/Main/NavigationBar/ChannelList/Cha
 import useNavigationSelectorEntry from '/@/components/Main/NavigationBar/composables/useNavigationSelectorEntry'
 import useChannelsWithNotification from '/@/composables/subscription/useChannelsWithNotification'
 import apis from '/@/lib/apis'
+import { rootChannelId } from '/@/lib/channelTree'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
@@ -31,7 +32,7 @@ const thread = createThreadDetail({ id, parentId, parentMessageId: 'message' })
 const parent = {
   id: parentId,
   name: 'general',
-  parentId: null,
+  parentId: rootChannelId,
   archived: false,
   force: false,
   topic: '',

@@ -1,6 +1,6 @@
 import type { ActivityTimelineMessage } from '@traptitech/traq'
 
-import { onMounted, ref, watch } from 'vue'
+import { onActivated, onMounted, ref, watch } from 'vue'
 
 import useMittListener from '/@/composables/utils/useMittListener'
 import apis from '/@/lib/apis'
@@ -44,6 +44,7 @@ const useActivityStream = () => {
         mode.value.perChannel
       )
       if (shared) return
+
       timeline.value = res
 
       timelineChannelMap.value = new Map(
@@ -52,22 +53,15 @@ const useActivityStream = () => {
     } catch {}
   }
 
-  // 一番最初に表示されたときに実行する
-  onMounted(async () => {
-    setTimelineStreamingState(mode.value.all)
-    await fetch()
-  })
+  onMounted(fetch)
 
-  watch(
-    mode,
-    (newMode, oldMode) => {
-      if (newMode.all !== oldMode.all) {
-        setTimelineStreamingState(newMode.all)
-      }
-      fetch()
-    },
-    { deep: true }
-  )
+  const subscribe = () => setTimelineStreamingState(mode.value.all)
+
+  // 再ログイン後もキャッシュされたタブの購読を復元する
+  onActivated(subscribe)
+
+  watch(() => mode.value.all, subscribe)
+  watch(mode, fetch, { deep: true })
 
   useMittListener(
     messageMitt,
@@ -137,6 +131,7 @@ const useActivityStream = () => {
 
     timeline.value[sameMessageIndex] = updatedMessage
   })
+
   useMittListener(messageMitt, 'deleteMessage', deletedMessageId => {
     const deletedMessage = timeline.value.find(
       ({ id }) => id === deletedMessageId
@@ -144,6 +139,7 @@ const useActivityStream = () => {
     if (!deletedMessage) return
 
     timeline.value = timeline.value.filter(({ id }) => id !== deletedMessageId)
+
     if (
       timelineChannelMap.value.get(deletedMessage.channelId)?.id ===
       deletedMessage.id
@@ -151,8 +147,9 @@ const useActivityStream = () => {
       timelineChannelMap.value.delete(deletedMessage.channelId)
     }
   })
+
   useMittListener(messageMitt, 'reconnect', async () => {
-    setTimelineStreamingState(mode.value.all)
+    subscribe()
     await fetch()
   })
 

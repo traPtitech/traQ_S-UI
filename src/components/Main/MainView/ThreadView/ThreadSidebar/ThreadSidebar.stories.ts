@@ -13,6 +13,7 @@ import { setup } from '@storybook/vue3-vite'
 import axios, { AxiosError, AxiosHeaders } from 'axios'
 
 import { initializeMeta } from '/@/lib/apis'
+import { rootChannelId } from '/@/lib/channelTree'
 import { useMeStore } from '/@/store/domain/me'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
@@ -195,7 +196,7 @@ const meta = {
           {
             id: parentId,
             name: 'team/SysAd/traQ/traQ',
-            parentId: null,
+            parentId: rootChannelId,
             archived: false,
             force: false,
             topic: '',

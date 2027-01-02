@@ -26,7 +26,7 @@
 import type { Ref } from 'vue'
 import { computed, ref, toRef } from 'vue'
 
-import { debounce, throttle } from 'throttle-debounce'
+import { useDebounceFn, useThrottleFn } from '@vueuse/core'
 
 import { useRenderKey } from '/@/composables/dom/useRenderKey'
 import useMessageInputStateAttachment from '/@/composables/messageInputState/useMessageInputStateAttachment'
@@ -75,16 +75,19 @@ const useDragDrop = (channelId: Ref<ChannelId>) => {
 
   /** ドラッグ終了判定するまでにdragoverが何ms開けばいいか */
   const dragoverResetDurationMs = 150
-  const resetDraggingState = debounce(dragoverResetDurationMs, () => {
+  const resetDraggingState = useDebounceFn(() => {
     isDragging.value = false
     isDragStartInside.value = false
-  })
-  const onDragOver = throttle(50, (event: DragEvent) => {
+  }, dragoverResetDurationMs)
+
+  const onDragOver = useThrottleFn((event: DragEvent) => {
     if (event.dataTransfer && hasFilesOrItems(event.dataTransfer)) {
       isDragging.value = true
     }
+
     resetDraggingState()
-  })
+  }, 50)
+
   return {
     canDrop,
     onDrop,

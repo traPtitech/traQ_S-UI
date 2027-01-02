@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { setup } from '@storybook/vue3-vite'
 
+import { rootChannelId } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 import type { ThreadChannelDetail } from '/@/store/entities/threads'
 import { useThreadsStore } from '/@/store/entities/threads'
@@ -22,7 +23,7 @@ const channels = [
   {
     id: 'thread-header-root',
     name: 'team',
-    parentId: null,
+    parentId: rootChannelId,
     children: ['thread-header-parent'],
     topic: '',
     archived: false,

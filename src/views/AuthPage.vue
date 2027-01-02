@@ -1,14 +1,15 @@
 <template>
-  <AuthenticateMainView :show="state.show" :type="type" />
+  <AuthenticateMainView :show="show" :type="type" />
 </template>
 
 <script lang="ts">
-import { computed, onMounted, reactive, watch } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import useRedirectParam from '/@/components/Authenticate/composables/useRedirectParam'
 import { RouteName } from '/@/router'
-import { useMeStore } from '/@/store/domain/me'
+
+import useLoginCheck from './composables/useLoginCheck'
 
 export type PageType =
   | RouteName.Login
@@ -18,21 +19,13 @@ export type PageType =
 
 const usePageSwitch = (props: { type: PageType }) => {
   const router = useRouter()
-  const { detail, fetchMe } = useMeStore()
   const { redirect } = useRedirectParam()
-  const state = reactive({
-    show: false
-  })
+  const show = ref(false)
 
-  const isConsent = computed(() => props.type === 'consent')
-
-  const updateState = async () => {
-    await fetchMe(false)
-    const isLoggedIn = detail.value !== undefined
-
-    if (isConsent.value) {
+  const applyLoginResult = (isLoggedIn: boolean) => {
+    if (props.type === RouteName.Consent) {
       if (isLoggedIn) {
-        state.show = true
+        show.value = true
         return
       }
 
@@ -50,19 +43,12 @@ const usePageSwitch = (props: { type: PageType }) => {
       return
     }
 
-    state.show = true
+    show.value = true
   }
 
-  onMounted(() => {
-    updateState()
-  })
-  watch(
-    () => props.type,
-    () => {
-      updateState()
-    }
-  )
-  return state
+  useLoginCheck(applyLoginResult, () => props.type)
+
+  return show
 }
 </script>
 
@@ -78,5 +64,5 @@ const props = withDefaults(
   }
 )
 
-const state = usePageSwitch(props)
+const show = usePageSwitch(props)
 </script>

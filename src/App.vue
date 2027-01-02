@@ -1,5 +1,15 @@
 <template>
-  <div :class="$style.app" :data-is-mobile="$boolAttr(isMobile)">
+  <div
+    :class="$style.app"
+    :data-is-mobile="$boolAttr(isMobile)"
+    :style="{ '--connection-banner-height': bannerHeight + 'px' }"
+    :data-connection-status="connectionStatus"
+  >
+    <ConnectionStatusBanner
+      ref="banner"
+      :class="$style.connectionBanner"
+      :status="connectionStatus"
+    />
     <router-view v-slot="{ Component }">
       <keep-alive>
         <component :is="Component" />
@@ -13,7 +23,7 @@
 
 <script lang="ts">
 import type { Ref } from 'vue'
-import { computed, watch, watchEffect } from 'vue'
+import { computed, useTemplateRef, watch, watchEffect } from 'vue'
 
 import useDocumentTitle from '/@/composables/document/useDocumentTitle'
 import useHtmlDataset from '/@/composables/document/useHtmlDataset'
@@ -80,14 +90,27 @@ ${Object.entries(style.value)
 </script>
 
 <script lang="ts" setup>
+import { useElementSize } from '@vueuse/core'
+
+import ConnectionStatusBanner from '/@/components/ConnectionStatusBanner.vue'
 import StampPickerContainer from '/@/components/Main/StampPicker/StampPickerContainer.vue'
 import ModalContainer from '/@/components/Modal/ModalContainer.vue'
 import ToastContainer from '/@/components/Toast/ToastContainer.vue'
+import { useConnectionStatus } from '/@/composables/useConnectionStatus'
+import { provideNotificationRegistration } from '/@/composables/useNotificationRegistration'
 import { useTelemetrySnapshots } from '/@/composables/useTelemetrySnapshots'
+import { ws } from '/@/lib/websocket'
 import { useFeatureFlagSettings } from '/@/store/app/featureFlagSettings'
+import { useMeStore } from '/@/store/domain/me'
 
+const banner = useTemplateRef('banner')
+const { height: bannerHeight } = useElementSize(banner)
+
+const { retrying } = useMeStore()
+const connectionStatus = useConnectionStatus(ws, retrying)
 const { featureFlags } = useFeatureFlagSettings()
 
+provideNotificationRegistration()
 useTelemetrySnapshots()
 
 watch(
@@ -116,6 +139,12 @@ useThemeStyleTag(themeVariables)
 </script>
 
 <style lang="scss" module>
+@property --connection-banner-offset {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 .app {
   @include background-secondary;
   position: fixed;
@@ -123,6 +152,23 @@ useThemeStyleTag(themeVariables)
   right: 0;
   width: 100%;
   height: 100%;
+  padding-top: var(--connection-banner-offset, 0px);
   padding-bottom: env(safe-area-inset-bottom);
+
+  &[data-connection-status] {
+    --connection-banner-offset: var(--connection-banner-height);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-eco-mode='false'] & {
+      transition: --connection-banner-offset 250ms ease;
+    }
+  }
+}
+
+.connectionBanner {
+  position: absolute;
+  inset: auto 0 100%;
+  transform: translateY(var(--connection-banner-offset, 0px));
 }
 </style>

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext"],
+    "types": ["bun"]
+  },
+  "include": [
+    "build/**/*.ts",
+    "scripts/**/*.ts",
+    "vite.config.ts",
+    "vite.local.config.ts",
+    "dev.config.ts",
+    "webmanifest.ts"
+  ]
+}

@@ -8,6 +8,8 @@ import {
 } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useQueryClient } from '@tanstack/vue-query'
+
 import { useRenderKey } from '/@/composables/dom/useRenderKey'
 import useNavigationController from '/@/composables/mainView/useNavigationController'
 import useChannelPath from '/@/composables/useChannelPath'
@@ -18,6 +20,7 @@ import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
 import { getFirstQuery } from '/@/lib/basic/url'
 import { getFirstParam } from '/@/lib/basic/url'
 import { isUUID } from '/@/lib/basic/uuid'
+import { fileMetaOptions } from '/@/queries/messageResources'
 import router, {
   RouteName,
   constructChannelPath,
@@ -50,7 +53,8 @@ const useRouteWatcher = () => {
     changePrimaryViewToDM,
     changePrimaryViewToClip
   } = useMainViewStore()
-  const { fetchMessage, fetchFileMetaData } = useMessagesStore()
+  const queryClient = useQueryClient()
+  const { fetchMessage } = useMessagesStore()
   const { restoringPromise, moveThreadDraft } = useMessageInputStateStore()
   const { channelPathStringToId, channelIdToLink, channelIdToPathString } =
     useChannelPath()
@@ -199,6 +203,18 @@ const useRouteWatcher = () => {
       return true
     }
 
+    if (channelsMap.value.has(pathOrId)) {
+      await context.wait(
+        router.replace({
+          path: channelIdToLink(id) as string,
+          query: route.query,
+          hash: route.hash
+        })
+      )
+      context.signal.throwIfAborted()
+      return true
+    }
+
     const { parentMessageId } = context.snapshot
     if (parentMessageId && isUUID(parentMessageId)) {
       const view = primaryView.value
@@ -307,7 +323,9 @@ const useRouteWatcher = () => {
   const onRouteChangedToFile = async (context: RouteContext) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const fileId = context.snapshot.idParam!
-    const file = await context.wait(fetchFileMetaData({ fileId }))
+    const file = await context.wait(
+      queryClient.query(fileMetaOptions(fileId)).catch(() => undefined)
+    )
     context.signal.throwIfAborted()
 
     if (!file) {
@@ -499,7 +517,9 @@ const useRouteWatcher = () => {
     }
 
     // 存在しないファイルでモーダルが一瞬開かないよう、取得後に開く
-    const file = await fetchFileMetaData({ fileId }).catch(() => undefined)
+    const file = await queryClient
+      .query(fileMetaOptions(fileId))
+      .catch(() => undefined)
     if (activeFileQuery.value !== fileId) {
       return
     }

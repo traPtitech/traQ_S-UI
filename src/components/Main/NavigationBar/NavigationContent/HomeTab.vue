@@ -173,12 +173,17 @@ const scrollMargins = useScrollMargins({
 </script>
 
 <style lang="scss" module>
+@use '../channel-list-layout' as *;
+
 .container {
+  @include channel-list-layout;
+
   height: 100%;
   overflow-y: auto;
   scrollbar-gutter: stable;
-  padding: 0 0 24px 8px;
+  padding-bottom: 24px;
 }
+
 .titleSection {
   padding-top: 24px;
 }

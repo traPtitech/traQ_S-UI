@@ -72,6 +72,11 @@ vi.mock('/@/store/domain/subscription', () => ({
 vi.mock('/@/store/entities/messages', () => ({
   useMessagesStore: () => ({
     messagesMap,
+    createMessageOwner: () => ({
+      add: vi.fn(),
+      delete: vi.fn(),
+      dispose: vi.fn()
+    }),
     extendMessagesMap: (messages: typeof mockThreadParentMessages) => {
       for (const message of messages) messagesMap.value.set(message.id, message)
     }

@@ -4,6 +4,7 @@ import { computed } from 'vue'
 
 import { isDefined } from '/@/lib/basic/array'
 import { compareStringInsensitive } from '/@/lib/basic/string'
+import { rootChannelId } from '/@/lib/channelTree'
 import { useChannelTree } from '/@/store/domain/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 import type { ChannelId } from '/@/types/entity-ids'
@@ -22,13 +23,13 @@ const useRelatedChannels = (props: { channelId: ChannelId }) => {
 
   const current = computed(() => channelsMap.value.get(props.channelId))
   const parent = computed(() => {
-    if (!current.value?.parentId) return
+    if (!current.value || current.value.parentId === rootChannelId) return
     return channelsMap.value.get(current.value.parentId)
   })
   const siblings = computed(() => {
     // ルート直下のチャンネルの場合はルート直下のチャンネル
     const sibs =
-      current.value?.parentId === null
+      current.value?.parentId === rootChannelId
         ? topLevelChannels.value
         : getParentChildrenChannels()
     return (

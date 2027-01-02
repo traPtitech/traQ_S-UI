@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import useChannelPath from '/@/composables/useChannelPath'
 import apis from '/@/lib/apis'
+import { rootChannelId } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useThreadsStore } from '/@/store/entities/threads'
 
@@ -13,7 +14,7 @@ const threadId = '10000000-0000-4000-8000-000000000002'
 const parent = {
   id: parentId,
   name: 'general',
-  parentId: null,
+  parentId: rootChannelId,
   archived: false,
   force: false,
   topic: '',

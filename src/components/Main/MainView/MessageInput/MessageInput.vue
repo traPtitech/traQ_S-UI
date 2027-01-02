@@ -20,7 +20,11 @@
       :class="$style.preview"
       :text="state.text"
     />
-    <MessageInputFileList :class="$style.fileList" :channel-id="channelId" />
+    <MessageInputFileList
+      :class="$style.fileList"
+      :attachments="state.attachments"
+      @remove="removeAttachmentAt"
+    />
     <div v-if="isArchived" :class="$style.inputContainer" data-is-archived>
       <AIcon :class="$style.controls" name="archive" mdi />
       <div>アーカイブチャンネルのため、投稿できません</div>
@@ -68,7 +72,6 @@ import { computed, ref, toRef, watch, watchEffect } from 'vue'
 import { $boolAttr } from '/@/bool-attr'
 import AIcon from '/@/components/UI/AIcon.vue'
 import useFocus from '/@/composables/dom/useFocus'
-import useMessageInputState from '/@/composables/messageInputState/useMessageInputState'
 import useMessageInputStateAttachment from '/@/composables/messageInputState/useMessageInputStateAttachment'
 import useResponsive from '/@/composables/useResponsive'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
@@ -100,18 +103,23 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   (e: 'clickToNewMessageButton'): void
-  (e: 'posted'): void
+  (e: 'posted', channelId: ChannelId): void
 }>()
 
 const { isMobile } = useResponsive()
 const channelId = toRef(props, 'channelId')
-const { state, isEmpty, isTextEmpty } = useMessageInputState(channelId)
 const { addErrorToast } = useToastStore()
-const { addAttachment: addStateAttachment } = useMessageInputStateAttachment(
-  channelId,
-  addErrorToast
-)
+
+const {
+  state,
+  isEmpty,
+  isTextEmpty,
+  addAttachment: addStateAttachment,
+  removeAttachmentAt
+} = useMessageInputStateAttachment(channelId, addErrorToast)
+
 const { addAttachment } = useAttachments(addStateAttachment)
+
 const { isModifierKeyPressed, onModifierKeyDown, onModifierKeyUp } =
   useModifierKey()
 const { sendWithModifierKey } = useBrowserSettings()
@@ -162,7 +170,8 @@ const { postMessage, isPosting, progress } = usePostMessage(
 defineExpose({ isPosting })
 
 const onPostMessage = async () => {
-  if (await postMessage()) emit('posted')
+  const target = channelId.value
+  if (await postMessage()) emit('posted', target)
 }
 
 const canPostMessage = computed(

@@ -10,6 +10,8 @@ import {
   mockThreads
 } from '/@/components/Main/MainView/ChannelView/ChannelSidebar/ChannelThreadsSidebar/threadList.fixtures'
 import MessageElement from '/@/components/Main/MainView/MessageElement/MessageElement.vue'
+import { legacyMessageObserverKey } from '/@/components/Main/MainView/MessagesScroller/legacy/observer'
+import { channelSource } from '/@/lib/timeline/sources'
 import type { WebSocketEvent } from '/@/lib/websocket/events'
 import { useMessagesStore } from '/@/store/entities/messages'
 import { useThreadsStore } from '/@/store/entities/threads'
@@ -41,9 +43,11 @@ vi.mock('/@/composables/useChannelPath', () => ({
 vi.mock('/@/composables/useResponsive', () => ({
   default: () => ({ isMobile: false })
 }))
-vi.mock('/@/composables/message/useEmbeddings', () => ({
-  default: () => ({
-    embeddingsState: { quoteMessageIds: [], fileIds: [], externalUrls: [] }
+vi.mock('/@/composables/message/useRenderedMessage', () => ({
+  useRenderedMessage: () => ({
+    quoteMessageIds: [],
+    fileIds: [],
+    externalUrls: []
   })
 }))
 vi.mock('/@/store/domain/me', () => ({
@@ -98,6 +102,7 @@ const mountParent = () => {
     global: {
       plugins: [boolAttr, pinia],
       provide: {
+        [legacyMessageObserverKey]: true,
         [routerKey]: { push },
         [routeLocationKey]: { path: '/channels/general' }
       },
@@ -217,11 +222,17 @@ test('checks the parent channel and preserves the link across late message respo
 test('keeps creation events received during the initial page request', async () => {
   const { messages, parent, thread } = setup()
   messages.messagesMap.value.clear()
-  getMessages.mockResolvedValueOnce({ data: [{ ...parent, threadId: null }] })
+  getMessages.mockResolvedValueOnce({
+    data: [{ ...parent, threadId: null }],
+    headers: {}
+  })
 
-  const page = messages.fetchChannelMessages(parent.channelId)
+  const page = channelSource(parent.channelId).initial(
+    new AbortController().signal,
+    true
+  )
   wsListener.emit('THREAD_CREATED', thread)
-  await page
+  messages.extendMessagesMap((await page).messages)
 
   expect(messages.messagesMap.value.get(parent.id)?.threadId).toBe(thread.id)
   expect(wsListener.all.get('THREAD_CREATED')).toHaveLength(1)

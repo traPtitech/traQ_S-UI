@@ -1,7 +1,7 @@
 import type { ShallowRef } from 'vue'
 import { ref, watch } from 'vue'
 
-import { throttle } from 'throttle-debounce'
+import { useThrottleFn } from '@vueuse/core'
 
 const useScrollPosition = (targetRef: ShallowRef<HTMLElement | null>) => {
   const scrollTop = ref(0)
@@ -12,11 +12,11 @@ const useScrollPosition = (targetRef: ShallowRef<HTMLElement | null>) => {
     }
   })
 
-  const onScroll = throttle(16, () => {
+  const onScroll = useThrottleFn(() => {
     if (targetRef.value) {
       scrollTop.value = targetRef.value.scrollTop
     }
-  })
+  }, 16)
 
   return { scrollTop, onScroll }
 }

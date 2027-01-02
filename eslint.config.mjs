@@ -154,13 +154,13 @@ export default [
     }
   },
   {
-    files: ['**/public/**/*.js', '**/build/**/*.js'],
+    files: ['**/public/**/*.js'],
     rules: {
       'no-undef': 'off'
     }
   },
   {
-    files: ['**/tests/e2e/**/*.{js,cjs,jsx,ts,tsx}', 'scripts/**/*.mjs'],
+    files: ['**/tests/e2e/**/*.{js,cjs,jsx,ts,tsx}'],
 
     languageOptions: {
       globals: {

@@ -64,9 +64,8 @@ import useCopyLink from '/@/composables/contextMenu/useCopyLink'
 import usePinToggler from '/@/composables/contextMenu/usePinToggler'
 import useSearchLink from '/@/composables/contextMenu/useSearchLink'
 import { useCloseOnMainViewInactive } from '/@/composables/mainView/useMainViewActivity'
+import { useRetainedMessage } from '/@/composables/message/useRetainedMessage'
 import useCopyText from '/@/composables/toast/useCopyText'
-import useExecWithToast from '/@/composables/toast/useExecWithToast'
-import apis from '/@/lib/apis'
 import type { Point } from '/@/lib/basic/point'
 import { replaceBack } from '/@/lib/markdown/internalLinkUnembedder'
 import { useMeStore } from '/@/store/domain/me'
@@ -76,24 +75,27 @@ import { useModalStore } from '/@/store/ui/modal'
 import type { MessageId } from '/@/types/entity-ids'
 import type { MaybePromise } from '/@/types/utility'
 
+import useDeleteMessage from './composables/useDeleteMessage'
+
 const useMessageChanger = (messageId: Ref<MessageId>) => {
-  const { execWithToast } = useExecWithToast()
-  const { editingMessageId } = useMessageEditingStateStore()
+  const { startEditing } = useMessageEditingStateStore()
+  const { deleteMessage: deleteMessageWithConfirm } = useDeleteMessage(
+    messageId,
+    {
+      confirmText: '本当にメッセージを削除しますか？',
+      errorText: 'メッセージの削除に失敗しました',
+      successText: 'メッセージを削除しました'
+    }
+  )
 
   const editMessage = () => {
-    editingMessageId.value = messageId.value
+    startEditing(messageId.value)
   }
-  const deleteMessage = () => {
-    if (!confirm('本当にメッセージを削除しますか？')) return
 
-    execWithToast(
-      'メッセージを削除しました',
-      'メッセージの削除に失敗しました',
-      async () => {
-        await apis.deleteMessage(messageId.value)
-      }
-    )
+  const deleteMessage = () => {
+    void deleteMessageWithConfirm()
   }
+
   return { editMessage, deleteMessage }
 }
 
@@ -143,12 +145,10 @@ const { showWidgetCopyButton, enableSearch } = window.traQConfig
 
 const messageId = toRef(props, 'messageId')
 const { myId } = useMeStore()
-const { messagesMap } = useMessagesStore()
+const message = useRetainedMessage(() => messageId.value)
 
-const isPinned = computed(() => messagesMap.value.get(messageId.value)?.pinned)
-const isMine = computed(
-  () => messagesMap.value.get(messageId.value)?.userId === myId.value
-)
+const isPinned = computed(() => message.value?.pinned)
+const isMine = computed(() => message.value?.userId === myId.value)
 
 const { copyLink, copyEmbedded } = useCopyLink(messageId)
 const { searchLink } = useSearchLink(messageId)

@@ -211,7 +211,7 @@ $bgLeftShift: 8px;
   display: flex;
   height: $elementHeight;
   padding-left: calc(24px + var(--channel-indent));
-  padding-right: 4px;
+  padding-right: var(--channel-row-end);
   margin-left: $bgLeftShift;
   z-index: 0;
   &[data-is-inactive] {

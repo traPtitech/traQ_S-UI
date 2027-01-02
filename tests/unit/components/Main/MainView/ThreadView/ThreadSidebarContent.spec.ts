@@ -9,6 +9,7 @@ import boolAttr from '/@/bool-attr'
 import ThreadSidebarContent from '/@/components/Main/MainView/ThreadView/ThreadSidebar/ThreadSidebarContent.vue'
 import ThreadSidebarUsers from '/@/components/Main/MainView/ThreadView/ThreadSidebar/ThreadSidebarUsers.vue'
 import apis from '/@/lib/apis'
+import { rootChannelId } from '/@/lib/channelTree'
 import { wsListener } from '/@/lib/websocket'
 import type { WebSocketEvent } from '/@/lib/websocket/events'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -70,7 +71,7 @@ beforeEach(() => {
   useChannelsStore(pinia).channelsMap.value.set('parent', {
     id: 'parent',
     name: 'parent',
-    parentId: null,
+    parentId: rootChannelId,
     archived: false,
     force: false,
     topic: '',

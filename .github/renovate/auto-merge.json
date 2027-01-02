@@ -11,7 +11,7 @@
     },
     {
       "description": "Keep unattended updates on dedicated branches, separate from reviewed updates",
-      "matchManagers": ["npm"],
+      "matchManagers": ["bun"],
       "matchDepTypes": ["devDependencies"],
       "matchPackageNames": [
         "@types/**",

@@ -56,15 +56,16 @@ export const test = base.extend<{
       )
 
       const view = fixture.view ?? 'channels'
-      const scroller =
-        view === 'channels'
-          ? page.getByTestId('channels-tab').getByRole('region', {
-              name: 'チャンネル一覧'
-            })
-          : page.getByTestId(`${view}-scroll`)
+      const navigation = page.getByTestId('navigation-content')
+      const scroller = {
+        channels: navigation.getByRole('region', { name: 'チャンネル一覧' }),
+        home: navigation.locator(':scope > *'),
+        tree: page.getByTestId('tree-scroll')
+      }[view]
+
       await expect(scroller.locator('[data-key]').first()).toBeVisible()
 
-      if (fixture.view !== 'home') {
+      if (view !== 'home') {
         await expect
           .poll(async () => {
             const sample = await scroller.evaluate(sampleRows)

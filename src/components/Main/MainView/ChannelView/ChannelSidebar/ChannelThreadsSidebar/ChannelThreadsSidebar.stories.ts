@@ -22,6 +22,7 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import { expect, fireEvent, userEvent, within } from 'storybook/test'
 
 import { initializeMeta } from '/@/lib/apis'
+import { rootChannelId } from '/@/lib/channelTree'
 import { useMeStore } from '/@/store/domain/me'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
 import { useChannelsStore } from '/@/store/entities/channels'
@@ -88,7 +89,7 @@ const meta = {
       channels.channelsMap.value.set(channelId, {
         id: channelId,
         name: channelId,
-        parentId: null,
+        parentId: rootChannelId,
         children: [],
         topic: '',
         archived: false,

@@ -17,6 +17,7 @@ const dmChannelsMap = ref(new Map([['dm', {}]]))
 
 vi.mock('vue', async importOriginal => ({
   ...(await importOriginal<typeof Vue>()),
+  onActivated: vi.fn(),
   onMounted: vi.fn()
 }))
 

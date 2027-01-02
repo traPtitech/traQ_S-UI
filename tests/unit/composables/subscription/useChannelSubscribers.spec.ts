@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import useChannelSubscribers from '/@/composables/subscription/useChannelSubscribers'
 import apis from '/@/lib/apis'
+import { rootChannelId } from '/@/lib/channelTree'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useThreadsStore } from '/@/store/entities/threads'
 
@@ -32,7 +33,7 @@ const threadId = 'thread'
 const channel = {
   id: parentId,
   name: 'parent',
-  parentId: null,
+  parentId: rootChannelId,
   archived: false,
   force: false,
   topic: '',

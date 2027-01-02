@@ -5,7 +5,11 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import { channelIdToPathString } from '/@/lib/channel'
 import type { ChannelTree } from '/@/lib/channelTree'
-import { constructTree, rootChannelId } from '/@/lib/channelTree'
+import {
+  constructTree,
+  createRootChannel,
+  rootChannelId
+} from '/@/lib/channelTree'
 import router, { rewriteChannelLocation } from '/@/router'
 import { entityMitt } from '/@/store/entities/mitt'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
@@ -39,7 +43,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
 
   const topLevelChannels = computed(() =>
     [...channelsStore.channelsMap.value.values()].filter(
-      channel => channel.parentId === undefined || channel.parentId === null
+      channel => channel.parentId === rootChannelId
     )
   )
   const forcedChannels = computed(() =>
@@ -53,13 +57,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
     const tree = {
       children:
         constructTree(
-          {
-            id: rootChannelId,
-            name: '',
-            parentId: null,
-            archived: false,
-            children: topLevelChannelIds
-          },
+          createRootChannel(topLevelChannelIds),
           // constructTreeは重いのと内部ではreactiveである必要がないのでtoRawする
           toRaw(channelsStore.channelsMap.value)
         )?.children ?? []
@@ -76,13 +74,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
     const tree = {
       children:
         constructTree(
-          {
-            id: rootChannelId,
-            name: '',
-            parentId: null,
-            archived: false,
-            children: topLevelChannelIds
-          },
+          createRootChannel(topLevelChannelIds),
           // constructTreeは重いのと内部ではreactiveである必要がないのでtoRawする
           toRaw(channelsStore.channelsMap.value),
           toRaw(subscribedOrForceChannels)
@@ -96,13 +88,7 @@ const useChannelTreePinia = defineStore('domain/channelTree', () => {
     const tree = {
       children:
         constructTree(
-          {
-            id: rootChannelId,
-            name: '',
-            parentId: null,
-            archived: false,
-            children: topLevelChannelIds
-          },
+          createRootChannel(topLevelChannelIds),
           // constructTreeは重いのと内部ではreactiveである必要がないのでtoRawする
           toRaw(channelsStore.channelsMap.value),
           toRaw(starredChannelSet.value)

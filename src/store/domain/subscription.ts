@@ -11,15 +11,17 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { createMutex } from '/@/lib/basic/async'
+import { timestampMicros } from '/@/lib/basic/date'
 import { checkBadgeAPISupport } from '/@/lib/dom/browser'
 import { detectMentionOfMe } from '/@/lib/markdown/detector'
+import { compareMessagePosition } from '/@/lib/messagePosition'
 import { removeNotification } from '/@/lib/notification/notification'
 import { wsListener } from '/@/lib/websocket'
+import type { MessageReadEvent } from '/@/lib/websocket/events'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { messageMitt } from '/@/store/entities/messages'
 import { useThreadsStore } from '/@/store/entities/threads'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useTrueChangedPromise } from '/@/store/utils/promise'
 import type {
   ChannelId,
   DMChannelId,
@@ -38,6 +40,11 @@ export type UnreadChannelState = Pick<
   | 'updatedAt'
   | 'oldestMessageId'
 >
+
+const oldestPosition = (unread: UnreadChannelState) => ({
+  id: unread.oldestMessageId,
+  createdAt: unread.since
+})
 
 const isBadgingAPISupported = checkBadgeAPISupport()
 
@@ -68,7 +75,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   )
 
   // 既読化した時点で、それ以前に開始した非同期の未読判定を破棄する。
-  const pendingUnread = new Map<ChannelId, { count: number }>()
+  const pendingUnread = new Map<ChannelId, Set<Message>>()
   watch(
     () => Array.from(viewStatesStore.monitoringChannels.value),
     ids => {
@@ -78,10 +85,6 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
   )
 
   const unreadChannelsMapFetched = ref(false)
-
-  const unreadChannelsMapInitialFetchPromise = useTrueChangedPromise(
-    unreadChannelsMapFetched
-  )
 
   const setUnreadChannelsMap = (
     newUnreadChannelsMap: Map<ChannelId, UnreadChannelState>
@@ -96,20 +99,24 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     message: Readonly<Message>,
     noticeable: boolean
   ) => {
-    if (unreadChannelsMap.value.has(message.channelId)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      const oldUnreadChannel = unreadChannelsMap.value.get(message.channelId)!
+    const current = unreadChannelsMap.value.get(message.channelId)
+
+    if (current) {
+      const first = oldestPosition(current)
+      const oldest =
+        compareMessagePosition(message, first) < 0 ? message : first
+
       unreadChannelsMap.value.set(message.channelId, {
-        ...oldUnreadChannel,
-        count: oldUnreadChannel.count + 1,
-        noticeable: oldUnreadChannel.noticeable || noticeable,
-        ...(Date.parse(message.createdAt) < Date.parse(oldUnreadChannel.since)
-          ? { since: message.createdAt, oldestMessageId: message.id }
-          : {}),
+        ...current,
+        count: current.count + 1,
+        noticeable: current.noticeable || noticeable,
+        since: oldest.createdAt,
+        oldestMessageId: oldest.id,
         updatedAt:
-          Date.parse(message.createdAt) > Date.parse(oldUnreadChannel.updatedAt)
+          timestampMicros(message.createdAt) >
+          timestampMicros(current.updatedAt)
             ? message.createdAt
-            : oldUnreadChannel.updatedAt
+            : current.updatedAt
       })
     } else {
       unreadChannelsMap.value.set(message.channelId, {
@@ -128,28 +135,104 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
    * 既読になったイベントを受け取ったときに利用
    */
   const deleteUnreadChannel = (channelId: ChannelId) => {
-    pendingUnread.delete(channelId)
     unreadChannelsMap.value.delete(channelId)
     updateBadge(unreadChannelsMap.value)
     removeNotification(channelId)
   }
 
-  /**
-   * 既読にするときに利用
-   */
-  const deleteUnreadChannelWithSend = async (channelId: ChannelId) => {
-    pendingUnread.delete(channelId)
-    // 未読を取得していないと未読を表示できないため (また既読にできないため)
-    await unreadChannelsMapInitialFetchPromise
+  const pendingReads = new WeakSet<UnreadChannelState>()
+  const reconciling = new WeakMap<UnreadChannelState, string>()
 
-    const isUnreadChannel = unreadChannelsMap.value.has(channelId)
-    if (isUnreadChannel) {
-      // チャンネルを既読にする
-      // (サーバーから削除すればwsから変更を受け取ることでローカルも変更される)
-      apis.readChannel(channelId)
-      // ただし他端末で閲覧中の場合は未読に追加されないので
-      // 既読イベントが送信されてこないのでローカルでも既読にする
-      deleteUnreadChannel(channelId)
+  const applyRead = async ({ id, until }: MessageReadEvent): Promise<void> => {
+    const pending = pendingUnread.get(id)
+    if (pending) {
+      for (const message of pending) {
+        if (!until || compareMessagePosition(message, until) <= 0) {
+          pending.delete(message)
+        }
+      }
+    }
+
+    const unread = unreadChannelsMap.value.get(id)
+    if (!unread) return
+
+    if (
+      !until ||
+      timestampMicros(unread.updatedAt) < timestampMicros(until.createdAt)
+    ) {
+      deleteUnreadChannel(id)
+      return
+    }
+
+    if (compareMessagePosition(oldestPosition(unread), until) > 0) return
+
+    if (unread.count === 1) {
+      deleteUnreadChannel(id)
+      return
+    }
+
+    // 未読の集計だけでは境界より後の件数と最初の ID を特定できない。
+    return refreshUnreadChannel(id, until)
+  }
+
+  const refreshUnreadChannel = async (
+    id: ChannelId,
+    until?: MessageReadEvent['until']
+  ): Promise<void> => {
+    const unread = unreadChannelsMap.value.get(id)
+    if (!unread) return
+
+    if (until) {
+      if (reconciling.get(unread) === until.id) return
+      reconciling.set(unread, until.id)
+    } else if (reconciling.has(unread)) return
+
+    try {
+      const { data } = await apis.getMyUnreadChannels()
+      if (reconciling.get(unread) !== until?.id) return
+
+      // 新着で集計が変わった場合は、現在の未読に既読分が残っているか判定し直す。
+      if (unreadChannelsMap.value.get(id) !== unread) {
+        if (until) return applyRead({ id, until })
+        return
+      }
+
+      const remaining = data.find(channel => channel.channelId === id)
+      if (!remaining) {
+        deleteUnreadChannel(id)
+        return
+      }
+
+      unreadChannelsMap.value.set(id, remaining)
+      updateBadge(unreadChannelsMap.value)
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('未読の再取得に失敗しました', error)
+    } finally {
+      if (until && reconciling.get(unread) === until.id) {
+        reconciling.delete(unread)
+      }
+    }
+  }
+
+  const readThrough = async ({
+    channelId,
+    id,
+    createdAt
+  }: Pick<Message, 'channelId' | 'id' | 'createdAt'>) => {
+    const unread = unreadChannelsMap.value.get(channelId)
+    if (!unread || pendingReads.has(unread)) return
+
+    pendingReads.add(unread)
+
+    try {
+      await apis.readChannel(channelId, id)
+      await applyRead({ id: channelId, until: { id, createdAt } })
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('チャンネルの既読処理に失敗しました', error)
+    } finally {
+      pendingReads.delete(unread)
     }
   }
 
@@ -404,9 +487,7 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
       : getSubscriptionLevel(thread.parentId)
   }
 
-  wsListener.on('MESSAGE_READ', ({ id }) => {
-    deleteUnreadChannel(id)
-  })
+  wsListener.on('MESSAGE_READ', applyRead)
 
   wsListener.on('reconnect', () => {
     fetchUnreadChannels({ ignoreCache: true })
@@ -483,21 +564,24 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
 
   messageMitt.on('addMessage', ({ message, isCiting }) => {
     const id = message.channelId
-    const pending = pendingUnread.get(id) ?? { count: 0 }
+    const pending = pendingUnread.get(id) ?? new Set<Message>()
     pendingUnread.set(id, pending)
-    const isCurrent = () => pendingUnread.get(id) === pending
-    pending.count++
+    pending.add(message)
+    const isCurrent = () =>
+      pendingUnread.get(id) === pending && pending.has(message)
     void checkUnread(message, isCiting, isCurrent)
       .catch(() => undefined)
       .finally(() => {
-        pending.count--
-        if (!pending.count && isCurrent()) pendingUnread.delete(id)
+        pending.delete(message)
+        if (!pending.size && pendingUnread.get(id) === pending) {
+          pendingUnread.delete(id)
+        }
       })
   })
 
   return {
+    unreadChannelsMapFetched,
     unreadChannelsMap,
-    unreadChannelsMapInitialFetchPromise,
     subscriptionMap,
     threadSubscriptionMap,
     threadSubscriptionLoadState,
@@ -515,7 +599,8 @@ const useSubscriptionStorePinia = defineStore('domain/subscription', () => {
     saveThreadSubscriptionDefaultLevel,
     getEffectiveSubscriptionLevel,
     subscribedChannels,
-    deleteUnreadChannelWithSend,
+    readThrough,
+    refreshUnreadChannel,
     fetchUnreadChannels,
     isChannelSubscribed,
     fetchSubscriptions,
