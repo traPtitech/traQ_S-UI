@@ -1,5 +1,5 @@
 <template>
-  <section v-if="userGroupsMapFetched">
+  <section v-if="userGroupsAvailable">
     <ProfileHeader text="所属班" />
     <template v-if="teamGroups.length === 0">
       所属している班はありません
@@ -28,7 +28,8 @@ const props = defineProps<{
   userId: string
 }>()
 
-const { getTeamGroupsByUserId, userGroupsMapFetched } = useGroupsStore()
+const { getTeamGroupsByUserId, available: userGroupsAvailable } =
+  useGroupsStore()
 const teamGroups = computed(() => getTeamGroupsByUserId(props.userId))
 </script>
 

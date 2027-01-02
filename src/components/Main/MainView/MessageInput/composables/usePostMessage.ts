@@ -1,7 +1,8 @@
-import { computed, ref, unref } from 'vue'
+import { computed, inject, ref, unref } from 'vue'
 
 import type { AxiosProgressEvent } from 'axios'
 
+import { postPreparationKey } from '/@/composables/messageInputState/postPreparation'
 import useMessageInputStateStatic from '/@/composables/messageInputState/useMessageInputStateStatic'
 import useChannelPath from '/@/composables/useChannelPath'
 import apis, { buildFilePathForPost, formatResizeError } from '/@/lib/apis'
@@ -12,6 +13,7 @@ import { isEmbeddedLink } from '/@/lib/markdown/markdown'
 import { MESSAGE_MAX_LENGTH } from '/@/lib/validate'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useGroupsStore } from '/@/store/entities/groups'
+import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 import type {
   Attachment,
@@ -20,9 +22,7 @@ import type {
 import { useToastStore } from '/@/store/ui/toast'
 import type { ChannelId } from '/@/types/entity-ids'
 
-/**
- * @param progress アップロード進行状況 0～1
- */
+/** アップロードの進捗を 0〜1 の割合で通知 */
 type ProgressCallback = (progress: number) => void
 
 const uploadAttachments = async (
@@ -34,9 +34,7 @@ const uploadAttachments = async (
   for (const [i, attachment] of attachments.entries()) {
     responses.push(
       await apis.postFile(attachment.file, channelId, {
-        /**
-         * https://github.com/axios/axios#request-config
-         */
+        // https://github.com/axios/axios#request-config
         onUploadProgress(e: AxiosProgressEvent) {
           if (e.total === undefined || e.total === 0) return
           onProgress((i + e.loaded / e.total) / attachments.length)
@@ -73,17 +71,30 @@ export const createContent = async (
   return joinContents('\n\n', [embeddedText, embeddedUrls])
 }
 
+/**
+ * 入力中の本文と添付ファイルを指定のチャンネルに投稿
+ *
+ * 準備中の操作による遅延送信を防ぐためボタンとキーボードで同じ条件を確認
+ *
+ * @param inputStateKey 共有画面などで投稿先と下書きの保存先を分けるためのキー
+ */
 const usePostMessage = (
   channelId: MessageInputStateKey,
   inputStateKey = channelId
 ) => {
+  const preparation = inject(postPreparationKey, null)
   const { getMessageInputState } = useMessageInputStateStatic()
   const { channelPathStringToId, channelIdToShortPathString } = useChannelPath()
   const { addErrorToast } = useToastStore()
-  const { bothChannelsMapInitialFetchPromise, channelsMap } = useChannelsStore()
-  const { usersMapInitialFetchPromise, findUserByName } = useUsersStore()
-  const { userGroupsMapInitialFetchPromise, getUserGroupByName } =
+  const {
+    channelsMap,
+    available: channelsAvailable,
+    isChannelUpdating
+  } = useChannelsStore()
+  const { findUserByName, available: usersAvailable } = useUsersStore()
+  const { getUserGroupByName, available: userGroupsAvailable } =
     useGroupsStore()
+  const { available: stampsAvailable } = useStampsStore()
 
   const isForce = computed(() => channelsMap.value.get(unref(channelId))?.force)
   const confirmString = computed(
@@ -97,50 +108,63 @@ const usePostMessage = (
   const isPosting = ref(false)
   const progress = ref(0)
 
+  const draft = computed(() => getMessageInputState(inputStateKey))
+  const postReadiness = computed(() => {
+    // 本文が空なら Markdown のリンク判定を省けるためスタンプの取得を待たずに投稿可能
+    const needsStamps = draft.value.state.text.trimEnd() !== ''
+    if (
+      usersAvailable.value &&
+      userGroupsAvailable.value &&
+      channelsAvailable.value &&
+      !isChannelUpdating(unref(channelId)) &&
+      (!needsStamps || stampsAvailable.value)
+    ) {
+      return 'ready'
+    }
+
+    return preparation?.hasFailed(needsStamps) ? 'failed' : 'loading'
+  })
+
+  const canPostMessage = computed(
+    () =>
+      postReadiness.value === 'ready' &&
+      !isPosting.value &&
+      !draft.value.isEmpty &&
+      unref(channelId) !== nilUuid
+  )
+
   const postMessage = async () => {
-    // awaitによって変化しないようにあえてリアクティブでないものを取得する
-    const { state, isEmpty, clearState } = getMessageInputState(inputStateKey)
-    // awaitの前でunrefしておかないと別のチャンネルに投稿されうる
+    if (!canPostMessage.value) return false
+
+    // 送信中にチャンネルが切り替わっても投稿先と下書きの対応を維持
+    const { state, clearState } = draft.value
     const cId = unref(channelId)
 
-    if (isPosting.value || isEmpty) return false
+    if (isForce.value && !confirm(confirmString.value)) return false
 
-    if (isForce.value && !confirm(confirmString.value)) {
-      // 強制通知チャンネルでconfirmをキャンセルしたときは何もしない
-      return false
-    }
-
-    await Promise.all([
-      usersMapInitialFetchPromise,
-      userGroupsMapInitialFetchPromise,
-      bothChannelsMapInitialFetchPromise
-    ])
-
-    const embeddedText = embedInternalLink(state.text, {
-      getUser: findUserByName,
-      getGroup: getUserGroupByName,
-      getChannel: path => {
-        try {
-          const id = channelPathStringToId(path)
-          return { id }
-        } catch {
-          return undefined
-        }
-      }
-    })
-
-    const dummyFileUrls = state.attachments.map(() =>
-      buildFilePathForPost(nilUuid)
-    )
-    const dummyText = await createContent(embeddedText, dummyFileUrls)
-    if (countLength(dummyText) > MESSAGE_MAX_LENGTH) {
-      addErrorToast('メッセージが長すぎます')
-      return
-    }
-
-    let posted = false
+    isPosting.value = true
     try {
-      isPosting.value = true
+      const embeddedText = embedInternalLink(state.text, {
+        getUser: findUserByName,
+        getGroup: getUserGroupByName,
+        getChannel: path => {
+          try {
+            const id = channelPathStringToId(path)
+            return { id }
+          } catch {
+            return undefined
+          }
+        }
+      })
+
+      const dummyFileUrls = state.attachments.map(() =>
+        buildFilePathForPost(nilUuid)
+      )
+      const dummyText = await createContent(embeddedText, dummyFileUrls)
+      if (countLength(dummyText) > MESSAGE_MAX_LENGTH) {
+        addErrorToast('メッセージが長すぎます')
+        return false
+      }
 
       const fileUrls = await uploadAttachments(state.attachments, cId, p => {
         progress.value = p
@@ -151,19 +175,26 @@ const usePostMessage = (
       })
 
       clearState()
-      posted = true
+      return true
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error('メッセージ送信に失敗しました', e)
 
       addErrorToast(formatResizeError(e, 'メッセージ送信に失敗しました'))
+      return false
     } finally {
       isPosting.value = false
       progress.value = 0
     }
-    return posted
   }
-  return { postMessage, isPosting, progress }
+  return {
+    postMessage,
+    isPosting,
+    progress,
+    canPostMessage,
+    postReadiness,
+    retryPreparation: preparation?.retry
+  }
 }
 
 export default usePostMessage

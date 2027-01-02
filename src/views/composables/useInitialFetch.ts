@@ -1,4 +1,4 @@
-import { onScopeDispose, watch } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { prepareMarkdown } from '/@/lib/markdown/markdown'
@@ -6,87 +6,53 @@ import { wsListener } from '/@/lib/websocket'
 import { RouteName } from '/@/router'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useChannelMessagesCache } from '/@/store/domain/channelMessagesCache'
-import { useMeStore } from '/@/store/domain/me'
 import { useRoomsStore } from '/@/store/domain/rooms'
-import { useStampHistory } from '/@/store/domain/stampHistory'
-import { useStampRecommendations } from '/@/store/domain/stampRecommendations'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useViewStatesStore } from '/@/store/domain/viewStates'
-import { useChannelsStore } from '/@/store/entities/channels'
 import { useClipFoldersStore } from '/@/store/entities/clipFolders'
-import { useGroupsStore } from '/@/store/entities/groups'
-import { useStampPalettesStore } from '/@/store/entities/stampPalettes'
-import { useStampsStore } from '/@/store/entities/stamps'
-import { useUsersStore } from '/@/store/entities/users'
 
-import useRequireLogin from './useRequireLogin'
+import { usePostMessageTasks } from './usePostMessageTasks'
+import { useStartupSession } from './useStartupSession'
+import { useStartupTasks } from './useStartupTasks'
 
-const useInitialFetch = (afterLoginCheck: () => void) => {
+/**
+ * ログイン確認後に初期表示用とバックグラウンド用のデータ取得を段階的に開始
+ *
+ * 必要なデータの到着は各画面で待つ
+ *
+ * @param afterLoginCheck 初回取得の開始直後に呼ぶ画面初期化処理
+ */
+const useInitialFetch = (
+  afterLoginCheck: (channelStartup: Promise<void>) => void
+) => {
   const route = useRoute()
   const { prefetchLatest } = useChannelMessagesCache()
-  const { authenticatedUserId } = useMeStore()
   const { preferredChannelId } = useBrowserSettings()
-  const { fetchUsers } = useUsersStore()
-  const { fetchUserGroups } = useGroupsStore()
-  const { fetchChannels } = useChannelsStore()
-  const { fetchStamps } = useStampsStore()
-  const { fetchStampPalettes } = useStampPalettesStore()
-  const { fetchClipFolders } = useClipFoldersStore()
-  const { fetchUnreadChannels, fetchSubscriptions } = useSubscriptionStore()
-  const { fetchViewStates } = useViewStatesStore()
-  const { fetchStampHistory } = useStampHistory()
-  const { fetchStampRecommendations } = useStampRecommendations()
-  const { fetchStarredChannels } = useStarredChannels()
-  const { fetchRooms } = useRoomsStore()
 
-  // 本文の Markdown 描画にはユーザー・グループ・スタンプも必要。
+  const tasks = useStartupTasks()
+  const { start, waitForCompletion, retryFailed, isFailed } = tasks
+  const { channels, posting, picker } = usePostMessageTasks(tasks)
+  const clips = useClipFoldersStore()
+
   const immediate = [
-    fetchChannels,
-    fetchUsers,
-    fetchUserGroups,
-    fetchStamps,
+    ...posting,
     prepareMarkdown,
-    fetchUnreadChannels,
-    fetchSubscriptions,
-    fetchViewStates
+    useUnreadStore(),
+    useSubscriptionStore(),
+    useViewStatesStore()
   ]
-  const background = [
-    fetchStarredChannels,
-    fetchClipFolders,
-    fetchRooms,
-    fetchStampHistory,
-    fetchStampRecommendations,
-    fetchStampPalettes
-  ]
+  const background = [useStarredChannels(), clips, useRoomsStore(), ...picker]
 
-  const start = (tasks: (() => Promise<void>)[]) => {
-    for (const fetch of tasks) {
-      // eslint-disable-next-line no-console
-      void fetch().catch(console.error)
-    }
-  }
+  const hasStartupError = computed(
+    () =>
+      posting.some(isFailed) ||
+      isFailed(prepareMarkdown) ||
+      (route.name === RouteName.ClipFolders && isFailed(clips))
+  )
 
-  let initialized = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-
-  const cancel = () => {
-    clearTimeout(timer)
-    timer = undefined
-    wsListener.off('ready', runBackground)
-  }
-
-  const runBackground = () => {
-    cancel()
-    start(background)
-  }
-
-  onScopeDispose(cancel)
-
-  const initialize = () => {
-    if (initialized) return
-    initialized = true
-
+  useStartupSession(tasks, () => {
     if (
       route.name === RouteName.Index &&
       !route.query['message'] &&
@@ -96,28 +62,27 @@ const useInitialFetch = (afterLoginCheck: () => void) => {
     }
 
     start(immediate)
-    if (route.name === RouteName.ClipFolders) start([fetchClipFolders])
+    if (route.name === RouteName.ClipFolders) start([clips])
 
-    // WS が使えない環境でも初期表示に不要な一覧を取得する。
+    const cancelBackground = () => {
+      clearTimeout(timer)
+      wsListener.off('ready', runBackground)
+    }
+
+    const runBackground = () => {
+      cancelBackground()
+      start(background)
+    }
+
+    // WS の接続が遅れた場合もタイマーでバックグラウンド取得を開始
+    const timer = setTimeout(runBackground, 500)
     wsListener.on('ready', runBackground)
-    timer = setTimeout(runBackground, 500)
-    afterLoginCheck()
-  }
+    afterLoginCheck(waitForCompletion(channels))
 
-  watch(
-    authenticatedUserId,
-    (userId, previous) => {
-      const wasInitialized = initialized
-      cancel()
-      initialized = false
+    return cancelBackground
+  })
 
-      // 別タブでのアカウント切り替えはルート遷移を伴わない。
-      if (wasInitialized && previous && userId) initialize()
-    },
-    { flush: 'sync' }
-  )
-
-  useRequireLogin(initialize)
+  return { hasStartupError, retryFailed }
 }
 
 export default useInitialFetch

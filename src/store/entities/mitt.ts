@@ -19,7 +19,6 @@ export type EntityEventMap = {
   updateChannel: {
     newChannel: NormalizedChannel
     oldChannel: NormalizedChannel
-    oldPath: string
   }
   deleteChannel: void
 

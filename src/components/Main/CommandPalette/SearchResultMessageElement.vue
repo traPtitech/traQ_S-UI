@@ -61,12 +61,12 @@ import AIcon from '/@/components/UI/AIcon.vue'
 import MarkdownContent from '/@/components/UI/MarkdownContent.vue'
 import UserIcon from '/@/components/UI/UserIcon.vue'
 import useBoxSize from '/@/composables/dom/useBoxSize'
+import { useUser } from '/@/composables/users/useUser'
 import useToggle from '/@/composables/utils/useToggle'
 import { isFile, isMessage } from '/@/lib/guard/embeddingOrUrl'
 import { render } from '/@/lib/markdown/markdown'
 import type { SearchMessageSortKey } from '/@/lib/searchMessage/queryParser'
 import { fileMetaOptions } from '/@/queries/messageResources'
-import { useUsersStore } from '/@/store/entities/users'
 import type { MessageId } from '/@/types/entity-ids'
 
 import MessageFileSummary from '../MainView/MessageElement/Embeddings/MessageFileSummary.vue'
@@ -82,12 +82,7 @@ const emit = defineEmits<{
   (e: 'rendered'): void
 }>()
 
-const { usersMap, fetchUser } = useUsersStore()
-
-// 検索によって出てきたメッセージなので、ユーザーが取得できていない場合がある
-fetchUser({ userId: props.message.userId })
-
-const user = computed(() => usersMap.value.get(props.message.userId))
+const user = useUser(() => props.message.userId)
 
 const date = computed(() => {
   if (

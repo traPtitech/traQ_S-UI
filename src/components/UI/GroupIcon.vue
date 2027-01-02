@@ -38,14 +38,14 @@ const props = withDefaults(
   }
 )
 
-const { userGroupsMap, fetchUserGroup } = useGroupsStore()
+const { userGroupsMap, ensureUserGroup } = useGroupsStore()
 const { pushModal } = useModalStore()
 
 watch(
   () => props.groupId,
   groupId => {
     if (!groupId) return
-    fetchUserGroup({ userGroupId: groupId }).catch(e => {
+    ensureUserGroup(groupId).catch(e => {
       // eslint-disable-next-line no-console
       console.warn('Failed to fetch group for GroupIcon', e)
     })

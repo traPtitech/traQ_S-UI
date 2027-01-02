@@ -77,7 +77,7 @@ const useBrowserSettingsPinia = defineStore('app/browserSettings', () => {
     strictStarredChannelTree: false
   }
 
-  const { channelsMap, bothChannelsMapInitialFetchPromise } = useChannelsStore()
+  const { channelsMap, waitForAvailable: waitForChannels } = useChannelsStore()
   const { channelPathStringToId, channelIdToPathString } = useChannelPath()
 
   const [state, migrationPromise] = useLocalStorageValue(
@@ -97,7 +97,7 @@ const useBrowserSettingsPinia = defineStore('app/browserSettings', () => {
       2: async oldStore => {
         // v1 -> v2: path から ID への変換
 
-        await bothChannelsMapInitialFetchPromise
+        await waitForChannels()
 
         type OldState = State & {
           openChannelName?: string
@@ -134,7 +134,7 @@ const useBrowserSettingsPinia = defineStore('app/browserSettings', () => {
   )
 
   const getStartupChannelId = async () => {
-    await Promise.all([bothChannelsMapInitialFetchPromise, migrationPromise])
+    await Promise.all([waitForChannels(), migrationPromise])
 
     const id = preferredChannelId.value
     if (id && channelsMap.value.has(id)) return id

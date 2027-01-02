@@ -33,6 +33,10 @@
         <div id="sidebar-mobile" :class="$style.sidebarPortal" />
       </div>
     </div>
+    <div v-if="hasStartupError" :class="$style.startupError" role="alert">
+      一部のデータを取得できませんでした
+      <button type="button" @click="retryFailed">再試行</button>
+    </div>
     <CommandPaletteContainer />
   </div>
 </template>
@@ -153,9 +157,9 @@ const hideOuter = computed(
 const { routeWatcherState, triggerRouteParamChange } = useRouteWatcher()
 const { requestPermission } = useNotificationRegistration()
 
-useInitialFetch(() => {
+const { hasStartupError, retryFailed } = useInitialFetch(channelStartup => {
   requestInitialPermission(requestPermission)
-  triggerRouteParamChange()
+  triggerRouteParamChange(channelStartup)
 })
 
 const styles = useStyles(mainViewPosition, sidebarPosition)
@@ -176,6 +180,29 @@ useViewStateSender()
 <style lang="scss" module>
 :root:has(.homeWrapper) {
   overflow-y: hidden;
+}
+
+.startupError {
+  @include background-secondary;
+  position: fixed;
+  z-index: $z-index-sidebar-wrapper;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 12px 16px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+
+  button {
+    flex-shrink: 0;
+    text-decoration: underline;
+    cursor: pointer;
+  }
 }
 
 .homeWrapper {

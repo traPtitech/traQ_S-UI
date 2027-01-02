@@ -21,11 +21,10 @@ import { fallbackChannelPath } from '/@/lib/config'
 import { useViewStatesStore } from '/@/store/domain/viewStates'
 import { useChannelsStore } from '/@/store/entities/channels'
 
-const { monitoringChannels, fetchViewStates } = useViewStatesStore()
-const { fetchChannels } = useChannelsStore()
+const { monitoringChannels, ensure: ensureViewStates } = useViewStatesStore()
 
-fetchChannels()
-fetchViewStates()
+useChannelsStore().ensure()
+ensureViewStates()
 
 const { channelIdToPathString } = useChannelPath()
 

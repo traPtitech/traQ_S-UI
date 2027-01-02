@@ -11,7 +11,7 @@
       :twitter-id="detail?.twitterId"
     />
     <LastOnline
-      v-if="onlineUsersFetched && !onlineUsers.has(user.id) && lastOnline"
+      v-if="onlineUsersAvailable && !onlineUsers.has(user.id) && lastOnline"
       :class="$style.section"
       :last-online="lastOnline"
     />
@@ -38,9 +38,14 @@ const props = defineProps<{
   detail?: UserDetail
 }>()
 
-const { onlineUsers, onlineUsersFetched, lastOnlineAt, fetchOnlineUsers } =
-  useOnlineUsers()
-fetchOnlineUsers().catch(() => undefined)
+const {
+  onlineUsers,
+  available: onlineUsersAvailable,
+  lastOnlineAt,
+  ensure: ensureOnlineUsers
+} = useOnlineUsers()
+
+ensureOnlineUsers().catch(() => undefined)
 
 const lastOnline = computed(() => {
   const eventLastOnline = lastOnlineAt.value.get(props.user.id)

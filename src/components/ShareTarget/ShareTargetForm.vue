@@ -7,10 +7,15 @@
       :options="channelOptions"
     />
     <ShareTargetMessageInput :class="[$style.item, $style.input]" />
+    <div v-if="postReadiness === 'failed'" :class="$style.error" role="alert">
+      送信に必要なデータを取得できませんでした
+      <button type="button" @click="retryPreparation">再試行</button>
+    </div>
     <FormButton
       :class="[$style.item, $style.button]"
       label="送信"
       :loading="isPosting"
+      :disabled="!canPostMessage"
       @click="post"
     />
   </div>
@@ -26,9 +31,6 @@ import useMessageInputState from '/@/composables/messageInputState/useMessageInp
 import useChannelOptions from '/@/composables/useChannelOptions'
 import { nilUuid } from '/@/lib/basic/uuid'
 import { useMeStore } from '/@/store/domain/me'
-import { useChannelsStore } from '/@/store/entities/channels'
-import { useGroupsStore } from '/@/store/entities/groups'
-import { useUsersStore } from '/@/store/entities/users'
 import type { ChannelId } from '/@/types/entity-ids'
 
 import ShareTargetMessageInput from './ShareTargetMessageInput.vue'
@@ -44,9 +46,6 @@ const emit = defineEmits<{
 const { detail } = useMeStore()
 const homeChannelId = computed(() => detail.value?.homeChannel ?? nilUuid)
 
-const { fetchChannels } = useChannelsStore()
-// 投稿先チャンネルとメッセージでの置換に必要
-fetchChannels()
 const { channelOptions } = useChannelOptions('-----')
 
 const channelId = ref<ChannelId>(nilUuid)
@@ -58,12 +57,6 @@ watch(
   { immediate: true }
 )
 
-// メッセージでの置換に必要
-const { fetchUsers } = useUsersStore()
-fetchUsers()
-const { fetchUserGroups } = useGroupsStore()
-fetchUserGroups()
-
 // FIXME: 親子関係なのにprovide-injectを乱用してるの微妙
 const { state } = useMessageInputState('share-target')
 watch(
@@ -73,7 +66,13 @@ watch(
   },
   { immediate: true }
 )
-const { postMessage, isPosting } = usePostMessage(channelId, 'share-target')
+const {
+  postMessage,
+  isPosting,
+  canPostMessage,
+  postReadiness,
+  retryPreparation
+} = usePostMessage(channelId, 'share-target')
 const post = async () => {
   const posted = await postMessage()
   if (posted) {
@@ -100,6 +99,17 @@ const post = async () => {
 .input {
   flex: 1;
 }
+
+.error {
+  @include size-body2;
+
+  button {
+    @include color-accent-primary;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+}
+
 .button {
   align-self: flex-end;
 }

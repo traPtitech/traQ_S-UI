@@ -61,19 +61,19 @@ const loadMd = async () => {
   md = createMarkdownRenderer(storeProvider, embeddingOrigin)
 }
 
+/**
+ * Markdown の描画に必要なレンダラーとデータの準備を待つ
+ *
+ * ユーザー・グループ・チャンネル・スタンプの取得は画面の初期化時に開始しておく
+ */
 export const prepareMarkdown = () => {
   if (initialization) return initialization
 
-  const { usersMapInitialFetchPromise } = useUsersStore()
-  const { userGroupsMapInitialFetchPromise } = useGroupsStore()
-  const { bothChannelsMapInitialFetchPromise } = useChannelsStore()
-  const { stampsMapInitialFetchPromise } = useStampsStore()
-
   initialization = Promise.all([
-    usersMapInitialFetchPromise,
-    userGroupsMapInitialFetchPromise,
-    bothChannelsMapInitialFetchPromise,
-    stampsMapInitialFetchPromise,
+    useUsersStore().waitForAvailable(),
+    useGroupsStore().waitForAvailable(),
+    useChannelsStore().waitForAvailable(),
+    useStampsStore().waitForAvailable(),
     loadMd()
   ]).then(
     () => {

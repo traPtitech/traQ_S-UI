@@ -53,8 +53,8 @@ import { computed } from 'vue'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import useChannelPath from '/@/composables/useChannelPath'
+import { useUser } from '/@/composables/users/useUser'
 import { setFallbackForNullishOrOnError } from '/@/lib/basic/fallback'
-import { useUsersStore } from '/@/store/entities/users'
 
 import ChannelName from './ChannelName.vue'
 import RenderContent from './RenderContent.vue'
@@ -81,12 +81,7 @@ const emit = defineEmits<{
   (e: 'clickContextMenuButton', _e: MouseEvent): void
 }>()
 
-const { usersMap, fetchUser } = useUsersStore()
-
-const userState = computed(() => usersMap.value.get(props.message.userId))
-if (userState.value === undefined) {
-  fetchUser({ userId: props.message.userId })
-}
+const userState = useUser(() => props.message.userId)
 
 const { channelIdToShortPathString } = useChannelPath()
 

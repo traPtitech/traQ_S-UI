@@ -1,55 +1,72 @@
-import type { MyChannelViewState } from '@traptitech/traq'
 import { ChannelViewState } from '@traptitech/traq'
 
-import { computed, ref } from 'vue'
+import { onScopeDispose, shallowRef } from 'vue'
 
+import { createEventHook } from '@vueuse/core'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import { wsListener } from '/@/lib/websocket'
+import type { UserViewStateChangedEvent } from '/@/lib/websocket/events'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
-import { useTrueChangedPromise } from '/@/store/utils/promise'
-import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
+import { useResource } from '/@/store/utils/resource/useResource'
+import type { ChannelId } from '/@/types/entity-ids'
 
 const useViewStatesStorePinia = defineStore('domain/viewStates', () => {
-  const viewStates = ref(new Map<string, MyChannelViewState>())
-  const viewStatesFetched = ref(false)
-  const viewStatesInitialFetchPromise = useTrueChangedPromise(viewStatesFetched)
+  const monitoringChannels = shallowRef(new Set<ChannelId>())
 
-  const monitoringChannels = computed(
-    () =>
-      new Set(
-        [...viewStates.value.values()]
-          .filter(
-            vs =>
-              vs.state === ChannelViewState.Monitoring ||
-              vs.state === ChannelViewState.Editing
-          )
-          .map(vs => vs.channelId)
-      )
-  )
-
-  const fetchViewStates = useSyncedSnapshot({
-    fetched: viewStatesFetched,
+  const viewStatesResource = useResource({
     load: async () => (await apis.getMyViewStates()).data,
     apply: data => {
-      viewStates.value = new Map(data.map(v => [v.key, v]))
+      monitoringChannels.value = new Set(
+        data
+          .filter(
+            ({ state }) =>
+              state === ChannelViewState.Monitoring ||
+              state === ChannelViewState.Editing
+          )
+          .map(({ channelId }) => channelId)
+      )
     },
     clear: () => {
-      viewStates.value.clear()
-    },
-    changes: ['USER_VIEWSTATE_CHANGED']
+      monitoringChannels.value = new Set()
+    }
   })
 
-  wsListener.on('USER_VIEWSTATE_CHANGED', ({ view_states: newViewStates }) => {
-    viewStates.value = new Map(newViewStates.map(v => [v.key, v]))
-    viewStatesFetched.value = true
-  })
+  const monitoringChanges = createEventHook<ChannelId | undefined>()
+
+  const update = (event: UserViewStateChangedEvent) => {
+    const previous = monitoringChannels.value
+    const previousKnown =
+      viewStatesResource.available.value && !viewStatesResource.running
+    viewStatesResource.replace(event.view_states)
+
+    // 同期中は変更前の閲覧先が不明なため対象を絞れない
+    if (!previousKnown) {
+      void monitoringChanges.trigger(undefined)
+
+      return
+    }
+
+    const current = monitoringChannels.value
+
+    for (const id of new Set([...previous, ...current])) {
+      if (previous.has(id) !== current.has(id)) {
+        void monitoringChanges.trigger(id)
+      }
+    }
+  }
+
+  wsListener.on('USER_VIEWSTATE_CHANGED', update)
+  onScopeDispose(() => wsListener.off('USER_VIEWSTATE_CHANGED', update))
 
   return {
-    viewStatesInitialFetchPromise,
     monitoringChannels,
-    fetchViewStates
+    onMonitoringChange: monitoringChanges.on,
+
+    ensure: viewStatesResource.ensure,
+    refresh: viewStatesResource.refresh,
+    waitForCurrentSync: viewStatesResource.waitForCurrentSync
   }
 })
 

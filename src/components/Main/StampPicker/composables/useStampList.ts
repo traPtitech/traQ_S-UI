@@ -14,10 +14,10 @@ import useStampFilter from './useStampFilter'
 
 const useStampList = (currentStampSet: Ref<StampSet>) => {
   const { traQStampCategory, unicodeStampCategories } = useStampCategory()
-  const { stampRecommendations, stampRecommendationsFetched } =
+  const { stampRecommendations, available: stampRecommendationsAvailable } =
     useStampRecommendations()
   const { recentStampIds } = useStampHistory()
-  const { stampsMap, stampsMapFetched } = useStampsStore()
+  const { stampsMap, available: stampsAvailable } = useStampsStore()
   const { stampPalettesMap } = useStampPalettesStore()
   const { filterState } = useStampFilter()
   const shouldFreezeRecommendations = computed(
@@ -31,8 +31,8 @@ const useStampList = (currentStampSet: Ref<StampSet>) => {
     [
       shouldFreezeRecommendations,
       stampRecommendations,
-      stampRecommendationsFetched,
-      stampsMapFetched
+      stampRecommendationsAvailable,
+      stampsAvailable
     ],
     ([shouldFreeze, ids, recommendationsFetched, stampsFetched]) => {
       if (!shouldFreeze) {

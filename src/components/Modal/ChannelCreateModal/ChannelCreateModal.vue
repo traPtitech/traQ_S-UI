@@ -37,10 +37,10 @@ import useCanCreateChildChannel from '/@/composables/modal/useCanCreateChildChan
 import useChannelOptions from '/@/composables/useChannelOptions'
 import useChannelPath from '/@/composables/useChannelPath'
 import apis from '/@/lib/apis'
+import { channelIdToPathString as resolveChannelPath } from '/@/lib/channel'
 import { rootChannelId } from '/@/lib/channelTree'
 import { isValidChannelName } from '/@/lib/validate'
 import { constructChannelPath } from '/@/router'
-import { channelTreeMitt } from '/@/store/domain/channelTree'
 import { useMeStore } from '/@/store/domain/me'
 import { useChannelsStore } from '/@/store/entities/channels'
 import { useModalStore } from '/@/store/ui/modal'
@@ -56,18 +56,7 @@ const useCreateChannel = (state: State) => {
   const router = useRouter()
   const { popModal } = useModalStore()
   const { addErrorToast } = useToastStore()
-  const { addChannel } = useChannelsStore()
-
-  const obtainChannelPath = (channelId: ChannelId) =>
-    new Promise<string>(resolve => {
-      const onCreated = ({ id, path }: { id: ChannelId; path: string }) => {
-        if (id !== channelId) return
-
-        resolve(path)
-        channelTreeMitt.off('created', onCreated)
-      }
-      channelTreeMitt.on('created', onCreated)
-    })
+  const { addChannel, channelsMap } = useChannelsStore()
 
   const createChannel = async () => {
     if (state.parentChannelId === null) return
@@ -85,9 +74,9 @@ const useCreateChannel = (state: State) => {
         parent: state.parentChannelId
       })
 
-      const pathObtainPromise = obtainChannelPath(channel.id)
       await addChannel({ channelId: channel.id })
-      const path = await pathObtainPromise
+      const path = resolveChannelPath(channel.id, channelsMap.value)
+      if (!path) return
 
       await popModal()
       router.push(constructChannelPath(path))

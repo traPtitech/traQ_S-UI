@@ -75,11 +75,9 @@ const router = useRouter()
 const { close } = useClose()
 const { isMobile } = useResponsive()
 const { openGroupCreateModal } = useGroupCreateModalOpener()
-const { fetchUsers } = useUsersStore()
-const { fetchUserGroups } = useGroupsStore()
 
-fetchUsers()
-fetchUserGroups()
+useUsersStore().ensure()
+useGroupsStore().ensure()
 
 const isEditing = computed(() => route.name === groupEditRouteName)
 const editorHeading = useTemplateRef('editorHeading')

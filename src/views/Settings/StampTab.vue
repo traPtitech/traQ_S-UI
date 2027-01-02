@@ -11,9 +11,7 @@ import StampManagement from '/@/components/Settings/StampTab/StampManagement.vue
 import { useStampsStore } from '/@/store/entities/stamps'
 import { useUsersStore } from '/@/store/entities/users'
 
-const { fetchStamps } = useStampsStore()
-fetchStamps()
+useStampsStore().ensure()
 // 所有者変更に必要
-const { fetchUsers } = useUsersStore()
-fetchUsers()
+useUsersStore().ensure()
 </script>

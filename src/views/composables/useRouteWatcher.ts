@@ -27,9 +27,17 @@ import { useMessagesStore } from '/@/store/entities/messages'
 import { useUsersStore } from '/@/store/entities/users'
 import { useMainViewStore } from '/@/store/ui/mainView'
 import { useModalStore } from '/@/store/ui/modal'
+import type { ChannelId } from '/@/types/entity-ids'
+
+import { useChannelRouteSync } from './useChannelRouteSync'
 
 type Views = 'none' | 'main' | 'not-found'
 
+/**
+ * URL の変更をメイン画面とファイルモーダルに反映
+ *
+ * ログイン確認後に `triggerRouteParamChange` を呼んで初回同期と以後の変更反映を開始
+ */
 const useRouteWatcher = () => {
   const route = useRoute()
   const {
@@ -40,20 +48,25 @@ const useRouteWatcher = () => {
   const queryClient = useQueryClient()
   const { fetchMessage } = useMessagesStore()
   const { channelPathStringToId, channelIdToLink } = useChannelPath()
+  const { resolvedChannelId, isReplacingPath } = useChannelRouteSync()
   const { closeNav } = useNavigationController()
   const { syncFileModal, clearModalState } = useModalStore()
-  const { getStartupChannelId, getStartupChannelPath } = useBrowserSettings()
+  const { getStartupChannelPath } = useBrowserSettings()
   const { channelTree } = useChannelTree()
   const {
     channelsMap,
     dmChannelsMap,
     userIdToDmChannelIdMap,
-    bothChannelsMapInitialFetchPromise,
+    waitForAvailable: waitForChannels,
+    waitForChannelUpdates,
     fetchUserDMChannel
   } = useChannelsStore()
-  const { usersMap, usersMapInitialFetchPromise, fetchUserByName } =
-    useUsersStore()
-  const { fetchClipFolder } = useClipFoldersStore()
+  const {
+    usersMap,
+    waitForAvailable: waitForUsers,
+    ensureUserByName
+  } = useUsersStore()
+  const { ensureClipFolder } = useClipFoldersStore()
   const messageQuery = useMessageQuery()
   const fileQuery = useFileQuery()
 
@@ -76,9 +89,8 @@ const useRouteWatcher = () => {
     isInitialView: true
   })
 
-  // 後から完了した古いハンドラが画面を上書きしないよう世代で判定する。
-  // リダイレクトを行うハンドラは `true` を返し、初回表示判定などを
-  // リダイレクト先に任せる
+  // 画面遷移後に古いハンドラが表示を上書きするのを防ぐため世代を記録
+  // リダイレクト時は true を返して遷移先に初回表示の判定を委譲
   let screenRouteGeneration = 0
 
   const replaceWithStartupChannel = async (isStale: () => boolean) => {
@@ -96,27 +108,57 @@ const useRouteWatcher = () => {
     return true
   }
 
-  const onRouteChangedToChannel = async (isStale: () => boolean) => {
-    // チャンネルIDをチャンネルパスに変換するのに必要
-    await bothChannelsMapInitialFetchPromise
+  /**
+   * 初回一覧で見つからない遷移先を同期後に再解決
+   *
+   * 一覧の取得中に届いた作成・移動通知や起動時の再試行で遷移先が判明する場合がある
+   */
+  const resolveChannelAfterSync = async <T>(
+    resolve: () => T | null,
+    isStale: () => boolean
+  ) => {
+    await waitForChannels()
     if (isStale()) return
 
-    if (channelTree.value.children.length === 0) {
-      // まだチャンネルツリーが構築されていない
-      return
-    }
+    const result = resolve()
+    if (result !== null) return result
 
+    await channelStartup
+    if (isStale()) return
+
+    await waitForChannelUpdates()
+    if (isStale()) return
+
+    return resolve()
+  }
+
+  const resolveLinkedChannel = async (
+    id: ChannelId,
+    isStale: () => boolean
+  ) => {
+    const channel = await resolveChannelAfterSync(
+      () => channelsMap.value.get(id) ?? dmChannelsMap.value.get(id) ?? null,
+      isStale
+    )
+    if (!channel || isStale()) return
+
+    // DM の遷移先には相手のユーザー名が必要
+    if ('userId' in channel) await waitForUsers()
+
+    return channel
+  }
+
+  const onRouteChangedToChannel = async (isStale: () => boolean) => {
     const pathOrId = state.channelParam ?? ''
-
-    const id = (() => {
-      if (channelsMap.value.has(pathOrId)) {
-        return pathOrId
-      }
+    const id = await resolveChannelAfterSync(() => {
+      if (channelsMap.value.has(pathOrId)) return pathOrId
 
       return setFallbackForNullishOrOnError(null).exec(() =>
         channelPathStringToId(pathOrId)
       )
-    })()
+    }, isStale)
+    if (isStale()) return
+    if (channelTree.value.children.length === 0) return
 
     if (!id) {
       return replaceWithStartupChannel(isStale)
@@ -136,15 +178,13 @@ const useRouteWatcher = () => {
       entryMessageId: messageQuery.value
     })
 
+    resolvedChannelId.value = id
     state.view = 'main'
   }
 
   const onRouteChangedToUser = async (isStale: () => boolean) => {
     try {
-      const user = await fetchUserByName({
-        userName: state.currentRouteParam,
-        cacheStrategy: 'useCache'
-      })
+      const user = await ensureUserByName(state.currentRouteParam)
       if (isStale()) return
 
       if (!user) throw new Error('user not found')
@@ -173,10 +213,7 @@ const useRouteWatcher = () => {
   const onRouteChangedToClipFolders = async (isStale: () => boolean) => {
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const id = state.idParam!
-    const clipFolder = await fetchClipFolder({
-      clipFolderId: id,
-      cacheStrategy: 'useCache'
-    })
+    const clipFolder = await ensureClipFolder(id)
     if (isStale()) return
 
     if (!clipFolder) {
@@ -201,27 +238,20 @@ const useRouteWatcher = () => {
       return
     }
 
-    // チャンネルIDをチャンネルパスに変換するのに必要
-    await bothChannelsMapInitialFetchPromise
+    const channel = file.channelId
+      ? await resolveLinkedChannel(file.channelId, isStale)
+      : undefined
     if (isStale()) return
 
-    if (channelTree.value.children.length === 0) {
-      return
-    }
-
-    const channelId = file.channelId ?? (await getStartupChannelId())
-
-    if (dmChannelsMap.value.has(channelId)) {
-      // ユーザーIDからユーザー名への変換に必要
-      await usersMapInitialFetchPromise
-    }
-
-    const link = setFallbackForNullishOrOnError(null).exec(() =>
-      channelIdToLink(channelId)
-    )
+    const link =
+      channel &&
+      setFallbackForNullishOrOnError(null).exec(() =>
+        channelIdToLink(channel.id)
+      )
     const path = link ?? constructChannelPath(await getStartupChannelPath())
 
     if (isStale()) return
+    if (channelTree.value.children.length === 0) return
 
     await router
       .replace({
@@ -242,39 +272,22 @@ const useRouteWatcher = () => {
     if (isStale()) return
 
     if (!message?.channelId) {
-      // チャンネルがなかった
       state.view = 'not-found'
       return
     }
 
-    const channelId = message.channelId
-
-    // チャンネルIDをチャンネルパスに変換するのに必要
-    await bothChannelsMapInitialFetchPromise
+    const channel = await resolveLinkedChannel(message.channelId, isStale)
     if (isStale()) return
+    if (channelTree.value.children.length === 0) return
 
-    if (channelTree.value.children.length === 0) {
+    if (!channel) {
+      state.view = 'not-found'
       return
     }
 
     const query = { ...route.query, message: message.id }
-    if (channelsMap.value.has(channelId)) {
-      // paramsでchannelPathを指定すると/がエンコードされてバグる
-      // https://github.com/traPtitech/traQ_S-UI/issues/1611
-      await router
-        .replace({
-          path: channelIdToLink(message.channelId) as string,
-          query
-        })
-        .catch(() => undefined)
-    } else if (dmChannelsMap.value.has(channelId)) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      const dmChannel = dmChannelsMap.value.get(channelId)!
-      // ユーザーIDからユーザー名への変換に必要
-      await usersMapInitialFetchPromise
-      if (isStale()) return
-
-      const user = usersMap.value.get(dmChannel.userId)
+    if ('userId' in channel) {
+      const user = usersMap.value.get(channel.userId)
       await router
         .replace({
           name: RouteName.User,
@@ -283,9 +296,10 @@ const useRouteWatcher = () => {
         })
         .catch(() => undefined)
     } else {
-      // チャンネルがなかった
-      state.view = 'not-found'
-      return
+      // 階層区切りの / がエンコードされるのを防ぐためパスを直接指定 (#1611)
+      await router
+        .replace({ path: channelIdToLink(channel.id) as string, query })
+        .catch(() => undefined)
     }
 
     useRenderKey('messages').refresh()
@@ -312,6 +326,16 @@ const useRouteWatcher = () => {
       return
     }
 
+    // 改名による URL の置換では表示中のメッセージ位置を維持
+    if (
+      routeName === RouteName.Channel &&
+      isReplacingPath(routeParam) &&
+      message === prevMessage
+    ) {
+      return
+    }
+
+    resolvedChannelId.value = undefined
     const generation = ++screenRouteGeneration
     const isStale = () => generation !== screenRouteGeneration
 
@@ -357,9 +381,7 @@ const useRouteWatcher = () => {
       state.isInitialView = false
     }
 
-    // リダイレクトの replace で `modalState` が消えても watch は
-    // 再発火しないため、ここで同期し直す。存在確認が済んでいない
-    // ファイルは `onFileQueryChange` の確認完了後に同期する
+    // replace で消えた modalState を復元するため確認済みのファイルを再同期
     if (!activeFileQuery.value || activeFileQuery.value === validatedFileId) {
       syncFileModal(activeFileQuery.value)
     }
@@ -367,11 +389,9 @@ const useRouteWatcher = () => {
     closeNav()
   }
 
-  // ログイン確認までは watch を無視する (未ログインで開いた場合に
-  // keep-alive 配下の MainPage と二重に同期が走るのを防ぐ)。
-  // 初回同期も `immediate: true` にはせず trigger 側で行う
-  // (401 で `?file=` が消えるのを防ぐ)
-  let isInitialized = false
+  // MainPage との二重同期や 401 による `?file=` の消失を防ぐため
+  // ログイン確認後に trigger から初回同期を開始
+  let channelStartup: Promise<void> | undefined
 
   const { authenticatedUserId } = useMeStore()
 
@@ -381,7 +401,8 @@ const useRouteWatcher = () => {
       if (!previous) return
 
       screenRouteGeneration++
-      isInitialized = false
+      resolvedChannelId.value = undefined
+      channelStartup = undefined
       validatedFileId = undefined
       state.isInitialView = true
       state.view = 'none'
@@ -395,7 +416,7 @@ const useRouteWatcher = () => {
       return
     }
 
-    // 存在しないファイルでモーダルが一瞬開かないよう、取得後に開く
+    // 存在しないファイルでモーダルが一瞬開くのを防ぐため先に存在確認
     const file = await queryClient
       .query(fileMetaOptions(fileId))
       .catch(() => undefined)
@@ -404,8 +425,7 @@ const useRouteWatcher = () => {
     }
 
     if (!file) {
-      // 現在のエントリは既に `?file=` 付きのため、push せず replace で
-      // NotFound 画面へ置き換える
+      // 戻る操作で同じ無効なファイルを開くのを防ぐため履歴を置換
       await router.replace(constructFilesPath(fileId)).catch(() => undefined)
       return
     }
@@ -422,20 +442,20 @@ const useRouteWatcher = () => {
         messageQuery.value
       ] as const,
     (route, prevRoute) => {
-      if (!isInitialized) return
+      if (!channelStartup) return
 
       onScreenRouteChange(route, prevRoute)
     }
   )
 
   watch(activeFileQuery, fileId => {
-    if (!isInitialized) return
+    if (!channelStartup) return
 
     onFileQueryChange(fileId)
   })
 
-  const triggerRouteParamChange = () => {
-    isInitialized = true
+  const triggerRouteParamChange = (startup: Promise<void>) => {
+    channelStartup = startup
 
     onFileQueryChange(activeFileQuery.value)
     onScreenRouteChange(

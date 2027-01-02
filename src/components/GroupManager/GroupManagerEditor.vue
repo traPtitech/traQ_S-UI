@@ -11,7 +11,7 @@
     </button>
     <div :class="$style.editor">
       <GroupListGroupEdit v-if="group" :group="group" />
-      <LoadingSpinner v-else-if="!userGroupsMapFetched" />
+      <LoadingSpinner v-else-if="!userGroupsAvailable" />
     </div>
   </section>
 </template>
@@ -36,7 +36,7 @@ const emit = defineEmits<{ back: [] }>()
 const router = useRouter()
 const { isMobile } = useResponsive()
 const { myId, canManageGroup } = useGroupManagementPermissions()
-const { userGroupsMap, userGroupsMapFetched } = useGroupsStore()
+const { userGroupsMap, available: userGroupsAvailable } = useGroupsStore()
 
 const group = computed(() => {
   const candidate = userGroupsMap.value.get(props.groupId)
@@ -45,7 +45,7 @@ const group = computed(() => {
 })
 
 watchEffect(() => {
-  if (myId.value && userGroupsMapFetched.value && !group.value) {
+  if (myId.value && userGroupsAvailable.value && !group.value) {
     void router.replace({ name: groupListRouteName })
   }
 })

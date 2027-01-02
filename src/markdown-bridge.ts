@@ -21,12 +21,11 @@ interface ExtendedWindow extends Window {
 declare const window: ExtendedWindow
 
 const checkUserExistence = async (userId: UserId) => {
-  const { usersMap, fetchUser } = useUsersStore()
+  const { usersMap, ensureUser } = useUsersStore()
 
   if (usersMap.value.has(userId)) return true
   try {
-    await fetchUser({ userId })
-    return true
+    return !!(await ensureUser(userId))
   } catch {
     return false
   }

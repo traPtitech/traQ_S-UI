@@ -1,8 +1,16 @@
+import { createApp, reactive, ref } from 'vue'
+
 import { createTestingPinia } from '@pinia/testing'
+import { flushPromises } from '@vue/test-utils'
+import { createPinia, disposePinia } from 'pinia'
 import { vi } from 'vitest'
 
-import { createContent } from '/@/components/Main/MainView/MessageInput/composables/usePostMessage'
+import usePostMessage, {
+  createContent
+} from '/@/components/Main/MainView/MessageInput/composables/usePostMessage'
+import { postPreparationKey } from '/@/composables/messageInputState/postPreparation'
 import { nilUuid } from '/@/lib/basic/uuid'
+import { useChannelsStore } from '/@/store/entities/channels'
 
 const EMBEDDING_ORIGIN = 'https://q.example.com'
 
@@ -16,6 +24,281 @@ vi.mock('/@/lib/markdown/markdown', () => ({
     }
   })
 }))
+
+const groupsReady = ref(true)
+const stampsReady = ref(true)
+const usersReady = ref(true)
+const channelsReady = ref(true)
+const draft = reactive({ text: 'hello', attachments: [] as { file: File }[] })
+const { send, upload, toast, clearState, getChannels, getChannel, socket } =
+  await vi.hoisted(async () => ({
+    send: vi.fn(),
+    upload: vi.fn(),
+    toast: vi.fn(),
+    clearState: vi.fn(),
+    getChannels: vi.fn(),
+    getChannel: vi.fn(),
+    socket: (await import('mitt')).default<{
+      CHANNEL_UPDATED: { id: string }
+    }>()
+  }))
+vi.mock('/@/lib/websocket', () => ({ wsListener: socket }))
+vi.mock('/@/lib/apis', () => ({
+  default: { postMessage: send, postFile: upload, getChannels, getChannel },
+  buildFilePathForPost: (id: string) => 'file/' + id
+}))
+vi.mock('/@/store/ui/toast', () => ({
+  useToastStore: () => ({ addErrorToast: toast })
+}))
+vi.mock('/@/store/entities/stamps', () => ({
+  useStampsStore: () => ({ available: stampsReady })
+}))
+vi.mock('/@/store/entities/users', () => ({
+  useUsersStore: () => ({ available: usersReady })
+}))
+vi.mock('/@/store/entities/groups', () => ({
+  useGroupsStore: () => ({ available: groupsReady })
+}))
+vi.mock('/@/store/entities/channels', () => ({
+  useChannelsStore: vi.fn(() => ({
+    available: channelsReady,
+    isChannelUpdating: () => false,
+    channelsMap: { value: new Map() }
+  }))
+}))
+vi.mock('/@/composables/useChannelPath', () => ({
+  default: () => ({ channelIdToShortPathString: (id: string) => id })
+}))
+vi.mock('/@/composables/messageInputState/useMessageInputStateStatic', () => ({
+  default: () => ({
+    getMessageInputState: () => ({
+      state: draft,
+      isEmpty: draft.text === '' && draft.attachments.length === 0,
+      clearState
+    })
+  })
+}))
+vi.mock('/@/lib/markdown/internalLinkEmbedder', () => ({
+  replace: (text: string) => text
+}))
+
+describe('post readiness', () => {
+  const setup = (channelId = ref('channel')) => {
+    const failed = ref(false)
+    const retry = vi.fn()
+    const app = createApp({})
+    app.provide(postPreparationKey, { hasFailed: () => failed.value, retry })
+    const state = app.runWithContext(() => usePostMessage(channelId))
+
+    return { ...state, failed, retry }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    draft.text = 'hello'
+    draft.attachments = []
+    stampsReady.value =
+      groupsReady.value =
+      usersReady.value =
+      channelsReady.value =
+        true
+  })
+
+  it.each([
+    ['groups', groupsReady],
+    ['stamps', stampsReady],
+    ['users', usersReady],
+    ['channels', channelsReady]
+  ] as const)(
+    'keeps the draft until %s are ready and the user resends',
+    async (_, missing) => {
+      missing.value = false
+      const {
+        postMessage,
+        canPostMessage,
+        postReadiness,
+        isPosting,
+        failed,
+        retry,
+        retryPreparation
+      } = setup()
+      expect(postReadiness.value).toBe('loading')
+      expect(canPostMessage.value).toBe(false)
+      await expect(postMessage()).resolves.toBe(false)
+      expect(toast).not.toHaveBeenCalled()
+      expect(isPosting.value).toBe(false)
+
+      failed.value = true
+      expect(postReadiness.value).toBe('failed')
+      retryPreparation?.()
+      expect(retry).toHaveBeenCalledOnce()
+      draft.text = 'edited'
+      missing.value = true
+      await Promise.resolve()
+      expect(postReadiness.value).toBe('ready')
+      expect(canPostMessage.value).toBe(true)
+      expect(send).not.toHaveBeenCalled()
+      expect(clearState).not.toHaveBeenCalled()
+
+      const posting = postMessage()
+      expect(isPosting.value).toBe(true)
+      expect(canPostMessage.value).toBe(false)
+      await expect(postMessage()).resolves.toBe(false)
+      await expect(posting).resolves.toBe(true)
+      expect(send).toHaveBeenCalledExactlyOnceWith('channel', {
+        content: 'edited'
+      })
+      expect(clearState).toHaveBeenCalledOnce()
+      expect(isPosting.value).toBe(false)
+    }
+  )
+
+  const setupDestinationUpdate = async () => {
+    const { useChannelsStore: createStore } = await vi.importActual<{
+      useChannelsStore: typeof useChannelsStore
+    }>('/@/store/entities/channels')
+    const pinia = createPinia()
+    const store = createStore(pinia)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    onTestFinished(() => {
+      confirm.mockRestore()
+      disposePinia(pinia)
+      socket.all.clear()
+    })
+
+    const channel = {
+      id: 'channel',
+      parentId: null,
+      children: [],
+      force: false
+    }
+    const other = { ...channel, id: 'other' }
+    const list = Promise.withResolvers<unknown>()
+    const detail = Promise.withResolvers<unknown>()
+    getChannels.mockReturnValueOnce(list.promise)
+    getChannel.mockReturnValueOnce(detail.promise)
+    vi.mocked(useChannelsStore).mockReturnValueOnce(store)
+    const destination = ref(channel.id)
+    const { canPostMessage, postMessage, postReadiness } = setup(destination)
+
+    const loading = store.ensure()
+    socket.emit('CHANNEL_UPDATED', { id: channel.id })
+    list.resolve({ data: { public: [channel, other], dm: [] } })
+    await loading
+
+    expect(store.available.value).toBe(true)
+
+    const expectOnlyDestinationBlocked = async () => {
+      expect(postReadiness.value).toBe('loading')
+      await expect(postMessage()).resolves.toBe(false)
+      expect(confirm).not.toHaveBeenCalled()
+      destination.value = other.id
+      expect(canPostMessage.value).toBe(true)
+      destination.value = channel.id
+      expect(canPostMessage.value).toBe(false)
+    }
+
+    await expectOnlyDestinationBlocked()
+
+    const startFallback = async () => {
+      const fallback = Promise.withResolvers<unknown>()
+      getChannels.mockReturnValueOnce(fallback.promise)
+      detail.reject(new Error('offline'))
+      await flushPromises()
+      expect(getChannels).toHaveBeenCalledTimes(2)
+      await expectOnlyDestinationBlocked()
+
+      return fallback
+    }
+
+    return {
+      channel,
+      other,
+      detail,
+      startFallback,
+      canPostMessage,
+      postMessage,
+      confirm
+    }
+  }
+
+  it.each(['detail', 'fallback'])(
+    'waits for the destination update before checking forced notifications (%s)',
+    async source => {
+      const {
+        channel,
+        other,
+        detail,
+        startFallback,
+        canPostMessage,
+        postMessage,
+        confirm
+      } = await setupDestinationUpdate()
+      const updated = { ...channel, force: true }
+
+      if (source === 'detail') {
+        detail.resolve({ data: updated })
+      } else {
+        const fallback = await startFallback()
+        fallback.resolve({ data: { public: [updated, other], dm: [] } })
+      }
+
+      await flushPromises()
+      expect(canPostMessage.value).toBe(true)
+      expect(confirm).not.toHaveBeenCalled()
+      await expect(postMessage()).resolves.toBe(false)
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(send).not.toHaveBeenCalled()
+      expect(clearState).not.toHaveBeenCalled()
+    }
+  )
+
+  it('releases the destination if both the detail and fallback fail', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    onTestFinished(() => log.mockRestore())
+    const { startFallback, canPostMessage } = await setupDestinationUpdate()
+    const fallback = await startFallback()
+    const error = new Error('fallback failed')
+
+    fallback.reject(error)
+    await flushPromises()
+    expect(log).toHaveBeenCalledWith(error)
+    expect(getChannels).toHaveBeenCalledTimes(2)
+    expect(canPostMessage.value).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    expect(clearState).not.toHaveBeenCalled()
+  })
+
+  it('allows attachments without stamps only when no text needs Markdown', async () => {
+    stampsReady.value = false
+    const { canPostMessage, postMessage } = setup()
+    draft.attachments.push({ file: new File(['test'], 'test.txt') })
+    expect(canPostMessage.value).toBe(false)
+    await expect(postMessage()).resolves.toBe(false)
+    expect(upload).not.toHaveBeenCalled()
+
+    draft.text = ''
+    expect(canPostMessage.value).toBe(true)
+    upload.mockResolvedValueOnce({ data: { id: '123' } })
+    await expect(postMessage()).resolves.toBe(true)
+    expect(send).toHaveBeenCalledExactlyOnceWith('channel', {
+      content: 'file/123'
+    })
+  })
+
+  it('requires a selected destination and a non-empty draft', async () => {
+    const channelId = ref(nilUuid)
+    const { canPostMessage, postMessage } = setup(channelId)
+    expect(canPostMessage.value).toBe(false)
+    await expect(postMessage()).resolves.toBe(false)
+    channelId.value = 'selected'
+    expect(canPostMessage.value).toBe(true)
+    draft.text = ''
+    expect(canPostMessage.value).toBe(false)
+    await expect(postMessage()).resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
+  })
+})
 
 describe('usePostMessage', () => {
   describe('createContent', () => {

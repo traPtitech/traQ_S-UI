@@ -13,13 +13,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, reactive, toRef, watch } from 'vue'
+import { computed, reactive, toRef } from 'vue'
 
 import NotificationIndicator from '/@/components/UI/NotificationIndicator.vue'
 import { useUserModalOpener } from '/@/composables/modal/useUserModalOpener'
+import { useUser } from '/@/composables/users/useUser'
 import { buildUserIconPath } from '/@/lib/apis'
 import { useMeStore } from '/@/store/domain/me'
-import { useUsersStore } from '/@/store/entities/users'
 import type { FileId, UserId } from '/@/types/entity-ids'
 
 export type IconSize =
@@ -45,19 +45,9 @@ const props = withDefaults(
 )
 
 const { detail, myId } = useMeStore()
-const { usersMap, fetchUser } = useUsersStore()
-
-watch(
-  () => props.userId,
-  userId => {
-    if (!userId) return
-    fetchUser({ userId })
-  },
-  { immediate: true }
-)
-
+const cachedUser = useUser(() => props.userId)
 const user = computed(() =>
-  props.userId === myId.value ? detail.value : usersMap.value.get(props.userId)
+  props.userId === myId.value ? detail.value : cachedUser.value
 )
 const userIconFileId = computed(
   () => user.value?.iconFileId ?? props.fallbackIconFileId ?? ''

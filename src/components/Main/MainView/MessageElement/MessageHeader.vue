@@ -28,8 +28,8 @@ import { computed } from 'vue'
 
 import AIcon from '/@/components/UI/AIcon.vue'
 import { useDateRepresentation } from '/@/composables/useDateRepresentation'
+import { useUser } from '/@/composables/users/useUser'
 import { getFullDayWithTimeString } from '/@/lib/basic/date'
-import { useUsersStore } from '/@/store/entities/users'
 import type { UserId } from '/@/types/entity-ids'
 
 import GradeBadge from './GradeBadge.vue'
@@ -40,12 +40,7 @@ const props = defineProps<{
   updatedAt: string
 }>()
 
-const { usersMap, fetchUser } = useUsersStore()
-
-const user = computed(() => usersMap.value.get(props.userId))
-if (user.value === undefined) {
-  fetchUser({ userId: props.userId })
-}
+const user = useUser(() => props.userId)
 
 const createdDate = computed(() =>
   getFullDayWithTimeString(new Date(props.createdAt))

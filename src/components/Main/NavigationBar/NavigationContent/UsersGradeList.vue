@@ -24,7 +24,7 @@ import { computed } from 'vue'
 import SlideDown from '/@/components/UI/SlideDown.vue'
 import useToggle from '/@/composables/utils/useToggle'
 import { isDefined } from '/@/lib/basic/array'
-import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useChannelsStore } from '/@/store/entities/channels'
 
 import UsersElement from './UsersElement.vue'
@@ -35,7 +35,7 @@ const props = defineProps<{
   users: User[]
 }>()
 
-const { unreadChannelsMap } = useSubscriptionStore()
+const { unreadChannelsMap } = useUnreadStore()
 const { userIdToDmChannelIdMap } = useChannelsStore()
 const { value: isFolding, toggle: toggleFolding } = useToggle(true)
 

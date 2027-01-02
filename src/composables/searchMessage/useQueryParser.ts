@@ -33,8 +33,8 @@ const getStoreForParser = ({
   usersMap,
   me,
   channelPathStringToId,
-  fetchUserByName,
-  fetchUserGroupByName
+  ensureUserByName,
+  ensureUserGroupByName
 }: {
   primaryView: Ref<PrimaryViewInformation>
   channelsMap: Ref<ReadonlyMap<ChannelId, NormalizedChannel>>
@@ -43,10 +43,10 @@ const getStoreForParser = ({
   usersMap: Ref<ReadonlyMap<UserId, User>>
   me: Ref<User | undefined>
   channelPathStringToId: (path: string) => ChannelId | undefined
-  fetchUserByName: (param: { userName: string }) => Promise<User | undefined>
-  fetchUserGroupByName: (param: {
+  ensureUserByName: (userName: string) => Promise<User | undefined>
+  ensureUserGroupByName: (
     userGroupName: string
-  }) => Promise<UserGroup | undefined>
+  ) => Promise<UserGroup | undefined>
 }): StoreForParser => {
   const getMyUserName = () => me.value?.name
   const getMyUserId = () => me.value?.id
@@ -62,14 +62,14 @@ const getStoreForParser = ({
   const userNameToId = async (
     userName: string
   ): Promise<UserId | undefined> => {
-    const user = await fetchUserByName({ userName })
+    const user = await ensureUserByName(userName)
     return user?.id
   }
 
   const userGroupNameToId = async (
     userGroupName: string
   ): Promise<UserGroupId | undefined> => {
-    const group = await fetchUserGroupByName({ userGroupName })
+    const group = await ensureUserGroupByName(userGroupName)
     return group?.id
   }
 
@@ -131,8 +131,8 @@ const useQueryParser = () => {
     useChannelsStore()
   const { channelPathStringToId } = useChannelPath()
   const { primaryView } = useMainViewStore()
-  const { fetchUserByName, usersMap } = useUsersStore()
-  const { fetchUserGroupByName } = useGroupsStore()
+  const { ensureUserByName, usersMap } = useUsersStore()
+  const { ensureUserGroupByName } = useGroupsStore()
   const { detail: me } = useMeStore()
   const parseQuery = createQueryParser(
     getStoreForParser({
@@ -143,8 +143,8 @@ const useQueryParser = () => {
       usersMap,
       me,
       channelPathStringToId,
-      fetchUserByName,
-      fetchUserGroupByName
+      ensureUserByName,
+      ensureUserGroupByName
     })
   )
 

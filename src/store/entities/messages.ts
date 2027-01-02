@@ -13,8 +13,18 @@ import { useMeStore } from '/@/store/domain/me'
 import { convertToRefsStore } from '/@/store/utils/convertToRefsStore'
 import type { MessageId, StampId } from '/@/types/entity-ids'
 
+export type MessageArrival = {
+  message: Message
+  isCiting: boolean
+  sequence: number
+}
+
+export type MessageReception = { id: MessageId; sequence: number }
+
 type MessageEventMap = {
-  addMessage: { message: Message; isCiting: boolean; sequence: number }
+  messageCreated: MessageReception
+  messageUnavailable: MessageReception
+  addMessage: MessageArrival
   updateMessage: Message
   deleteMessage: MessageId
   pinMessage: Message
@@ -74,7 +84,7 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
       if (cached) return cached
     }
 
-    // 削除・再取得で無効になったリクエストの応答はストアに反映しない。
+    // 削除済みの投稿の復活や古い本文への巻き戻りを防ぐため最新の取得を優先
     const request: Promise<Message> = apis
       .getMessage(messageId)
       .then(({ data }) => {
@@ -240,9 +250,22 @@ const useMessagesStorePinia = defineStore('entities/messages', () => {
 
   wsListener.on('MESSAGE_CREATED', async ({ id, is_citing }) => {
     const sequence = ++creationSequence
-    const message = await fetchMessage({ messageId: id })
+    const reception = { id, sequence }
+    messageMitt.emit('messageCreated', reception)
+
+    let message: Message
+    try {
+      message = await fetchMessage({ messageId: id })
+    } catch {
+      messageMitt.emit('messageUnavailable', reception)
+
+      return
+    }
+
     if (messagesMap.value.has(id)) {
       messageMitt.emit('addMessage', { message, isCiting: is_citing, sequence })
+    } else {
+      messageMitt.emit('messageUnavailable', reception)
     }
   })
   wsListener.on('MESSAGE_UPDATED', async ({ id }) => {

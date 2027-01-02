@@ -4,14 +4,14 @@ import type {
   User
 } from '@traptitech/traq'
 
-import { readonly, ref } from 'vue'
+import { computed, shallowRef } from 'vue'
 
 import { acceptHMRUpdate, defineStore } from 'pinia'
 
 import apis from '/@/lib/apis'
 import type { NormalizedChannel } from '/@/lib/channelTree'
 import { wsListener } from '/@/lib/websocket'
-import { useSyncedSnapshot } from '/@/store/utils/useSyncedSnapshot'
+import { useResource } from '/@/store/utils/resource/useResource'
 
 import { useChannelsStore } from '../entities/channels'
 import { useUsersStore } from '../entities/users'
@@ -31,21 +31,15 @@ type Room = {
 type Rooms = Room[]
 
 const useRoomsStorePinia = defineStore('domain/rooms', () => {
-  const rooms = ref<Rooms>([])
-  const roomsFetched = ref(false)
+  const { channelsMap } = useChannelsStore()
+  const { usersMap } = useUsersStore()
+  const rawRooms = shallowRef<
+    QallRoomStateChangedEventRoomStatesInner[] | QallRoomWithParticipants[]
+  >([])
 
-  const { channelsMap, bothChannelsMapInitialFetchPromise } = useChannelsStore()
-  const { usersMap, usersMapInitialFetchPromise } = useUsersStore()
-
-  const purifyRoomData = async (
-    data:
-      QallRoomStateChangedEventRoomStatesInner[] | QallRoomWithParticipants[]
-  ): Promise<Rooms> => {
-    if (!data) return []
-    await Promise.all([
-      bothChannelsMapInitialFetchPromise,
-      usersMapInitialFetchPromise
-    ])
+  // チャンネルや参加者の取得が遅れても表示に反映できるように computed で参照
+  const rooms = computed<Rooms>(() => {
+    const data = rawRooms.value
     return data
       .filter(room => room.participants && room.participants.length > 0)
       .map(room => {
@@ -68,31 +62,27 @@ const useRoomsStorePinia = defineStore('domain/rooms', () => {
         if (!room.channel) return false
         return !room.channel.archived
       })
-  }
-
-  let revision = 0
-  const fetchRooms = useSyncedSnapshot({
-    fetched: roomsFetched,
-    load: async () => purifyRoomData((await apis.getRooms()).data),
-    apply: data => {
-      rooms.value = data
-    },
-    clear: () => {
-      revision++
-      rooms.value = []
-    },
-    changes: ['QALL_ROOM_STATE_CHANGED']
   })
 
-  wsListener.on('QALL_ROOM_STATE_CHANGED', async ({ roomStates }) => {
-    const current = ++revision
-    const next = await purifyRoomData(roomStates)
-    if (current === revision) rooms.value = next
+  const roomsResource = useResource<typeof rawRooms.value>({
+    load: async () => (await apis.getRooms()).data,
+    apply: data => {
+      rawRooms.value = data ?? []
+    },
+    clear: () => {
+      rawRooms.value = []
+    }
+  })
+
+  wsListener.on('QALL_ROOM_STATE_CHANGED', ({ roomStates }) => {
+    roomsResource.replace(roomStates)
   })
 
   return {
-    rooms: readonly(rooms),
-    fetchRooms
+    rooms,
+
+    ensure: roomsResource.ensure,
+    refresh: roomsResource.refresh
   }
 })
 

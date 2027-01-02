@@ -6,12 +6,14 @@ import { isDefined } from '/@/lib/basic/array'
 import { useBrowserSettings } from '/@/store/app/browserSettings'
 import { useStarredChannels } from '/@/store/domain/starredChannels'
 import { useSubscriptionStore } from '/@/store/domain/subscription'
+import { useUnreadStore } from '/@/store/domain/unread'
 import { useChannelsStore } from '/@/store/entities/channels'
 
 const useChannelsWithNotification = () => {
-  const { unreadChannelsMap, subscriptionMap } = useSubscriptionStore()
+  const { unreadChannelsMap } = useUnreadStore()
+  const { subscriptionMap } = useSubscriptionStore()
   const { channelsMap, dmChannelsMap } = useChannelsStore()
-  const starredChannelStore = useStarredChannels()
+  const { starredChannelSet } = useStarredChannels()
 
   const mode = computed<'starred' | 'notified' | 'default' | 'both'>(() => {
     const { prioritizeNotifiedChannel, prioritizeStarredChannel } =
@@ -48,10 +50,10 @@ const useChannelsWithNotification = () => {
   const noticeableChannels = computed(() => {
     if (mode.value === 'starred' || mode.value === 'both') {
       const starred = channelsWithNotification.value.filter(channel =>
-        starredChannelStore.starredChannelSet.value.has(channel.id)
+        starredChannelSet.value.has(channel.id)
       )
       const notStarred = channelsWithNotification.value.filter(
-        channel => !starredChannelStore.starredChannelSet.value.has(channel.id)
+        channel => !starredChannelSet.value.has(channel.id)
       )
       return [...starred, ...notStarred]
     }
@@ -68,7 +70,7 @@ const useChannelsWithNotification = () => {
       )
       const starred = channelsWithUnreadMessage.value.filter(
         channel =>
-          starredChannelStore.starredChannelSet.value.has(channel.id) &&
+          starredChannelSet.value.has(channel.id) &&
           subscriptionMap.value.get(channel.id) !==
             ChannelSubscribeLevel.notified
       )
@@ -77,16 +79,16 @@ const useChannelsWithNotification = () => {
         channel =>
           subscriptionMap.value.get(channel.id) !==
             ChannelSubscribeLevel.notified &&
-          !starredChannelStore.starredChannelSet.value.has(channel.id)
+          !starredChannelSet.value.has(channel.id)
       )
       return [...noticeable, ...starred, ...unread]
     }
     if (mode.value === 'starred') {
       const starred = channelsWithUnreadMessage.value.filter(channel =>
-        starredChannelStore.starredChannelSet.value.has(channel.id)
+        starredChannelSet.value.has(channel.id)
       )
       const notStarred = channelsWithUnreadMessage.value.filter(
-        channel => !starredChannelStore.starredChannelSet.value.has(channel.id)
+        channel => !starredChannelSet.value.has(channel.id)
       )
       return [...starred, ...notStarred]
     }

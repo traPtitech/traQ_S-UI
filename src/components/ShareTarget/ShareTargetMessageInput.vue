@@ -42,19 +42,11 @@ import MessageInputFileList from '/@/components/Main/MainView/MessageInput/Messa
 import MessageInputInsertStampButton from '/@/components/Main/MainView/MessageInput/MessageInputInsertStampButton.vue'
 import MessageInputUploadButton from '/@/components/Main/MainView/MessageInput/MessageInputUploadButton.vue'
 import useMessageInputStateAttachment from '/@/composables/messageInputState/useMessageInputStateAttachment'
-import { useStampHistory } from '/@/store/domain/stampHistory'
-import { useStampRecommendations } from '/@/store/domain/stampRecommendations'
-import { useStampPalettesStore } from '/@/store/entities/stampPalettes'
-import { useStampsStore } from '/@/store/entities/stamps'
 import { useToastStore } from '/@/store/ui/toast'
 
 import useAttachments from '../Main/MainView/MessageInput/composables/useAttachments'
 import useTextStampPickerInvoker from '../Main/MainView/composables/useTextStampPickerInvoker'
 
-const { fetchStampHistory } = useStampHistory()
-const { fetchStampRecommendations } = useStampRecommendations()
-const { fetchStamps } = useStampsStore()
-const { fetchStampPalettes } = useStampPalettesStore()
 const { addErrorToast } = useToastStore()
 
 const {
@@ -79,12 +71,6 @@ const { toggleStampPicker } = useTextStampPickerInvoker(
   textareaRef,
   wrapperEle
 )
-
-// スタンプピッカーに必要
-fetchStamps()
-fetchStampPalettes()
-fetchStampHistory()
-fetchStampRecommendations()
 
 const id = useId()
 </script>
