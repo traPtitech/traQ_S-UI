@@ -103,14 +103,13 @@
     "tools/typecheck": {
       "name": "@traq-s-ui/typecheck",
       "devDependencies": {
-        "@vue/content-mapper": "4.0.0-alpha.18",
+        "@vue/content-mapper": "4.0.0-alpha.19",
         "typescript": "7.1.2",
       },
     },
   },
   "patchedDependencies": {
     "typescript@7.1.2": "patches/typescript@7.1.2.patch",
-    "@vue/content-mapper@4.0.0-alpha.18": "patches/@vue%2Fcontent-mapper@4.0.0-alpha.18.patch",
     "vue-slider-component@4.0.0-beta.9": "patches/vue-slider-component@4.0.0-beta.9.patch",
   },
   "overrides": {
@@ -1024,7 +1023,7 @@
 
     "@vue/compiler-ssr": ["@vue/compiler-ssr@3.5.48", "", { "dependencies": { "@vue/compiler-dom": "3.5.48", "@vue/shared": "3.5.48" } }, "sha512-rxudMgbXZf8jf0/mUsCtEZd8i/M12aaShdDArimKTMq52saExdGsCR33yt7ylSJHwDFVF3WZp/IGnfRCAMFN1Q=="],
 
-    "@vue/content-mapper": ["@vue/content-mapper@4.0.0-alpha.18", "", { "dependencies": { "@mdit-vue/plugin-component": "^4.0.0", "@mdit-vue/plugin-sfc": "^4.0.0", "@vue/compiler-dom": "^3.5.0", "@vue/shared": "^3.5.0", "alien-signals": "^3.2.1", "entities": "^7.0.1", "markdown-it": "^15.1.0", "markdown-it-container": "^4.0.0", "muggle-string": "^1.0.6", "path-browserify": "^1.0.1", "picomatch": "^4.0.4" }, "peerDependencies": { "typescript": "*" }, "optionalPeers": ["typescript"] }, "sha512-gWw9PZj+TMetMDEbVgRKecYbz8s7IuXhwkoSycMJEOVsrGsAeORJdanHBwnvGpnLouAs/JIRY9K3OYKlkPAn+g=="],
+    "@vue/content-mapper": ["@vue/content-mapper@4.0.0-alpha.19", "", { "dependencies": { "@mdit-vue/plugin-component": "^4.0.0", "@mdit-vue/plugin-sfc": "^4.0.0", "@vue/compiler-dom": "^3.5.0", "@vue/shared": "^3.5.0", "alien-signals": "^3.2.1", "entities": "^7.0.1", "markdown-it": "^15.1.0", "markdown-it-container": "^4.0.0", "muggle-string": "^1.0.6", "path-browserify": "^1.0.1", "picomatch": "^4.0.4" }, "peerDependencies": { "typescript": "*" }, "optionalPeers": ["typescript"] }, "sha512-f1DYRRCIi38Ic+CVPWrij+a4FnMoaB5xZPFtykCgUn5LNHeLfbxymmJV7V4SrYZLm1/FqLBZzF/WWMzV3TKBEQ=="],
 
     "@vue/devtools-api": ["@vue/devtools-api@6.6.4", "", {}, "sha512-sGhTPMuXqZ1rVOk32RylztWkfXTRhuS7vgAKv0zjqk8gbsHkJ7xfFf+jbySxt7tWObEJwyKaHMikV/WGDiQm8g=="],
 
