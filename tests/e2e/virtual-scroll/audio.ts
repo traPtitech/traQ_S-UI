@@ -23,12 +23,14 @@ export const useLiveKitSDK = () => ({
   screenShareTrackSidMap: ref(new Map<string, string>()),
   speakerIdentities: ref(new Set<string>()),
   isMicOn: ref(true),
+  canPublish: ref(true),
+  isWebinar: ref(false),
   isCameraOn: ref(false),
   isScreenSharing: ref(false),
   isMicStarting: ref(false),
   isCameraStarting: ref(false),
   isScreenShareStarting: ref(false),
-  participants: ref<{ identity: string; isLocal: boolean }[]>([]),
+  participants: ref([]),
   qallMitt: mitt()
 })
 

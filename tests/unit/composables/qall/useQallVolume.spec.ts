@@ -31,6 +31,7 @@ describe('useQallVolume', () => {
   const oneOf = (count: number, target: typeof pc): ParticipantDevice => ({
     ...target,
     isLocal: false,
+    canPublish: false,
     position: { number: 1, count }
   })
 

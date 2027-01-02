@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch
+} from 'vue'
 
 import { useEventListener } from '@vueuse/core'
 
@@ -32,6 +39,10 @@ const {
   publishData,
   toggleMicMute,
   qallMitt,
+  canPublish,
+  isWebinar,
+  changeSpeakingPermission,
+  pendingSpeakingPermissionUserIds,
   isMicOn,
   isCameraOn,
   isScreenSharing,
@@ -135,6 +146,13 @@ const participants = computed(() =>
 
 const showCameraDetailSetting = ref(false)
 const showShareScreenSettingDetail = ref(false)
+// 発言権限がなくなったら、発言用のパネルは閉じる。付け直したときに開いたまま出てこないように
+watch(canPublish, can => {
+  if (can) return
+  showSoundBoard.value = false
+  showCameraDetailSetting.value = false
+  showShareScreenSettingDetail.value = false
+})
 
 const showDanmaku = ref(true)
 const toggleDanmaku = () => {
@@ -147,6 +165,7 @@ const toggleDanmaku = () => {
     <QallMessageView :channel-id="callingChannel" :typing-users="[]">
       <DanmakuContainer v-if="showDanmaku" />
       <div :class="$style.iconContainer">
+        <span v-if="isWebinar" :class="$style.webinarBadge">ウェビナー</span>
         <IconButton
           :icon-name="`comment${showDanmaku ? '' : '-off'}-outline`"
           :title="showDanmaku ? 'コメントを流さない' : 'コメントを流す'"
@@ -167,7 +186,10 @@ const toggleDanmaku = () => {
         <div :class="$style.controlBarContainer">
           <div :class="$style.controlBar">
             <div :class="$style.smallButtonGroup">
-              <ClickOutside @click-outside="showSoundBoard = false">
+              <ClickOutside
+                v-if="canPublish"
+                @click-outside="showSoundBoard = false"
+              >
                 <div>
                   <CallControlButtonSmall
                     icon="sound_detection_loud_sound"
@@ -186,7 +208,13 @@ const toggleDanmaku = () => {
               </div>
             </div>
             <div :class="$style.verticalBar" />
-            <div v-if="isScreenShareable" :class="$style.buttonWithDetail">
+            <p v-if="!canPublish" :class="$style.listenerNote">
+              視聴のみです（発言権限を持つ人が付与できます）
+            </p>
+            <div
+              v-if="canPublish && isScreenShareable"
+              :class="$style.buttonWithDetail"
+            >
               <CallControlButton
                 :icon="screenShareIcon"
                 :label="isScreenShareActive ? '画面共有を止める' : '画面を共有'"
@@ -205,7 +233,7 @@ const toggleDanmaku = () => {
               :open="showShareScreenSettingDetail"
               @close="showShareScreenSettingDetail = false"
             />
-            <div :class="$style.buttonWithDetail">
+            <div v-if="canPublish" :class="$style.buttonWithDetail">
               <CallControlButton
                 :icon="cameraIcon"
                 :label="isCameraActive ? 'カメラを止める' : 'カメラを使う'"
@@ -224,6 +252,7 @@ const toggleDanmaku = () => {
               @close="showCameraDetailSetting = false"
             />
             <CallControlButton
+              v-if="canPublish"
               :icon="micIcon"
               :label="isMicActive ? 'ミュート' : 'マイクをオンにする'"
               :is-on="isMicActive"
@@ -249,6 +278,19 @@ const toggleDanmaku = () => {
                         :key="device.identity"
                         :participant="user"
                         :device="device"
+                        :webinar="
+                          isWebinar
+                            ? {
+                                canManage: canPublish,
+                                pending: pendingSpeakingPermissionUserIds.has(
+                                  user.id
+                                )
+                              }
+                            : undefined
+                        "
+                        @change-speaking-permission="
+                          value => changeSpeakingPermission(user.id, value)
+                        "
                       />
                     </div>
                   </div>
@@ -276,6 +318,20 @@ const toggleDanmaku = () => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.listenerNote {
+  @include color-ui-secondary;
+  @include size-body2;
+  max-width: 20rem;
+}
+
+.webinarBadge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  @include background-secondary;
+  @include color-ui-primary;
+  @include size-caption;
 }
 
 .stackContainer {
@@ -359,6 +415,7 @@ const toggleDanmaku = () => {
   // カードより手前に出す
   z-index: 1;
   display: flex;
+  align-items: center;
   gap: 4px;
   position: absolute;
   top: 1rem;

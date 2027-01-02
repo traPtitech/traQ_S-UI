@@ -382,6 +382,14 @@ export const startMicrophone = async (target: CallSession) => {
   }
 }
 
+/** 発言権限がなくなったとき、通話を続けたまま、準備中のものも含めてマイクを止めて取り下げる */
+export const releaseMicrophone = async (target: CallSession) => {
+  const track = target.microphone?.track
+  target.cancelStarts('microphone')
+  target.stopMicrophone()
+  if (track) await withdrawTrack(target.room.localParticipant, track)
+}
+
 /** 公開されていなければ、加工済みの同じトラックで公開し直す。公開されているか */
 const ensurePublished = async (target: CallSession, microphone: Microphone) => {
   const { localParticipant } = target.room

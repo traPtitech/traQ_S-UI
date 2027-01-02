@@ -35,6 +35,7 @@ export type CallParticipant = {
   identity: string
   /** この端末か */
   isLocal: boolean
+  canPublish: boolean
 }
 
 export type VideoKind = 'camera' | 'screenShare'
@@ -68,7 +69,14 @@ export class CallSession {
   readonly joined = ref(false)
   /** 受信しているトラックと、自分が公開しているトラック。SIDをキーにする */
   readonly tracks: Map<string, TrackInfo> = reactive(new Map())
+  /** 効果音を除く、通話にいる全員。traQのルームの一覧は、遅れたり届かなかったりする */
   readonly participants = shallowRef<CallParticipant[]>([])
+  readonly canPublish = ref(false)
+  readonly isWebinar = ref(false)
+  /** 発言権限の変更が返ってくるのを待っている人 */
+  readonly pendingPermissionUserIds = reactive(new Set<string>())
+  /** 発言権限が変わったことを、最後に伝えた知らせ */
+  permissionNotice?: { id: number; release: () => void }
   readonly speakerIdentities = shallowRef<
     { identity: string; name?: string }[]
   >([])
@@ -249,7 +257,8 @@ export class CallSession {
     return Array.from(tracks).flatMap(track => this.stopVideoTrack(track))
   }
 
-  private stopMicrophone() {
+  /** マイクを手元で止めて手放す。公開の取り下げは呼び出し側で行う */
+  stopMicrophone() {
     const { microphone } = this
     this.mic.current = undefined
     microphone?.stop()

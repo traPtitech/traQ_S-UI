@@ -10,13 +10,17 @@ import {
   type TrackInfo,
   useLiveKitSDK
 } from '/@/composables/qall/useLiveKitSDK'
+import apis from '/@/lib/apis'
 import { waitAtMost } from '/@/lib/basic/timer'
 import {
   type DevicePosition,
   arrangeDevices,
   isSoundboardIdentity,
-  labelDevice
+  labelDevice,
+  userIdFromIdentity
 } from '/@/lib/qall/identity'
+import { LONG_NOTICE_MS } from '/@/lib/qall/notice'
+import { hasNoResponse, isNoSpeakerLeftError } from '/@/lib/qall/webinar'
 import { wsListener } from '/@/lib/websocket'
 import { useRtcSettings } from '/@/store/app/rtcSettings'
 import { useTts } from '/@/store/app/tts'
@@ -47,10 +51,12 @@ const {
   screenShareTrackSidMap,
   speakerIdentities,
   isMicOn,
+  canPublish,
+  isWebinar,
   qallMitt
 } = useLiveKitSDK()
 const { myId } = useMeStore()
-const { addErrorToast, addInfoToast, addToast } = useToastStore()
+const { addErrorToast, addInfoToast, addToast, deleteToast } = useToastStore()
 const { usersMap } = useUsersStore()
 const { addQueue, stop: stopReading } = useTts()
 
@@ -159,6 +165,77 @@ watch(
   { flush: 'sync' }
 )
 
+const pendingSpeakingPermissionUserIds = computed(
+  (): ReadonlySet<string> =>
+    session.value?.pendingPermissionUserIds ?? new Set()
+)
+
+/** 返ってこないと、その人の発言権限を変えられないままになる */
+const PERMISSION_REQUEST_TIMEOUT_MS = 10000
+
+/** 権限を持っていても通話にいない人は、ほかの人に付与できない */
+const confirmRevoking = (userId: string) => {
+  const hasOtherSpeaker = participants.value.some(
+    p => p.canPublish && userIdFromIdentity(p.identity) !== userId
+  )
+  return (
+    hasOtherSpeaker ||
+    confirm(
+      '通話に、ほかに発言できる人がいません。外すと、発言権限を持つ人が参加するまで、誰も話したり権限を付与したりできなくなります。本当に外しますか？'
+    )
+  )
+}
+
+const changeSpeakingPermission = async (
+  userId: string,
+  newCanPublish: boolean
+) => {
+  const target = session.value
+  if (!target?.joined.value) return
+  const pending = target.pendingPermissionUserIds
+  if (pending.has(userId)) return
+  if (!newCanPublish && !confirmRevoking(userId)) return
+  const reportFailure = (detail: unknown, message: string) => {
+    // eslint-disable-next-line no-console
+    console.error('[Qall] failed to change the speaking permission', detail)
+    // 抜けた通話の失敗は、次の通話では知らせない
+    if (session.value !== target) return
+    const id = addToast({
+      type: 'error',
+      text: message,
+      timeout: LONG_NOTICE_MS
+    })
+    target.hold(() => deleteToast(id))
+  }
+  pending.add(userId)
+  try {
+    const { data } = await apis.changeParticipantRole(
+      target.channelId,
+      [{ users: [{ userId, canPublish: newCanPublish }] }],
+      { timeout: PERMISSION_REQUEST_TIMEOUT_MS }
+    )
+    const failures = data.results?.filter(r => r.status !== 'success') ?? []
+    if (failures.length > 0) {
+      // 変更は保存されていて、サーバーが後から反映し直す
+      reportFailure(
+        failures,
+        '発言権限の変更を、まだ反映できていない端末があります'
+      )
+    }
+  } catch (e) {
+    reportFailure(
+      e,
+      isNoSpeakerLeftError(e)
+        ? '発言権限を持つ人が1人もいなくなるため、外せません'
+        : hasNoResponse(e)
+          ? '発言権限を変更できたか確認できませんでした。参加者の一覧を確認してください'
+          : '発言権限の変更に失敗しました'
+    )
+  } finally {
+    pending.delete(userId)
+  }
+}
+
 qallMitt.on('disconnected', () => {
   addErrorToast('通話から切断されました')
 })
@@ -180,7 +257,7 @@ const waitForSettings = async () => {
     addToast({
       type: 'error',
       text: 'Qallの設定を読み込めないため、参加できませんでした。traQを開いているほかのタブを閉じて、もう一度お試しください',
-      timeout: 10000
+      timeout: LONG_NOTICE_MS
     })
     return false
   }
@@ -206,7 +283,7 @@ export const useQall = () => {
     return [...new Set(room?.participants.map(p => p.user.id))]
   }
 
-  const joinQall = async (channelName: string, isWebinar: boolean = false) => {
+  const joinQall = async (channelName: string, asWebinar: boolean = false) => {
     if (callingChannel.value) {
       await leaveRoom()
       return
@@ -221,7 +298,7 @@ export const useQall = () => {
     isJoining = true
     try {
       if (!(await waitForSettings())) return
-      await joinRoom(channelName, isWebinar)
+      await joinRoom(channelName, asWebinar)
     } catch (e) {
       // eslint-disable-next-line no-console
       console.error('[Qall] failed to join', e)
@@ -252,6 +329,10 @@ export const useQall = () => {
     qallMitt,
     getQallingState,
     isMicOn,
+    canPublish,
+    isWebinar,
+    changeSpeakingPermission,
+    pendingSpeakingPermissionUserIds,
     isCameraOn,
     isScreenSharing,
     isMicStarting,

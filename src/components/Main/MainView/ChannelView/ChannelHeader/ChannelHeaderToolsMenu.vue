@@ -5,7 +5,7 @@
       :icon-name="isCallingHere ? 'phone' : 'phone-outline'"
       icon-mdi
       :class="$style.qallIcon"
-      :label="'Qallを開始'"
+      :label="isCallingHere ? 'Qallから退出' : 'Qallを開始'"
       :disabled="disabled"
       :data-is-active="$boolAttr(isCallingHere)"
       @click="joinQall(props.channelId)"
@@ -68,6 +68,7 @@
       icon-name="phone-outline"
       icon-mdi
       label="ウェビナーモードでQallを開始"
+      :disabled="!canStartWebinar"
       @click="() => joinQall(props.channelId, true)"
       @click-item="emit('clickItem')"
     />
@@ -113,9 +114,15 @@ const props = withDefaults(
 
 const { isMobile } = useResponsive()
 
-const { joinQall, callingChannel } = useQall()
+const { joinQall, callingChannel, rooms } = useQall()
 const isCallingHere = computed(() => callingChannel.value === props.channelId)
 const disabled = computed(() => !!callingChannel.value && !isCallingHere.value)
+// 通話中に選ぶと退出してしまい、始まっている通話に入るとウェビナーにならない
+const canStartWebinar = computed(
+  () =>
+    !callingChannel.value &&
+    rooms.value.every(room => room.channel.id !== props.channelId)
+)
 
 const { isChildChannelCreatable, openChannelCreateModal } =
   useChannelCreateModal(props)

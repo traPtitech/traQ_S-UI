@@ -8,9 +8,17 @@ import type { ParticipantDevice } from '/@/composables/qall/useQall'
 import { useQallVolume } from '/@/composables/qall/useQallVolume'
 import { labelDevice } from '/@/lib/qall/identity'
 
-const { participant, device } = defineProps<{
+const { participant, device, webinar } = defineProps<{
   participant: User
   device: ParticipantDevice
+  webinar?: {
+    canManage: boolean
+    pending?: boolean
+  }
+}>()
+
+const emit = defineEmits<{
+  (e: 'changeSpeakingPermission', canPublish: boolean): void
 }>()
 
 const { getVolume, savesVolume, setVolume } = useQallVolume()
@@ -22,6 +30,10 @@ const volumeLabel = computed(() =>
   savesVolume(device)
     ? `${participant.displayName} の音量`
     : `${participant.displayName} (${deviceLabel.value}) の音量 (通話中のみ)`
+)
+
+const permissionAction = computed(() =>
+  device.canPublish ? '発言権限を外す' : '発言権限を付与'
 )
 
 const minValue = 0
@@ -57,9 +69,26 @@ const onInput = (e: Event) => {
       <span v-if="deviceLabel" :class="$style.deviceLabel">
         {{ deviceLabel }}
       </span>
+      <span v-if="webinar && device.canPublish" :class="$style.speakerBadge">
+        発言可
+      </span>
       <!-- TODO: Qall: ミュートを実装する -->
     </div>
     <div :class="$style.rightSide">
+      <button
+        v-if="webinar?.canManage"
+        :class="$style.permissionButton"
+        :disabled="webinar.pending"
+        :aria-label="`${participant.displayName} ${permissionAction}`"
+        :title="
+          device.position.count > 1
+            ? 'この人のすべての端末に反映されます'
+            : undefined
+        "
+        @click="emit('changeSpeakingPermission', !device.canPublish)"
+      >
+        {{ permissionAction }}
+      </button>
       <input
         v-if="hasVolume"
         :value="volume"
@@ -80,10 +109,11 @@ const onInput = (e: Event) => {
 
 <style lang="scss" module>
 .container {
-  gap: 8px;
   padding: 8px;
   border-bottom: 1px solid rgba(206, 214, 219, 0.2);
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
   &:last-child {
@@ -114,8 +144,33 @@ const onInput = (e: Event) => {
   @include size-caption;
 }
 
+.speakerBadge {
+  flex-shrink: 0;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  @include background-secondary;
+  @include color-ui-primary;
+  @include size-caption;
+}
+
+.permissionButton {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  cursor: pointer;
+  white-space: nowrap;
+  @include color-ui-secondary;
+  @include size-caption;
+  &:disabled {
+    cursor: not-allowed;
+    @include color-ui-secondary-inactive;
+  }
+}
+
 .rightSide {
   flex-shrink: 0;
+  margin-left: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
